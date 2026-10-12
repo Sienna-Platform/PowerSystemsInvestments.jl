@@ -1,5 +1,11 @@
+"""
+Abstract supertype for the models used to account for operation costs.
+"""
 abstract type OperationCostModel end
 
+"""
+Operation cost model placeholder. Not implemented.
+"""
 struct AggregateOperatingCost <: OperationCostModel end
 
 """
@@ -25,6 +31,8 @@ build time when this does not hold.
 
 ```julia
 # Two investment periods, each represented by one 24-hour day.
+day_2030 = collect(DateTime(2030, 1, 1, 0):Hour(1):DateTime(2030, 1, 1, 23))
+day_2035 = collect(DateTime(2035, 1, 1, 0):Hour(1):DateTime(2035, 1, 1, 23))
 operations = OperationalRepresentativeDays([day_2030, day_2035], [365.0, 365.0])
 ```
 """
@@ -39,6 +47,9 @@ struct OperationalRepresentativeDays <: OperationCostModel
     end
 end
 
+"""
+Operation cost model placeholder. Not implemented.
+"""
 struct ClusteredRepresentativeDays <: OperationCostModel
     min_consecutive_days::Int
     clustering_parameter::Int

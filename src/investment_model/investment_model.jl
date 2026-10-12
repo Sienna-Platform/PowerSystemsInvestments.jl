@@ -144,15 +144,28 @@ function build_pre_step!(model::DecisionModel{<:AbstractInvestmentProblem})
     return
 end
 """
-Build the Investment Model.
+Build the optimization problem of an investment model. Returns the build status.
+
+Build errors are caught and written to the log file `investment_problem.log` in
+`output_dir`; check the returned status rather than relying on an exception.
 
 # Arguments
 
-    - `model::DecisionModel{<:AbstractInvestmentProblem}`: investment model object
-    - `output_dir::String`: Output directory for results
-    - `console_level = Logging.Error`:
-    - `file_level = Logging.Info`:
-    - `disable_timer_outputs = false` : Enable/Disable timing outputs
+  - `model::DecisionModel{<:AbstractInvestmentProblem}`: Model to build
+
+# Keyword Arguments
+
+  - `output_dir::String`: Directory for the log file and the results. Created if it does
+    not exist.
+  - `console_level = Logging.Error`: Minimum level of the log messages shown in the console
+  - `file_level = Logging.Info`: Minimum level of the log messages written to the log file
+  - `disable_timer_outputs = false`: Disable the build timers
+
+# Example
+
+```julia
+build!(model; output_dir=mktempdir())
+```
 """
 function build!(
     model::DecisionModel{<:AbstractInvestmentProblem};
@@ -211,6 +224,33 @@ function reset!(model::DecisionModel{<:AbstractInvestmentProblem})
     return
 end
 
+"""
+Solve an investment model and store its results. Returns the run status.
+
+If the model has not been built, it is built first; in that case `output_dir` must be
+passed as a keyword argument. Solve errors are caught and written to the log file; check
+the returned status rather than relying on an exception.
+
+# Arguments
+
+  - `model::DecisionModel{<:AbstractInvestmentProblem}`: Model to solve
+
+# Keyword Arguments
+
+  - `export_problem_results::Bool = false`: Export the results to files in the output
+    directory
+  - `export_optimization_problem::Bool = false`: Serialize the problem and the `JuMP.Model`
+    to the output directory after the solve
+  - `console_level = Logging.Error`: Minimum level of the log messages shown in the console
+  - `file_level = Logging.Info`: Minimum level of the log messages written to the log file
+  - `disable_timer_outputs = false`: Disable the solve timers
+
+# Example
+
+```julia
+solve!(model)
+```
+"""
 function solve!(
     model::DecisionModel{<:AbstractInvestmentProblem};
     export_problem_results=false,
@@ -309,12 +349,27 @@ function _solve_failed(model::DecisionModel{<:AbstractInvestmentProblem})
     return
 end
 
+"""
+Read the dual values of a constraint from a solved investment model.
+"""
 read_dual(model::DecisionModel{<:AbstractInvestmentProblem}, key::ConstraintKey) =
     _read_results(model, key)
 read_aux_variable(model::DecisionModel{<:AbstractInvestmentProblem}, key::AuxVarKey) =
     _read_results(model, key)
+"""
+Read the values of a variable from a solved investment model.
+
+Returns a `DataFrame` in long format with the columns `time_index`, `name` and `value`.
+`time_index` is the investment period for investment variables and the operational time
+step for operations variables.
+"""
 read_variable(model::DecisionModel{<:AbstractInvestmentProblem}, key::VariableKey) =
     _read_results(model, key)
+"""
+Read the values of an expression from a solved investment model.
+
+Returns a `DataFrame` in long format with the columns `time_index`, `name` and `value`.
+"""
 read_expression(model::DecisionModel{<:AbstractInvestmentProblem}, key::ExpressionKey) =
     _read_results(model, key)
 
