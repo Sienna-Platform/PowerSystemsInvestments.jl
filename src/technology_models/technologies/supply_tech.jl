@@ -1027,11 +1027,8 @@ function add_curtailment_cost!(
     end
     time_mapping = get_time_mapping(container)
     time_steps = get_time_steps(time_mapping)
-    time_stamps = get_time_stamps(time_mapping)
     consecutive_slices = get_consecutive_slices(time_mapping)
     inverse_invest_mapping = get_inverse_invest_mapping(time_mapping)
-    investment_time_stamps = get_investment_time_stamps(time_mapping)
-    discount_factor = 1.0 / (1.0 + get_discount_rate(container))
     tech_model = string(typeof(formulation))
     dispatch = get_variable(container, ActivePowerVariable(), D, tech_model)
     add_expression_container!(
@@ -1057,20 +1054,16 @@ function add_curtailment_cost!(
             time_series = retrieve_ops_time_series(d, op_ix, time_mapping)
             profile = TimeSeries.values(time_series.data)
             period = inverse_invest_mapping[op_ix]
-            period_start_year = Dates.year(first(investment_time_stamps[period]))
             cost_factor =
                 costs[i] *
                 dollars_to_base_year *
                 get_time_step_weight(container, op_ix) *
                 _period_cost_factor(container, period)
             for (j, t) in enumerate(consecutive_slices[op_ix])
-                step_cost =
-                    cost_factor *
-                    discount_factor^(Dates.year(time_stamps[t]) - period_start_year)
                 for name in names
                     cost = JuMP.@expression(
                         get_jump_model(container),
-                        step_cost * (
+                        cost_factor * (
                             availability * profile[j] * installed[name, period] -
                             dispatch[name, t]
                         )
