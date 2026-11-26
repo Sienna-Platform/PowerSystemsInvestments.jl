@@ -2,7 +2,8 @@
 _supported_investment_formulations(::Type{<:PSIP.SupplyTechnology}) = (ContinuousInvestment, IntegerInvestment, BinaryInvestment, RetrofitInvestment)
 _supported_operation_formulations(::Type{<:PSIP.SupplyTechnology}) = (BasicDispatch,)
 _supported_operation_formulations(::Type{<:PSIP.SupplyTechnology{PSY.HydroDispatch}}) = (BasicDispatch, BasicDispatchWithBudget)
-_supported_operation_formulations(::Type{PSIP.SupplyTechnology{T}}) where {T <: Union{PSY.RenewableDispatch, PSY.RenewableNonDispatch}} = (BasicDispatch, FixedOutput)
+_supported_operation_formulations(::Type{<:PSIP.SupplyTechnology{PSY.RenewableDispatch}}) = (BasicDispatch, FixedOutput)
+_supported_operation_formulations(::Type{<:PSIP.SupplyTechnology{PSY.RenewableNonDispatch}}) = (FixedOutput,)
 _supported_operation_formulations(::Type{<:PSIP.SupplyTechnology{PSY.ThermalStandard}}) = (BasicDispatch, ContinuousThermalCommitment)
 
 get_variable_lower_bound(::VariableType, d::PSIP.SupplyTechnology, ::AbstractTechnologyFormulation) = 0.0
