@@ -1003,7 +1003,8 @@ get_curtailment_cost(cost::PSY.RenewableGenerationCost) =
     get_curtailment_cost(PSY.get_curtailment_cost(cost))
 get_curtailment_cost(curve::PSY.CostCurve) = throw_unsupported_curve(curve)
 get_curtailment_cost(curve::PSY.CostCurve{PSY.LinearCurve}) =
-    PSY.get_proportional_term(PSY.get_value_curve(curve))
+    PSY.get_proportional_term(PSY.get_value_curve(curve)) +
+    PSY.get_proportional_term(PSY.get_vom_cost(curve))
 
 function add_curtailment_cost!(
     ::SingleOptimizationContainer,
