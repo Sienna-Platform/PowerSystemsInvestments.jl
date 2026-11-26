@@ -85,6 +85,9 @@ function construct_technologies!(
 
     # FuelConsumptionExpression
     add_expression!(container, FuelConsumptionExpression(), devices, C())
+
+    add_expression!(container, VariableOMCost(), devices, C())
+    add_expression!(container, FuelCost(), devices, C())
     return
 end
 
