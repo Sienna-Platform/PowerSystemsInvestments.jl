@@ -171,7 +171,10 @@ end
         RenewableGenerationCost(;
             variable=PSY.get_variable(wind_cost),
             fixed=PSY.get_fixed(wind_cost),
-            curtailment_cost=CostCurve(LinearCurve(15.0)),
+            curtailment_cost=CostCurve(;
+                value_curve=LinearCurve(0.0),
+                vom_cost=LinearCurve(15.0),
+            ),
         ),
     )
     thermal_model = PSIN.TechnologyModel(
