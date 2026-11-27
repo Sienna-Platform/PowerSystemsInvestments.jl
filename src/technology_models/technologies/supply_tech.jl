@@ -1002,8 +1002,12 @@ end
 get_curtailment_cost(::PSY.OperationalCost, system_base_power) = 0.0
 get_curtailment_cost(cost::PSY.RenewableGenerationCost, system_base_power) =
     get_curtailment_cost(PSY.get_curtailment_cost(cost), system_base_power)
-get_curtailment_cost(curve::PSY.CostCurve, system_base_power) =
-    throw_unsupported_curve(curve)
+function get_curtailment_cost(curve::PSY.CostCurve, system_base_power)
+    error(
+        "BasicDispatch requires a CostCurve{LinearCurve} for " *
+        "RenewableGenerationCost.curtailment_cost. Received $(typeof(curve)).",
+    )
+end
 function get_curtailment_cost(curve::PSY.CostCurve{PSY.LinearCurve}, system_base_power)
     price = PSY.get_proportional_term(PSY.get_value_curve(curve)) +
             PSY.get_proportional_term(PSY.get_vom_cost(curve))
