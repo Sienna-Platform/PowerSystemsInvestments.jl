@@ -166,6 +166,7 @@ end
     wind_type = PSIP.SupplyTechnology{PSY.RenewableDispatch}
     wind = PSIP.get_technology(wind_type, p_5bus, "wind")
     wind_cost = PSIP.get_operation_costs(wind)
+    system_base_power = PSY.get_base_power(PSIP.get_base_system(p_5bus))
     PSIP.set_operation_costs!(
         wind,
         RenewableGenerationCost(;
@@ -173,7 +174,8 @@ end
             fixed=PSY.get_fixed(wind_cost),
             curtailment_cost=CostCurve(;
                 value_curve=LinearCurve(0.0),
-                vom_cost=LinearCurve(15.0),
+                vom_cost=LinearCurve(15.0 * system_base_power),
+                power_units=PSY.UnitSystem.SYSTEM_BASE,
             ),
         ),
     )
