@@ -999,16 +999,38 @@ function objective_function!(
 end
 
 # Price per MWh of available renewable generation that is not dispatched.
-get_curtailment_cost(::PSY.OperationalCost) = 0.0
-get_curtailment_cost(cost::PSY.RenewableGenerationCost) =
-    get_curtailment_cost(PSY.get_curtailment_cost(cost))
-get_curtailment_cost(curve::PSY.CostCurve) = throw_unsupported_curve(curve)
-get_curtailment_cost(curve::PSY.CostCurve{PSY.LinearCurve}) =
-    PSY.get_proportional_term(PSY.get_value_curve(curve)) +
-    PSY.get_proportional_term(PSY.get_vom_cost(curve))
+get_curtailment_cost(::PSY.OperationalCost, system_base_power) = 0.0
+get_curtailment_cost(cost::PSY.RenewableGenerationCost, system_base_power) =
+    get_curtailment_cost(PSY.get_curtailment_cost(cost), system_base_power)
+get_curtailment_cost(curve::PSY.CostCurve, system_base_power) =
+    throw_unsupported_curve(curve)
+function get_curtailment_cost(curve::PSY.CostCurve{PSY.LinearCurve}, system_base_power)
+    price = PSY.get_proportional_term(PSY.get_value_curve(curve)) +
+            PSY.get_proportional_term(PSY.get_vom_cost(curve))
+    units = PSY.get_power_units(curve)
+    if iszero(price) || units == PSY.UnitSystem.NATURAL_UNITS
+        return price
+    elseif units == PSY.UnitSystem.SYSTEM_BASE
+        if !isfinite(system_base_power) || system_base_power <= 0
+            throw(
+                IS.InvalidValue(
+                    "SYSTEM_BASE curtailment costs require a positive finite system base power.",
+                ),
+            )
+        end
+        return price / system_base_power
+    end
+    throw(
+        IS.InvalidValue(
+            "SupplyTechnology has no device base power for DEVICE_BASE curtailment costs. " *
+            "Use NATURAL_UNITS or SYSTEM_BASE.",
+        ),
+    )
+end
 
 function add_curtailment_cost!(
     ::SingleOptimizationContainer,
+    ::PSIP.Portfolio,
     ::Vector{<:PSIP.SupplyTechnology},
     ::OperationsTechnologyFormulation,
     ::Vector{<:TechnologyModel},
@@ -1018,11 +1040,13 @@ end
 
 function add_curtailment_cost!(
     container::SingleOptimizationContainer,
+    portfolio::PSIP.Portfolio,
     devices::Vector{D},
     formulation::BasicDispatch,
     tech_model_vector::Vector{<:TechnologyModel},
 ) where {D <: PSIP.SupplyTechnology{PSY.RenewableDispatch}}
-    costs = get_curtailment_cost.(PSIP.get_operation_costs.(devices))
+    system_base_power = PSY.get_base_power(PSIP.get_base_system(portfolio))
+    costs = get_curtailment_cost.(PSIP.get_operation_costs.(devices), system_base_power)
     indexes = findall(!iszero, costs)
     if isempty(indexes)
         return
