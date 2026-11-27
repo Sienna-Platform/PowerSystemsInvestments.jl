@@ -904,6 +904,11 @@ end
         JuMP.normalized_coefficient(constraints["reserve_margin", t], build["wind", 1])
         for t in 1:24
     ] ≈ vec(TimeSeries.values(profile.data))
+
+    dispatch_limit = PSIN.get_constraint(
+        container, PSIN.ActivePowerLimitsConstraint(), wind_type, "FixedOutput",
+    )
+    @test JuMP.constraint_object(dispatch_limit["wind", 1]).set isa MOI.EqualTo
 end
 
 _constraint_surplus(constraint) =
