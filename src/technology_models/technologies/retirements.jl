@@ -57,7 +57,24 @@ function add_expression!(
     return
 end
 
-# Supply capacity in service in the specified year, before outages and profile scaling.
+function _apply_scheduled_retirements!(container::SingleOptimizationContainer)
+    periods = get_investment_time_stamps(get_time_mapping(container))
+    for (key, retirements) in get_expressions(container)
+        get_entry_type(key) == ScheduledRetirementCapacity || continue
+        capacity =
+            get_expression(container, CumulativeCapacity(), get_component_type(key), key.meta)
+        names = intersect(axes(retirements, 1), axes(capacity, 1))
+        for name in names, (p, period) in enumerate(periods)
+            for year in axes(retirements, 2)
+                year > Dates.year(first(period)) && break
+                JuMP.add_to_expression!(capacity[name, p], -1.0, retirements[name, year])
+            end
+        end
+    end
+    return
+end
+
+# Opening capacity already accounts for retirements effective by the start of the period.
 function _supply_capacity_in_year(
     container::SingleOptimizationContainer,
     ::Type{D},
@@ -71,11 +88,13 @@ function _supply_capacity_in_year(
     retirements = get_expression(container, ScheduledRetirementCapacity(), D, meta)
     name in axes(retirements, 1) || return capacity
     years = axes(retirements, 2)
-    year < first(years) && return capacity
+    periods = get_investment_time_stamps(get_time_mapping(container))
+    first_ix = searchsortedlast(years, Dates.year(first(periods[period]))) + 1
+    last_ix = searchsortedlast(years, year)
+    first_ix > last_ix && return capacity
     remaining = copy(capacity)
-    for retirement_year in years
-        retirement_year > year && break
-        JuMP.add_to_expression!(remaining, -1.0, retirements[name, retirement_year])
+    for ix in first_ix:last_ix
+        JuMP.add_to_expression!(remaining, -1.0, retirements[name, years[ix]])
     end
     return remaining
 end

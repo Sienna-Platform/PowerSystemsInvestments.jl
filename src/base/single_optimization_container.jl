@@ -858,8 +858,11 @@ function build_model!(
                 tech_model_vector,
             )
         end
-        # Retrofits reduce source capacity before the operations and feasibility models copy it
-        ix == 1 && link_retrofits!(container, port, names_to_model_map)
+        # Resolve conversions before deducting the remaining scheduled MW from opening capacity.
+        if ix == 1
+            link_retrofits!(container, port, names_to_model_map)
+            _apply_scheduled_retirements!(container)
+        end
     end
 
     # Requirements (policies spanning multiple technologies/regions) — argument stage
