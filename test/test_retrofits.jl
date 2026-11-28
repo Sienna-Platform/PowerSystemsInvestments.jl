@@ -235,6 +235,13 @@ end
     m = _solve_retrofit(_retrofit_model(; capex_multipliers=[1e3, 1.0]))
     @test _retrofits(m) ≈ [0.0, 150.0] atol = 1e-6
     @test _coal_capacity(m) ≈ [150.0, 0.0] atol = 1e-6
+    allocation = PSIN.get_variable(
+        PSIN.get_optimization_container(m),
+        RetrofitAllocationVariable(),
+        PSIP.Portfolio,
+    )
+    coal2 = [JuMP.value(allocation["coal_ccs__coal2", t]) for t in 1:2]
+    @test coal2 ≈ [0.0, 50.0] atol = 1e-6
     dispatch = PSIN.get_variable(
         PSIN.get_optimization_container(m),
         ActivePowerVariable(),

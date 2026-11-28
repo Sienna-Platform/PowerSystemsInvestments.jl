@@ -140,7 +140,7 @@ function link_retrofits!(
         sort(unique(PSIP.get_name(source) for (_, _, source, _) in links)),
         time_steps,
     )
-    # Source capacity (MW) each option converts from each eligible unit
+    # Source capacity (MW) each option converts from each eligible unit in each period
     allocation = add_variable_container!(
         container,
         RetrofitAllocationVariable(),
@@ -149,12 +149,14 @@ function link_retrofits!(
             "$(name)__$unit" for (name, _, _, retrofit) in links for
             unit in PSIP.get_eligible_generators(retrofit)
         ],
+        time_steps,
     )
     con_option = add_constraints_container!(
         container,
         RetrofitPotentialConstraint(),
         PSIP.Portfolio,
-        first.(links);
+        first.(links),
+        time_steps;
         meta="option",
     )
     unit_names = sort(collect(keys(unit_capacity)))
@@ -186,19 +188,19 @@ function link_retrofits!(
                 build[name, q],
             )
         end
-        allocated = JuMP.AffExpr(0.0)
-        for unit in PSIP.get_eligible_generators(retrofit)
-            base_name = store_names ? "RetrofitAllocationVariable_{$(name)__$unit}" : ""
-            x =
-                allocation["$(name)__$unit"] =
+        for t in time_steps
+            allocated = JuMP.AffExpr(0.0)
+            for unit in PSIP.get_eligible_generators(retrofit)
+                key = "$(name)__$unit"
+                base_name = store_names ? "RetrofitAllocationVariable_{$key, $t}" : ""
+                x = allocation[key, t] =
                     JuMP.@variable(jump_model, base_name = base_name, lower_bound = 0.0)
-            JuMP.add_to_expression!(allocated, x)
-            JuMP.add_to_expression!(unit_allocations["$(source_name)__$unit"], x)
+                JuMP.add_to_expression!(allocated, x)
+                JuMP.add_to_expression!(unit_allocations["$(source_name)__$unit"], x)
+            end
+            con_option[name, t] =
+                JuMP.@constraint(jump_model, build[name, t] / efficiency == allocated)
         end
-        con_option[name] = JuMP.@constraint(
-            jump_model,
-            sum(build[name, q] for q in time_steps) / efficiency == allocated
-        )
     end
 
     con_unit = add_constraints_container!(
