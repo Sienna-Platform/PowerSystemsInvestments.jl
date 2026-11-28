@@ -45,6 +45,7 @@ function _retrofit_model(;
     option_zone=nothing,
     source_capex=1e8,
     feasibility=false,
+    retirement=nothing,
 )
     sys = PSY.System(100.0)
     set_units_base_system!(sys, "NATURAL_UNITS")
@@ -70,6 +71,7 @@ function _retrofit_model(;
         coal,
         PSIP.ExistingDevices(; id=1, existing_devices=["coal1", "coal2"]),
     )
+    isnothing(retirement) || PSIP.add_supplemental_attribute!(portfolio, coal, retirement)
     PSIP.add_technology!(
         portfolio,
         _retrofit_thermal("gas", zone, 100.0, (min=1000.0, max=1000.0)),
@@ -285,6 +287,29 @@ end
     )
     @test sum(_retrofits(m, "coal_ccs")) + sum(_retrofits(m, "coal_h2")) ≈ 100.0
     @test sum(_retrofits(m, "coal_gas")) ≈ 50.0
+end
+
+@testset "Retrofit before a scheduled retirement" begin
+    retirement =
+        PSIP.RetirementPotential(; id=1, planned_retirement_year=Dict("coal1" => 2032))
+    m = _retrofit_model(;
+        retirement,
+        options=[("late", 1e5, ["coal1"], 1.0), ("early", 1e5, ["coal1"], 0.8)],
+        capex_multipliers=[1e3, 1.0],
+    )
+    portfolio = PSIN.get_portfolio(m)
+    PSY.set_units_base_system!(PSIP.get_base_system(portfolio), "SYSTEM_BASE")
+    option = PSIP.get_technology(RETROFIT_THERMAL, portfolio, "early")
+    PSIP.set_capacity_limits!(option, (min=0.0, max=32.0))
+    _solve_retrofit(m)
+    @test _retrofits(m, "late") ≈ [0.0, 0.0] atol = 1e-6
+    container = PSIN.get_optimization_container(m)
+    capacity(year) = JuMP.value(PSIN._supply_capacity_in_year(
+        container, RETROFIT_THERMAL, "ContinuousInvestment", "coal", 1, year,
+    ))
+    # The 32 MW retrofit uses 32 / 0.8 = 40 MW of the original 150 MW of coal.
+    @test capacity(2031) ≈ 110.0
+    @test capacity(2032) ≈ 50.0
 end
 
 @testset "Unavailable retrofit options are skipped" begin

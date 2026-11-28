@@ -117,7 +117,9 @@ function link_retrofits!(
     )
     filter!(x -> PSIP.get_available(last(x)), options)
     isempty(options) && return
-    time_steps = get_investment_time_steps(get_time_mapping(container))
+    time_mapping = get_time_mapping(container)
+    time_steps = get_investment_time_steps(time_mapping)
+    investment_periods = get_investment_time_stamps(time_mapping)
     jump_model = get_jump_model(container)
     store_names = get_store_variable_names(get_settings(container))
 
@@ -128,11 +130,7 @@ function link_retrofits!(
         push!(links, (name, option, source, retrofit))
         for unit in PSIP.get_eligible_generators(retrofit)
             get!(unit_capacity, "$(PSIP.get_name(source))__$unit") do
-                PSIP.get_retrofit_capacity_mw(
-                    portfolio,
-                    source,
-                    PSIP.RetrofitPotential(; id=0, eligible_generators=[unit]),
-                )
+                _existing_generator_capacity_mw(portfolio, source, unit)
             end
         end
     end
@@ -173,12 +171,15 @@ function link_retrofits!(
             typeof(option),
             string(RetrofitInvestment),
         )
-        capacity = get_expression(
-            container,
-            CumulativeCapacity(),
-            typeof(source),
-            string(get_investment_formulation(names_to_model_map[source_name])),
-        )
+        source_meta = string(get_investment_formulation(names_to_model_map[source_name]))
+        capacity =
+            get_expression(container, CumulativeCapacity(), typeof(source), source_meta)
+        retirement_years = _planned_retirement_years(source)
+        retirements = if !isempty(retirement_years)
+            get_expression(
+                container, ScheduledRetirementCapacity(), typeof(source), source_meta,
+            )
+        end
         efficiency = PSIP.get_retrofit_efficiency(retrofit)
         for p in time_steps, q in first(time_steps):p
             JuMP.add_to_expression!(
@@ -194,6 +195,7 @@ function link_retrofits!(
         end
         for t in time_steps
             allocated = JuMP.AffExpr(0.0)
+            build_year = Dates.year(first(investment_periods[t]))
             for unit in PSIP.get_eligible_generators(retrofit)
                 key = "$(name)__$unit"
                 base_name = store_names ? "RetrofitAllocationVariable_{$key, $t}" : ""
@@ -201,6 +203,14 @@ function link_retrofits!(
                     JuMP.@variable(jump_model, base_name = base_name, lower_bound = 0.0)
                 JuMP.add_to_expression!(allocated, x)
                 JuMP.add_to_expression!(unit_allocations["$(source_name)__$unit"], x)
+                if haskey(retirement_years, unit)
+                    year = retirement_years[unit]
+                    if build_year < year
+                        JuMP.add_to_expression!(retirements[source_name, year], -1.0, x)
+                    else
+                        JuMP.fix(x, 0.0; force=true)
+                    end
+                end
             end
             con_option[name, t] =
                 JuMP.@constraint(jump_model, build[name, t] / efficiency == allocated)

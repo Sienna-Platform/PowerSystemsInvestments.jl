@@ -1,0 +1,81 @@
+function _planned_retirement_years(technology::PSIP.SupplyTechnology)
+    years = Dict{String, Int}()
+    for attribute in PSIP.get_supplemental_attributes(PSIP.RetirementPotential, technology)
+        for (unit, year) in PSIP.get_planned_retirement_year(attribute)
+            get!(years, unit, year) == year || throw(
+                IS.DataFormatError(
+                    "Conflicting planned retirement years for $unit of $(PSIP.get_name(technology))",
+                ),
+            )
+        end
+    end
+    return years
+end
+
+function add_expression!(
+    container::SingleOptimizationContainer,
+    portfolio::PSIP.Portfolio,
+    expression_type::ScheduledRetirementCapacity,
+    devices::Vector{D},
+    formulation::InvestmentTechnologyFormulation,
+) where {D <: PSIP.SupplyTechnology}
+    schedules = [(d, _planned_retirement_years(d)) for d in devices]
+    filter!(entry -> !isempty(last(entry)), schedules)
+    isempty(schedules) && return
+    years = sort!(unique(year for (_, schedule) in schedules for year in values(schedule)))
+    retirements = add_expression_container!(
+        container,
+        expression_type,
+        D,
+        [PSIP.get_name(d) for (d, _) in schedules],
+        years;
+        meta=string(typeof(formulation)),
+    )
+    for (d, schedule) in schedules
+        name = PSIP.get_name(d)
+        attributes = PSIP.get_supplemental_attributes(PSIP.ExistingDevices, d)
+        length(attributes) == 1 || throw(
+            IS.DataFormatError(
+                "Scheduled retirements of $name require one ExistingDevices attribute",
+            ),
+        )
+        units = filter(in(keys(schedule)), PSIP.get_existing_devices(only(attributes)))
+        existing = Set(units)
+        length(units) == length(existing) || throw(
+            IS.DataFormatError("ExistingDevices of $name repeats a scheduled generator"),
+        )
+        for (unit, year) in schedule
+            unit in existing || throw(
+                IS.DataFormatError(
+                    "Scheduled generator $unit is missing from the ExistingDevices of $name",
+                ),
+            )
+            capacity = _existing_generator_capacity_mw(portfolio, d, unit)
+            JuMP.add_to_expression!(retirements[name, year], capacity)
+        end
+    end
+    return
+end
+
+# Supply capacity in service in the specified year, before outages and profile scaling.
+function _supply_capacity_in_year(
+    container::SingleOptimizationContainer,
+    ::Type{D},
+    meta::String,
+    name::String,
+    period::Int,
+    year::Int,
+) where {D <: PSIP.SupplyTechnology}
+    capacity = get_expression(container, CumulativeCapacity(), D, meta)[name, period]
+    has_container_key(container, ScheduledRetirementCapacity, D, meta) || return capacity
+    retirements = get_expression(container, ScheduledRetirementCapacity(), D, meta)
+    name in axes(retirements, 1) || return capacity
+    years = axes(retirements, 2)
+    year < first(years) && return capacity
+    remaining = copy(capacity)
+    for retirement_year in years
+        retirement_year > year && break
+        JuMP.add_to_expression!(remaining, -1.0, retirements[name, retirement_year])
+    end
+    return remaining
+end
