@@ -30,14 +30,14 @@ function _add_reserve_contribution!(
     ::PSIP.SupplyTechnology,
     names::Vector{String},
     tech_model::TechnologyModel{D},
-    op_ix::Int,
+    ::Vector{Int},
 ) where {D <: PSIP.SupplyTechnology}
-    time_mapping = get_time_mapping(container)
-    period = get_inverse_invest_mapping(time_mapping)[op_ix]
     meta = string(get_investment_formulation(tech_model))
-    capacity = get_expression(container, CumulativeCapacity(), D, meta)
-    for t in get_consecutive_slices(time_mapping)[op_ix], name in names
-        JuMP.add_to_expression!(reserve[t], capacity[name, period])
+    for name in names
+        capacity = _supply_capacity_by_time_step(container, D, meta, name)
+        for (t, contribution) in reserve
+            JuMP.add_to_expression!(contribution, capacity[t])
+        end
     end
     return
 end
@@ -48,20 +48,23 @@ function _add_reserve_contribution!(
     technology::PSIP.SupplyTechnology,
     names::Vector{String},
     tech_model::TechnologyModel{D, <:Any, <:Union{BasicDispatch, FixedOutput}},
-    op_ix::Int,
+    indexes::Vector{Int},
 ) where {
     D <: PSIP.SupplyTechnology{
         <:Union{PSY.RenewableDispatch, PSY.RenewableNonDispatch, PSY.HydroDispatch},
     },
 }
     time_mapping = get_time_mapping(container)
-    period = get_inverse_invest_mapping(time_mapping)[op_ix]
     meta = string(get_investment_formulation(tech_model))
-    capacity = get_expression(container, CumulativeCapacity(), D, meta)
-    time_series = retrieve_ops_time_series(technology, op_ix, time_mapping)
-    capacity_factors = TimeSeries.values(time_series.data)
-    for (ix, t) in enumerate(get_consecutive_slices(time_mapping)[op_ix]), name in names
-        JuMP.add_to_expression!(reserve[t], capacity_factors[ix], capacity[name, period])
+    capacity = Dict(
+        name => _supply_capacity_by_time_step(container, D, meta, name) for name in names
+    )
+    for op_ix in indexes
+        time_series = retrieve_ops_time_series(technology, op_ix, time_mapping)
+        capacity_factors = TimeSeries.values(time_series.data)
+        for (ix, t) in enumerate(get_consecutive_slices(time_mapping)[op_ix]), name in names
+            JuMP.add_to_expression!(reserve[t], capacity_factors[ix], capacity[name][t])
+        end
     end
     return
 end
@@ -73,12 +76,12 @@ function _add_reserve_contribution!(
     ::PSIP.SupplyTechnology,
     names::Vector{String},
     ::TechnologyModel{D, <:InvestmentTechnologyFormulation, BasicDispatchWithBudget},
-    op_ix::Int,
+    ::Vector{Int},
 ) where {D <: PSIP.SupplyTechnology}
     output =
         get_variable(container, ActivePowerVariable(), D, string(BasicDispatchWithBudget))
-    for t in get_consecutive_slices(get_time_mapping(container))[op_ix], name in names
-        JuMP.add_to_expression!(reserve[t], output[name, t])
+    for (t, contribution) in reserve, name in names
+        JuMP.add_to_expression!(contribution, output[name, t])
     end
     return
 end
@@ -89,10 +92,10 @@ function _add_reserve_contribution!(
     ::Union{PSIP.StorageTechnology, PSIP.ColocatedSupplyStorageTechnology},
     names::Vector{String},
     tech_model::TechnologyModel,
-    op_ix::Int,
+    ::Vector{Int},
 )
-    for t in get_consecutive_slices(get_time_mapping(container))[op_ix], name in names
-        _add_net_injection!(reserve[t], container, tech_model, name, t)
+    for (t, contribution) in reserve, name in names
+        _add_net_injection!(contribution, container, tech_model, name, t)
     end
     return
 end
@@ -411,16 +414,9 @@ function add_constraints!(
             names_in_area = _names_in_area(resource, area)
             isempty(names_in_area) && continue
             tech_model = _contributor_model(names_to_model_map, req_name, resource)
-            for op_ix in indexes
-                _add_reserve_contribution!(
-                    reserve,
-                    container,
-                    resource,
-                    names_in_area,
-                    tech_model,
-                    op_ix,
-                )
-            end
+            _add_reserve_contribution!(
+                reserve, container, resource, names_in_area, tech_model, indexes,
+            )
         end
         # Curtailment and the net demand shifted out of a time step count as capacity, the shift
         # in full until requirements have a derating; involuntary shedding does not. Unserved
