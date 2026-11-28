@@ -74,6 +74,35 @@ function _apply_scheduled_retirements!(container::SingleOptimizationContainer)
     return
 end
 
+# Deduct fixed O&M from the retirement year for MW included in the period's opening capacity.
+function _deduct_retired_fixed_om!(
+    container::SingleOptimizationContainer,
+    technology::D,
+    annual_cost::Float64,
+    meta::String,
+) where {D <: PSIP.SupplyTechnology}
+    has_container_key(container, ScheduledRetirementCapacity, D, meta) || return
+    retirements = get_expression(container, ScheduledRetirementCapacity(), D, meta)
+    periods = get_investment_time_stamps(get_time_mapping(container))
+    discount_rate = get_discount_rate(container)
+    base_year = get_base_year(container)
+    for name in get_variable_names(technology)
+        name in axes(retirements, 1) || continue
+        for (p, period) in enumerate(periods), year in axes(retirements, 2)
+            Dates.year(first(period)) < year <= Dates.year(last(period)) || continue
+            remaining = (Dates.Date(year), last(period))
+            factor =
+                investment_period_present_value_factor(discount_rate, base_year, remaining)
+            cost = (-annual_cost * factor) * retirements[name, year]
+            add_to_objective_investment_expression!(container, cost)
+            add_to_expression!(
+                container, FixedOperationModelCost, cost, technology, name, p, meta,
+            )
+        end
+    end
+    return
+end
+
 # Opening capacity already accounts for retirements effective by the start of the period.
 function _supply_capacity_in_year(
     container::SingleOptimizationContainer,
