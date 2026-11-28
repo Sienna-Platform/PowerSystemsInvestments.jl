@@ -299,6 +299,8 @@ end
     )
     portfolio = PSIN.get_portfolio(m)
     PSY.set_units_base_system!(PSIP.get_base_system(portfolio), "SYSTEM_BASE")
+    coal = PSIP.get_technology(RETROFIT_THERMAL, portfolio, "coal")
+    PSY.set_fixed!(PSIP.get_operation_costs(coal), 1.0)
     option = PSIP.get_technology(RETROFIT_THERMAL, portfolio, "early")
     PSIP.set_capacity_limits!(option, (min=0.0, max=32.0))
     _solve_retrofit(m)
@@ -311,6 +313,11 @@ end
     @test _coal_capacity(m) ≈ [110.0, 50.0]
     @test capacity(2031) ≈ 110.0
     @test capacity(2032) ≈ 50.0
+    fixed_cost = PSIN.get_expression(
+        container, PSIN.FixedOperationModelCost(), RETROFIT_THERMAL, "ContinuousInvestment",
+    )
+    @test JuMP.value(fixed_cost["coal", 1]) ≈
+          sum((y < 2032 ? 110.0 : 50.0) / 1.07^(y - 2025) for y in 2030:2034)
 end
 
 @testset "Unavailable retrofit options are skipped" begin
