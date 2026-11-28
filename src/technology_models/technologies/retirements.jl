@@ -79,3 +79,25 @@ function _supply_capacity_in_year(
     end
     return remaining
 end
+
+# Time steps in the same investment period and calendar year share a capacity expression.
+function _supply_capacity_by_time_step(
+    container::SingleOptimizationContainer,
+    ::Type{D},
+    meta::String,
+    name::String,
+) where {D <: PSIP.SupplyTechnology}
+    mapping = get_time_mapping(container)
+    stamps = get_time_stamps(mapping)
+    periods = get_inverse_invest_mapping(mapping)
+    by_year = Dict{Tuple{Int, Int}, JuMP.AffExpr}()
+    capacity = Vector{JuMP.AffExpr}(undef, length(stamps))
+    for (op_ix, steps) in enumerate(get_consecutive_slices(mapping)), t in steps
+        period = periods[op_ix]
+        year = Dates.year(stamps[t])
+        capacity[t] = get!(by_year, (period, year)) do
+            _supply_capacity_in_year(container, D, meta, name, period, year)
+        end
+    end
+    return capacity
+end
