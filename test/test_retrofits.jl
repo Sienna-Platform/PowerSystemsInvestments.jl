@@ -308,6 +308,7 @@ end
         container, RETROFIT_THERMAL, "ContinuousInvestment", "coal", 1, year,
     ))
     # The 32 MW retrofit uses 32 / 0.8 = 40 MW of the original 150 MW of coal.
+    @test _coal_capacity(m) ≈ [110.0, 50.0]
     @test capacity(2031) ≈ 110.0
     @test capacity(2032) ≈ 50.0
 end

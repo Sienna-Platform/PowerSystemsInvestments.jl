@@ -22,6 +22,7 @@ struct CapacityAdditions <: InvestmentExpressionType end
 struct PowerCapacityAdditions <: InvestmentExpressionType end
 struct EnergyCapacityAdditions <: InvestmentExpressionType end
 
+# For supply, MW in service at the start of the period after builds, retrofits and retirements.
 struct CumulativeCapacity <: CumulativeInvestmentExpressionType end
 
 struct CumulativePowerCapacity <: CumulativeInvestmentExpressionType end
