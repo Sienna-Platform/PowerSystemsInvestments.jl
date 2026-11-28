@@ -134,7 +134,7 @@ Whether a prospective PTDF branch is built by an investment period.
 struct BranchBuiltVariable <: InvestmentVariableType end
 
 """
-Source capacity (MW) a retrofit option converts from one eligible unit over the horizon.
+Source capacity (MW) a retrofit option converts from one eligible unit in an investment period.
 """
 struct RetrofitAllocationVariable <: InvestmentVariableType end
 
