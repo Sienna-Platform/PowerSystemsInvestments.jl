@@ -36,6 +36,8 @@ struct FixedOperationModelCost <: InvestmentExpressionType end
 struct TotalCapitalCost <: ISOPT.ExpressionType end
 # Source capacity converted by retrofits up to each investment period (MW of source)
 struct RetrofitCapacity <: ISOPT.ExpressionType end
+# Remaining source MW scheduled to retire in each planned retirement year
+struct ScheduledRetirementCapacity <: ISOPT.ExpressionType end
 
 struct VariableOMCost <: OperationsExpressionType end
 struct CurtailmentCost <: OperationsExpressionType end

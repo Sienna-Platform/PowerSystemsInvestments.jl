@@ -21,6 +21,7 @@ function construct_technologies!(
     add_expression!(container, CapacityAdditions(), devices, B())
 
     add_expression!(container, p, CumulativeCapacity(), devices, B())
+    add_expression!(container, p, ScheduledRetirementCapacity(), devices, B())
 
     add_expression!(container, CapitalCostExpression(), devices, B())
     add_expression!(container, FixedOperationModelCost(), devices, B())

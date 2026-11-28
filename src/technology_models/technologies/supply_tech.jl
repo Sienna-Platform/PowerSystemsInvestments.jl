@@ -81,6 +81,23 @@ function add_expression!(
     return
 end
 
+function _existing_generator_capacity_mw(
+    portfolio::PSIP.Portfolio,
+    source::PSIP.SupplyTechnology{T},
+    name::String,
+) where {T}
+    system = PSIP.get_base_system(portfolio)
+    unit = PSY.get_component(T, system, name)
+    isnothing(unit) && throw(
+        IS.DataFormatError(
+            "Generator $name of $(PSIP.get_name(source)) is missing from the base system",
+        ),
+    )
+    return PSY.with_units_base(system, "NATURAL_UNITS") do
+        PSY.get_max_active_power(unit)
+    end
+end
+
 function add_expression!(
     container::SingleOptimizationContainer,
     portfolio::PSIP.Portfolio,
