@@ -1,6 +1,9 @@
-function _planned_retirement_years(technology::PSIP.SupplyTechnology)
+function _planned_retirement_years(
+    technology::PSIP.SupplyTechnology,
+    attributes=PSIP.get_supplemental_attributes(PSIP.RetirementPotential, technology),
+)
     years = Dict{String, Int}()
-    for attribute in PSIP.get_supplemental_attributes(PSIP.RetirementPotential, technology)
+    for attribute in attributes
         for (unit, year) in PSIP.get_planned_retirement_year(attribute)
             get!(years, unit, year) == year || throw(
                 IS.DataFormatError(
@@ -12,6 +15,36 @@ function _planned_retirement_years(technology::PSIP.SupplyTechnology)
     return years
 end
 
+function _retirement_generators(portfolio::PSIP.Portfolio, technology::PSIP.SupplyTechnology)
+    retirement = PSIP.get_supplemental_attributes(PSIP.RetirementPotential, technology)
+    planned_years = _planned_retirement_years(technology, retirement)
+    names = Set(keys(planned_years))
+    for attribute in retirement
+        union!(names, PSIP.get_eligible_generators(attribute))
+    end
+    capacities = Dict{String, Float64}()
+    result = (; planned_years, capacities)
+    isempty(names) && return result
+    name = PSIP.get_name(technology)
+    attributes = PSIP.get_supplemental_attributes(PSIP.ExistingDevices, technology)
+    length(attributes) == 1 || throw(
+        IS.DataFormatError("Retirements of $name require one ExistingDevices attribute"),
+    )
+    for unit in PSIP.get_existing_devices(only(attributes))
+        unit in names || continue
+        haskey(capacities, unit) && throw(
+            IS.DataFormatError("ExistingDevices of $name repeats generator $unit"),
+        )
+        capacities[unit] = _existing_generator_capacity_mw(portfolio, technology, unit)
+    end
+    for unit in names
+        haskey(capacities, unit) || throw(
+            IS.DataFormatError("Generator $unit is missing from the ExistingDevices of $name"),
+        )
+    end
+    return result
+end
+
 function add_expression!(
     container::SingleOptimizationContainer,
     portfolio::PSIP.Portfolio,
@@ -19,39 +52,23 @@ function add_expression!(
     devices::Vector{D},
     formulation::InvestmentTechnologyFormulation,
 ) where {D <: PSIP.SupplyTechnology}
-    schedules = [(d, _planned_retirement_years(d)) for d in devices]
-    filter!(entry -> !isempty(last(entry)), schedules)
+    schedules = [(PSIP.get_name(d), _retirement_generators(portfolio, d)) for d in devices]
+    filter!(entry -> !isempty(last(entry).planned_years), schedules)
     isempty(schedules) && return
-    years = sort!(unique(year for (_, schedule) in schedules for year in values(schedule)))
+    years = sort!(unique(
+        year for (_, units) in schedules for year in values(units.planned_years)
+    ))
     retirements = add_expression_container!(
         container,
         expression_type,
         D,
-        [PSIP.get_name(d) for (d, _) in schedules],
+        first.(schedules),
         years;
         meta=string(typeof(formulation)),
     )
-    for (d, schedule) in schedules
-        name = PSIP.get_name(d)
-        attributes = PSIP.get_supplemental_attributes(PSIP.ExistingDevices, d)
-        length(attributes) == 1 || throw(
-            IS.DataFormatError(
-                "Scheduled retirements of $name require one ExistingDevices attribute",
-            ),
-        )
-        units = filter(in(keys(schedule)), PSIP.get_existing_devices(only(attributes)))
-        existing = Set(units)
-        length(units) == length(existing) || throw(
-            IS.DataFormatError("ExistingDevices of $name repeats a scheduled generator"),
-        )
-        for (unit, year) in schedule
-            unit in existing || throw(
-                IS.DataFormatError(
-                    "Scheduled generator $unit is missing from the ExistingDevices of $name",
-                ),
-            )
-            capacity = _existing_generator_capacity_mw(portfolio, d, unit)
-            JuMP.add_to_expression!(retirements[name, year], capacity)
+    for (name, units) in schedules
+        for (unit, year) in units.planned_years
+            JuMP.add_to_expression!(retirements[name, year], units.capacities[unit])
         end
     end
     return

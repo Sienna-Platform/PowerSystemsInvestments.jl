@@ -289,6 +289,23 @@ end
     @test sum(_retrofits(m, "coal_gas")) ≈ 50.0
 end
 
+@testset "Named retirement eligibility" begin
+    retirement = PSIP.RetirementPotential(; id=1, eligible_generators=["coal2", "coal2"])
+    m = _retrofit_model(; retirement)
+    portfolio = PSIN.get_portfolio(m)
+    coal = PSIP.get_technology(RETROFIT_THERMAL, portfolio, "coal")
+    units = PSIN._retirement_generators(portfolio, coal)
+    @test units.capacities == Dict("coal2" => 50.0)
+    @test isempty(units.planned_years)
+
+    PSIP.set_eligible_generators!(retirement, ["coal3"])
+    @test _retrofit_build_status(m) ==
+          IS.Optimization.ModelBuildStatusModule.ModelBuildStatus.FAILED
+    @test_throws r"coal3 is missing from the ExistingDevices of coal" PSIN._retirement_generators(
+        portfolio, coal,
+    )
+end
+
 @testset "Retrofit before a scheduled retirement" begin
     retirement =
         PSIP.RetirementPotential(; id=1, planned_retirement_year=Dict("coal1" => 2032))
