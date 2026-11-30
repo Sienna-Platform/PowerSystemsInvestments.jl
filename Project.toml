@@ -28,16 +28,14 @@ TimerOutputs = "a759f4b9-e2f1-59dc-863e-4aeb61b1ea8f"
 # Local/branch checkouts required for the psy6 compatibility work.
 # PSIP psy6 pins PowerSystems->psy6 and InfrastructureSystems->IS4. Julia only honors
 # [sources] in the active/root project, so these transitive pins must be declared here.
-# The OpenAPI model packages PSIP uses are registered; only PowerInvestmentsOpenAPIModels
-# is pinned, to the branch with per-technology financial rates, until the schema release.
+# The OpenAPI model packages are used from their registered 0.5 releases.
 # InfrastructureSystems: the IS4 tip (matches PSIP's and IOM's own [sources]); needs the
 # registered InfraStore (Rust-backed wrapper) resolved from the General registry.
 InfrastructureSystems = {url = "https://github.com/Sienna-Platform/InfrastructureSystems.jl.git", rev = "IS4"}
 InfrastructureOptimizationModels = {url = "https://github.com/Sienna-Platform/InfrastructureOptimizationModels.jl.git", rev = "main"}
 # PowerSystems: git psy6 rev (matches PSIP's own pin); the local checkout is stale vs the IS4 tip.
 PowerSystems = {url = "https://github.com/Sienna-Platform/PowerSystems.jl.git", rev = "psy6"}
-PowerSystemsInvestmentsPortfolios = {path = "../PowerSystemsInvestmentsPortfolios.jl"}
-PowerInvestmentsOpenAPIModels = {url = "https://github.com/Sienna-Platform/PowerOpenAPIModels.git", rev = "rh/remove-portfolio-financial-data", subdir = "PowerInvestmentsOpenAPIModels.jl"}
+PowerSystemsInvestmentsPortfolios = {url = "https://github.com/Sienna-Platform/PowerSystemsInvestmentsPortfolios.jl.git", rev = "psy6"}
 
 [compat]
 DataFrames = "v1.6.1"
@@ -53,7 +51,7 @@ MathOptInterface = "1"
 # Temporary pin: IOM's DataFramesMeta 0.15 requires OrderedCollections 1.x, while
 # DataStructures 0.19 accepts 1.x or 2.x. Pin to 1.x to reconcile the graph.
 OrderedCollections = "1"
-PowerInvestmentsOpenAPIModels = "0.4"
+PowerInvestmentsOpenAPIModels = "0.5"
 PowerModels = "^0.21"
 PowerSystems = "^5.3"
 PowerSystemsInvestmentsPortfolios = "0.1"
