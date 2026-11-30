@@ -22,16 +22,12 @@ function _thermal(name, financials)
 end
 
 @testset "Financial rates come from each technology" begin
-    container = PSIN.SingleOptimizationContainer(PSIN.Settings(Portfolio()), nothing)
-    PSIN.set_base_year!(container, 2025)
-
     low = _thermal("low", _financials(; discount_rate=0.03))
     high = _thermal("high", _financials(; discount_rate=0.10))
-    term_low, factor_low, base_low =
-        PSIN.amortize_overnight_term_to_base_year_dollars(container, low, 1000.0)
-    term_high, factor_high, base_high =
-        PSIN.amortize_overnight_term_to_base_year_dollars(container, high, 1000.0)
-    @test base_low == base_high == 2025
+    term_low, factor_low =
+        PSIN.amortize_overnight_term_to_base_year_dollars(low, 1000.0, 2025)
+    term_high, factor_high =
+        PSIN.amortize_overnight_term_to_base_year_dollars(high, 1000.0, 2025)
     @test factor_low ≈ 1 / 1.03
     @test factor_high ≈ 1 / 1.10
     # A higher discount rate weighs the recovery payments less.
@@ -42,14 +38,14 @@ end
         "vintage",
         _financials(; discount_rate=0.03, inflation_rate=0.02, technology_base_year=2020),
     )
-    term_vintage, _, _ =
-        PSIN.amortize_overnight_term_to_base_year_dollars(container, vintage, 1000.0)
+    term_vintage, _ =
+        PSIN.amortize_overnight_term_to_base_year_dollars(vintage, 1000.0, 2025)
     @test term_vintage ≈ term_low * 1.02^5
 
     # A zero discount rate takes the annuity's limit instead of dividing by zero.
     zero_rate = _thermal("zero", _financials(; discount_rate=0.0))
-    term_zero, factor_zero, _ =
-        PSIN.amortize_overnight_term_to_base_year_dollars(container, zero_rate, 1000.0)
+    term_zero, factor_zero =
+        PSIN.amortize_overnight_term_to_base_year_dollars(zero_rate, 1000.0, 2025)
     @test isfinite(term_zero)
     @test factor_zero == 1.0
     wacc = PSIP.get_wacc(PSIP.get_financial_data(zero_rate))
