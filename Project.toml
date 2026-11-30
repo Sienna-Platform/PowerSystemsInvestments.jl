@@ -28,10 +28,10 @@ TimeSeries = "9e3dc215-6440-5c97-bce1-76c03772f85e"
 TimerOutputs = "a759f4b9-e2f1-59dc-863e-4aeb61b1ea8f"
 
 [sources]
-InfrastructureOptimizationModels = {path = "../InfrastructureOptimizationModels.jl"}
+InfrastructureOptimizationModels = {rev = "main", url = "https://github.com/Sienna-Platform/InfrastructureOptimizationModels.jl.git"}
 InfrastructureSystems = {rev = "IS4", url = "https://github.com/Sienna-Platform/InfrastructureSystems.jl.git"}
 PowerSystems = {rev = "psy6", url = "https://github.com/Sienna-Platform/PowerSystems.jl.git"}
-PowerSystemsInvestmentsPortfolios = {rev = "jd/sdk-0.5", url = "https://github.com/Sienna-Platform/PowerSystemsInvestmentsPortfolios.jl"}
+PowerSystemsInvestmentsPortfolios = {rev = "psy6", url = "https://github.com/Sienna-Platform/PowerSystemsInvestmentsPortfolios.jl"}
 
 [compat]
 DataFrames = "1"
