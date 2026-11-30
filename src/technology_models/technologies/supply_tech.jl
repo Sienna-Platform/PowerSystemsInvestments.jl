@@ -538,7 +538,7 @@ function add_constraints!(
     return
 end
 
-# Minimum cumulative capacity, in MW, for the technologies with a minimum capacity limit
+# Capacity must still meet the minimum after the last scheduled retirement in the period.
 function add_constraints!(
     container::SingleOptimizationContainer,
     ::T,
@@ -555,7 +555,9 @@ function add_constraints!(
     if isempty(limited_devices)
         return
     end
-    time_steps = get_investment_time_steps(get_time_mapping(container))
+    time_mapping = get_time_mapping(container)
+    time_steps = get_investment_time_steps(time_mapping)
+    periods = get_investment_time_stamps(time_mapping)
     tech_model = string(S)
     con_lb = add_constraints_container!(
         container,
@@ -565,13 +567,15 @@ function add_constraints!(
         time_steps,
         meta=tech_model,
     )
-    installed_cap = get_expression(container, CumulativeCapacity(), D, tech_model)
     for d in limited_devices, t in time_steps
         name = PSIP.get_name(d)
+        end_year = Dates.year(last(periods[t]))
         con_lb[name, t] = JuMP.@constraint(
             get_jump_model(container),
-            sum(installed_cap[n, t] for n in get_variable_names(d)) >=
-            PSIP.get_capacity_limits(d).min
+            sum(
+                _supply_capacity_in_year(container, D, tech_model, n, t, end_year)
+                for n in get_variable_names(d)
+            ) >= PSIP.get_capacity_limits(d).min
         )
     end
     return

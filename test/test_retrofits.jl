@@ -337,6 +337,17 @@ end
           sum((y < 2032 ? 110.0 : 50.0) / 1.07^(y - 2025) for y in 2030:2034)
 end
 
+@testset "Minimum capacity after a scheduled retirement" begin
+    retirement =
+        PSIP.RetirementPotential(; id=1, planned_retirement_year=Dict("coal1" => 2037))
+    m = _retrofit_model(; retirement, source_limits=(min=120.0, max=250.0))
+    option = PSIP.get_technology(RETROFIT_THERMAL, PSIN.get_portfolio(m), "coal_ccs")
+    PSIP.set_available!(option, false)
+    _solve_retrofit(m)
+    # The 2035 opening must cover the 120 MW minimum and the 100 MW retirement in 2037.
+    @test _coal_capacity(m) ≈ [150.0, 220.0]
+end
+
 @testset "Endogenous retirement closes the remaining source capacity" begin
     retirement = PSIP.RetirementPotential(;
         id=1, eligible_generators=["coal1"], planned_retirement_year=Dict("coal1" => 2036),
