@@ -112,6 +112,7 @@ export FlowActivePowerFromToVariable
 export FlowActivePowerToFromVariable
 export BranchBuiltVariable
 export RetrofitAllocationVariable
+export RetireUnitVariable
 export VirtualTransactionVariable
 export LineFlow
 export BranchFlow
@@ -122,6 +123,7 @@ export PowerCapacityAdditions
 export EnergyCapacityAdditions
 export CumulativeCapacity
 export RetrofitCapacity
+export EndogenousRetirementCapacity
 export CapitalCostExpression
 export TotalCapitalCost
 export FixedOperationModelCost

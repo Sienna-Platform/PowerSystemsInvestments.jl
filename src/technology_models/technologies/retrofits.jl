@@ -102,6 +102,7 @@ end
 
 # Runs after the capital model's argument stage, before anything copies the sources'
 # CumulativeCapacity, which it reduces in place.
+# Returns source MW converted from each generator in each investment period.
 function link_retrofits!(
     container::SingleOptimizationContainer,
     portfolio::PSIP.Portfolio,
@@ -116,7 +117,8 @@ function link_retrofits!(
         by=first,
     )
     filter!(x -> PSIP.get_available(last(x)), options)
-    isempty(options) && return
+    unit_allocations = Dict{String, Vector{JuMP.AffExpr}}()
+    isempty(options) && return unit_allocations
     time_mapping = get_time_mapping(container)
     time_steps = get_investment_time_steps(time_mapping)
     investment_periods = get_investment_time_stamps(time_mapping)
@@ -162,7 +164,9 @@ function link_retrofits!(
         meta="option",
     )
     unit_names = sort(collect(keys(unit_capacity)))
-    unit_allocations = Dict(unit => JuMP.AffExpr(0.0) for unit in unit_names)
+    for unit in unit_names
+        unit_allocations[unit] = [JuMP.AffExpr(0.0) for _ in time_steps]
+    end
     for (name, option, source, retrofit) in links
         source_name = PSIP.get_name(source)
         build = get_variable(
@@ -175,11 +179,6 @@ function link_retrofits!(
         capacity =
             get_expression(container, CumulativeCapacity(), typeof(source), source_meta)
         retirement_years = _planned_retirement_years(source)
-        retirements = if !isempty(retirement_years)
-            get_expression(
-                container, ScheduledRetirementCapacity(), typeof(source), source_meta,
-            )
-        end
         efficiency = PSIP.get_retrofit_efficiency(retrofit)
         for p in time_steps, q in first(time_steps):p
             JuMP.add_to_expression!(
@@ -202,14 +201,9 @@ function link_retrofits!(
                 x = allocation[key, t] =
                     JuMP.@variable(jump_model, base_name = base_name, lower_bound = 0.0)
                 JuMP.add_to_expression!(allocated, x)
-                JuMP.add_to_expression!(unit_allocations["$(source_name)__$unit"], x)
-                if haskey(retirement_years, unit)
-                    year = retirement_years[unit]
-                    if build_year < year
-                        JuMP.add_to_expression!(retirements[source_name, year], -1.0, x)
-                    else
-                        JuMP.fix(x, 0.0; force=true)
-                    end
+                JuMP.add_to_expression!(unit_allocations["$(source_name)__$unit"][t], x)
+                if haskey(retirement_years, unit) && build_year >= retirement_years[unit]
+                    JuMP.fix(x, 0.0; force=true)
                 end
             end
             con_option[name, t] =
@@ -226,7 +220,7 @@ function link_retrofits!(
     )
     for unit in unit_names
         con_unit[unit] =
-            JuMP.@constraint(jump_model, unit_allocations[unit] <= unit_capacity[unit])
+            JuMP.@constraint(jump_model, sum(unit_allocations[unit]) <= unit_capacity[unit])
     end
-    return
+    return unit_allocations
 end

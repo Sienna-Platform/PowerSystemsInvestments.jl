@@ -18,12 +18,13 @@ end
 function _retirement_generators(portfolio::PSIP.Portfolio, technology::PSIP.SupplyTechnology)
     retirement = PSIP.get_supplemental_attributes(PSIP.RetirementPotential, technology)
     planned_years = _planned_retirement_years(technology, retirement)
-    names = Set(keys(planned_years))
+    eligible = Set{String}()
     for attribute in retirement
-        union!(names, PSIP.get_eligible_generators(attribute))
+        union!(eligible, PSIP.get_eligible_generators(attribute))
     end
+    names = union(eligible, keys(planned_years))
     capacities = Dict{String, Float64}()
-    result = (; planned_years, capacities)
+    result = (; eligible, planned_years, capacities)
     isempty(names) && return result
     name = PSIP.get_name(technology)
     attributes = PSIP.get_supplemental_attributes(PSIP.ExistingDevices, technology)
@@ -45,30 +46,123 @@ function _retirement_generators(portfolio::PSIP.Portfolio, technology::PSIP.Supp
     return result
 end
 
-function add_expression!(
+function _scheduled_retirement_capacity!(
     container::SingleOptimizationContainer,
-    portfolio::PSIP.Portfolio,
-    expression_type::ScheduledRetirementCapacity,
-    devices::Vector{D},
-    formulation::InvestmentTechnologyFormulation,
+    ::Type{D},
+    meta::String,
+    fleet,
+    conversions,
+    opening_years,
 ) where {D <: PSIP.SupplyTechnology}
-    schedules = [(PSIP.get_name(d), _retirement_generators(portfolio, d)) for d in devices]
-    filter!(entry -> !isempty(last(entry).planned_years), schedules)
-    isempty(schedules) && return
+    schedules = filter(entry -> !isempty(last(entry).planned_years), fleet)
+    isempty(schedules) && return nothing
     years = sort!(unique(
         year for (_, units) in schedules for year in values(units.planned_years)
     ))
-    retirements = add_expression_container!(
-        container,
-        expression_type,
-        D,
-        first.(schedules),
-        years;
-        meta=string(typeof(formulation)),
+    due = add_expression_container!(
+        container, ScheduledRetirementCapacity(), D, first.(schedules), years; meta,
     )
-    for (name, units) in schedules
-        for (unit, year) in units.planned_years
-            JuMP.add_to_expression!(retirements[name, year], units.capacities[unit])
+    for (source, units) in schedules, (unit, year) in units.planned_years
+        JuMP.add_to_expression!(due[source, year], units.capacities[unit])
+        converted = get(conversions, "$(source)__$unit", nothing)
+        isnothing(converted) && continue
+        for (p, opening_year) in enumerate(opening_years)
+            opening_year >= year && break
+            JuMP.add_to_expression!(due[source, year], -1.0, converted[p])
+        end
+    end
+    return due
+end
+
+function _add_supply_retirements!(
+    container::SingleOptimizationContainer,
+    portfolio::PSIP.Portfolio,
+    ::Type{D},
+    names,
+    formulation,
+    conversions,
+) where {D <: PSIP.SupplyTechnology}
+    fleet = map(names) do name
+        technology = PSIP.get_technology(D, portfolio, name)
+        return (name, _retirement_generators(portfolio, technology))
+    end
+    meta = string(formulation)
+    mapping = get_time_mapping(container)
+    periods = get_investment_time_steps(mapping)
+    opening_years = Dates.year.(first.(get_investment_time_stamps(mapping)))
+    scheduled =
+        _scheduled_retirement_capacity!(container, D, meta, fleet, conversions, opening_years)
+    eligible = [
+        (;
+            source,
+            unit,
+            capacity=units.capacities[unit],
+            deadline=get(units.planned_years, unit, nothing),
+        ) for (source, units) in fleet for unit in sort!(collect(units.eligible))
+    ]
+    filter!(eligible) do generator
+        return !iszero(generator.capacity) &&
+               (isnothing(generator.deadline) || first(opening_years) < generator.deadline)
+    end
+    isempty(eligible) && return
+    unit_names = ["$(generator.source)__$(generator.unit)" for generator in eligible]
+    retired = add_expression_container!(
+        container, EndogenousRetirementCapacity(), D, unit_names, periods; meta,
+    )
+    closure = add_variable_container!(
+        container, RetireUnitVariable(), D, unit_names, periods; meta,
+    )
+    limits = add_constraints_container!(
+        container, EndogenousRetirementConstraint(), D, String[], Int[], Symbol[];
+        sparse=true, meta,
+    )
+    opening = get_expression(container, CumulativeCapacity(), D, meta)
+    model = get_jump_model(container)
+    store_names = get_store_variable_names(get_settings(container))
+    for (key, generator) in zip(unit_names, eligible)
+        (; source, unit, capacity, deadline) = generator
+        isfinite(capacity) && capacity > 0 || throw(
+            IS.DataFormatError("Endogenous retirement of $unit requires finite positive capacity"),
+        )
+        converted = get(conversions, key, nothing)
+        source_limit = if !isnothing(converted)
+            get_constraint(container, RetrofitPotentialConstraint(), PSIP.Portfolio, "unit")[key]
+        end
+        closures = JuMP.AffExpr(0.0)
+        retired_mw = JuMP.AffExpr(0.0)
+        converted_mw = JuMP.AffExpr(0.0)
+        for p in periods
+            var_name = store_names ? "RetireUnitVariable_{$key, $p}" : ""
+            close = closure[key, p] = JuMP.@variable(model, base_name = var_name)
+            if !isnothing(deadline) && opening_years[p] >= deadline
+                JuMP.fix(close, 0.0)
+            else
+                JuMP.set_binary(close)
+                JuMP.add_to_expression!(closures, close)
+                if isnothing(converted)
+                    JuMP.add_to_expression!(retired[key, p], capacity, close)
+                else
+                    # A closing unit retires exactly the MW left after this opening's conversions.
+                    JuMP.add_to_expression!(converted_mw, converted[p])
+                    mw_name = store_names ? "EndogenousRetirementCapacity_{$key, $p}" : ""
+                    mw = JuMP.@variable(model, lower_bound = 0.0, base_name = mw_name)
+                    # Retirements and all retrofit options draw from the same original MW.
+                    JuMP.set_normalized_coefficient(source_limit, mw, 1.0)
+                    JuMP.add_to_expression!(retired[key, p], mw)
+                    limits[key, p, :closure] = JuMP.@constraint(model, mw <= capacity * close)
+                    limits[key, p, :remaining] = JuMP.@constraint(
+                        model, converted_mw + retired_mw + mw >= capacity * closures,
+                    )
+                end
+                JuMP.add_to_expression!(retired_mw, retired[key, p])
+            end
+            JuMP.add_to_expression!(opening[source, p], -1.0, retired_mw)
+        end
+        if isnothing(converted)
+            limits[key, last(periods), :stock] = JuMP.@constraint(model, closures <= 1)
+        end
+        if !isnothing(deadline)
+            JuMP.add_to_expression!(scheduled[source, deadline], -1.0, retired_mw)
         end
     end
     return
