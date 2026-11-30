@@ -64,7 +64,7 @@ function _scheduled_retirement_capacity!(
     )
     for (source, units) in schedules, (unit, year) in units.planned_years
         JuMP.add_to_expression!(due[source, year], units.capacities[unit])
-        converted = get(conversions, "$(source)__$unit", nothing)
+        converted = get(conversions, (source, unit), nothing)
         isnothing(converted) && continue
         for (p, opening_year) in enumerate(opening_years)
             opening_year >= year && break
@@ -105,7 +105,9 @@ function _add_supply_retirements!(
                (isnothing(generator.deadline) || first(opening_years) < generator.deadline)
     end
     isempty(eligible) && return
-    unit_names = ["$(generator.source)__$(generator.unit)" for generator in eligible]
+    unit_names = [
+        _generator_result_name(generator.source, generator.unit) for generator in eligible
+    ]
     retired = add_expression_container!(
         container, EndogenousRetirementCapacity(), D, unit_names, periods; meta,
     )
@@ -124,7 +126,7 @@ function _add_supply_retirements!(
         isfinite(capacity) && capacity > 0 || throw(
             IS.DataFormatError("Endogenous retirement of $unit requires finite positive capacity"),
         )
-        converted = get(conversions, key, nothing)
+        converted = get(conversions, (source, unit), nothing)
         source_limit = if !isnothing(converted)
             get_constraint(container, RetrofitPotentialConstraint(), PSIP.Portfolio, "unit")[key]
         end
