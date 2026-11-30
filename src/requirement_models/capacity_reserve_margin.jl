@@ -31,12 +31,14 @@ function _add_reserve_contribution!(
     names::Vector{String},
     tech_model::TechnologyModel{D},
     ::Vector{Int},
+    period::Int,
+    target_year::Int,
 ) where {D <: PSIP.SupplyTechnology}
     meta = string(get_investment_formulation(tech_model))
     for name in names
-        capacity = _supply_capacity_by_time_step(container, D, meta, name)
-        for (t, contribution) in reserve
-            JuMP.add_to_expression!(contribution, capacity[t])
+        capacity = _supply_capacity_in_year(container, D, meta, name, period, target_year)
+        for contribution in values(reserve)
+            JuMP.add_to_expression!(contribution, capacity)
         end
     end
     return
@@ -49,6 +51,8 @@ function _add_reserve_contribution!(
     names::Vector{String},
     tech_model::TechnologyModel{D, <:Any, <:Union{BasicDispatch, FixedOutput}},
     indexes::Vector{Int},
+    period::Int,
+    target_year::Int,
 ) where {
     D <: PSIP.SupplyTechnology{
         <:Union{PSY.RenewableDispatch, PSY.RenewableNonDispatch, PSY.HydroDispatch},
@@ -57,13 +61,14 @@ function _add_reserve_contribution!(
     time_mapping = get_time_mapping(container)
     meta = string(get_investment_formulation(tech_model))
     capacity = Dict(
-        name => _supply_capacity_by_time_step(container, D, meta, name) for name in names
+        name => _supply_capacity_in_year(container, D, meta, name, period, target_year)
+        for name in names
     )
     for op_ix in indexes
         time_series = retrieve_ops_time_series(technology, op_ix, time_mapping)
         capacity_factors = TimeSeries.values(time_series.data)
         for (ix, t) in enumerate(get_consecutive_slices(time_mapping)[op_ix]), name in names
-            JuMP.add_to_expression!(reserve[t], capacity_factors[ix], capacity[name][t])
+            JuMP.add_to_expression!(reserve[t], capacity_factors[ix], capacity[name])
         end
     end
     return
@@ -77,6 +82,8 @@ function _add_reserve_contribution!(
     names::Vector{String},
     ::TechnologyModel{D, <:InvestmentTechnologyFormulation, BasicDispatchWithBudget},
     ::Vector{Int},
+    ::Int,
+    ::Int,
 ) where {D <: PSIP.SupplyTechnology}
     output =
         get_variable(container, ActivePowerVariable(), D, string(BasicDispatchWithBudget))
@@ -93,6 +100,8 @@ function _add_reserve_contribution!(
     names::Vector{String},
     tech_model::TechnologyModel,
     ::Vector{Int},
+    ::Int,
+    ::Int,
 )
     for (t, contribution) in reserve, name in names
         _add_net_injection!(contribution, container, tech_model, name, t)
@@ -381,6 +390,7 @@ function add_constraints!(
     for (req, model) in zip(requirements, requirement_model_vector)
         req_name = PSIP.get_name(req)
         period = _target_investment_period(time_mapping, req)
+        target_year = PSIP.get_target_year(req)
         op_indexes = map_to_op[period]
         indexes = [op_indexes; map_to_feasibility[period]]
         if isempty(indexes)
@@ -416,6 +426,7 @@ function add_constraints!(
             tech_model = _contributor_model(names_to_model_map, req_name, resource)
             _add_reserve_contribution!(
                 reserve, container, resource, names_in_area, tech_model, indexes,
+                period, target_year,
             )
         end
         # Curtailment and the net demand shifted out of a time step count as capacity, the shift
