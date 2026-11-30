@@ -39,6 +39,8 @@ struct TotalCapitalCost <: ISOPT.ExpressionType end
 struct RetrofitCapacity <: ISOPT.ExpressionType end
 # Remaining source MW scheduled to retire in each planned retirement year
 struct ScheduledRetirementCapacity <: ISOPT.ExpressionType end
+# Original generator MW the model chooses to retire in each investment period
+struct EndogenousRetirementCapacity <: InvestmentExpressionType end
 
 struct VariableOMCost <: OperationsExpressionType end
 struct CurtailmentCost <: OperationsExpressionType end
@@ -54,6 +56,7 @@ struct StartUpCost <: OperationsExpressionType end
 struct ShutDownCost <: OperationsExpressionType end
 
 should_write_resulting_value(::Type{CapacityAdditions}) = true
+should_write_resulting_value(::Type{EndogenousRetirementCapacity}) = true
 should_write_resulting_value(::Type{PowerCapacityAdditions}) = true
 should_write_resulting_value(::Type{EnergyCapacityAdditions}) = true
 

@@ -139,6 +139,11 @@ Source capacity (MW) a retrofit option converts from one eligible unit in an inv
 struct RetrofitAllocationVariable <: InvestmentVariableType end
 
 """
+Whether the model retires a named existing generator at an investment-period opening.
+"""
+struct RetireUnitVariable <: InvestmentVariableType end
+
+"""
 Transaction that cancels the flow of an unbuilt PTDF branch.
 """
 struct VirtualTransactionVariable <: OperationsVariableType end

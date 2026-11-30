@@ -8,6 +8,7 @@ struct SingleUnitInvestmentConstraint <: ISOPT.ConstraintType end
 struct MinimumCumulativeCapacity <: ISOPT.ConstraintType end
 
 struct RetrofitPotentialConstraint <: ISOPT.ConstraintType end
+struct EndogenousRetirementConstraint <: ISOPT.ConstraintType end
 
 struct CumulativePowerCapacityLimit <: CumulativeInvestmentLimitConstraint end
 
