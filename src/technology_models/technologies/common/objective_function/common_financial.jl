@@ -9,7 +9,12 @@ function amortize_overnight_term_to_base_year_dollars(
     wacc = PSIP.get_wacc(financials)
     tech_base_year = PSIP.get_technology_base_year(financials)
     capital_recovery_period = PSIP.get_capital_recovery_period(financials)
-    capital_recovery_factor = wacc / (1 - (1 + wacc)^(-(capital_recovery_period)))
+    # Its limit at a zero WACC is one over the period
+    capital_recovery_factor = if iszero(wacc)
+        1 / capital_recovery_period
+    else
+        wacc / (1 - (1 + wacc)^(-(capital_recovery_period)))
+    end
     # Present value of an annuity; its limit is the period itself at a zero discount rate.
     lump_amortized_payments = if iszero(discount_rate)
         Float64(capital_recovery_period)
