@@ -46,7 +46,12 @@ function _demand_base_system(loads)
         PSY.add_time_series!(
             sys,
             load,
-            SingleTimeSeries("max_active_power", TimeArray(stamps, profile)),
+            SingleTimeSeries(
+                "max_active_power",
+                TimeArray(stamps, profile .* max_power);
+                units="MW",
+                quantity_kind="active_power",
+            ),
         )
     end
     return sys

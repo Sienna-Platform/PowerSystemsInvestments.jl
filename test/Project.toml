@@ -43,11 +43,11 @@ PowerSystemCaseBuilder = {url = "https://github.com/Sienna-Platform/PowerSystemC
 PowerFlowFileParser = {url = "https://github.com/Sienna-Platform/PowerFlowFileParser.jl.git", rev = "psy6"}
 PowerTableDataParser = {url = "https://github.com/NLR-Sienna/PowerTableDataParser.jl.git", rev = "psy6"}
 # TODO: temporary, until PowerOpenAPIModels jp/investment_refactor (ProjectedDemand) is released
-InfrastructureCoreOpenAPIModels = {path = "../../../OpenAPI/PowerOpenAPIModels/InfrastructureCoreOpenAPIModels.jl"}
-InfrastructureTimeSeriesOpenAPIModels = {path = "../../../OpenAPI/PowerOpenAPIModels/InfrastructureTimeSeriesOpenAPIModels.jl"}
-PowerCoreOpenAPIModels = {path = "../../../OpenAPI/PowerOpenAPIModels/PowerCoreOpenAPIModels.jl"}
-PowerInvestmentsOpenAPIModels = {path = "../../../OpenAPI/PowerOpenAPIModels/PowerInvestmentsOpenAPIModels.jl"}
-PowerOperationsOpenAPIModels = {path = "../../../OpenAPI/PowerOpenAPIModels/PowerOperationsOpenAPIModels.jl"}
+InfrastructureCoreOpenAPIModels = {path = "../../../../Repos/OpenAPI/PowerOpenAPIModels/InfrastructureCoreOpenAPIModels.jl"}
+InfrastructureTimeSeriesOpenAPIModels = {path = "../../../../Repos/OpenAPI/PowerOpenAPIModels/InfrastructureTimeSeriesOpenAPIModels.jl"}
+PowerCoreOpenAPIModels = {path = "../../../../Repos/OpenAPI/PowerOpenAPIModels/PowerCoreOpenAPIModels.jl"}
+PowerInvestmentsOpenAPIModels = {path = "../../../../Repos/OpenAPI/PowerOpenAPIModels/PowerInvestmentsOpenAPIModels.jl"}
+PowerOperationsOpenAPIModels = {path = "../../../../Repos/OpenAPI/PowerOpenAPIModels/PowerOperationsOpenAPIModels.jl"}
 
 [compat]
 OrderedCollections = "1"

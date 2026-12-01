@@ -38,6 +38,13 @@ InfrastructureSystems = {url = "https://github.com/Sienna-Platform/Infrastructur
 InfrastructureOptimizationModels = {url = "https://github.com/Sienna-Platform/InfrastructureOptimizationModels.jl.git", rev = "main"}
 PowerSystems = {url = "https://github.com/Sienna-Platform/PowerSystems.jl.git", rev = "psy6"}
 PowerSystemsInvestmentsPortfolios = {path = "../PowerSystemsInvestmentsPortfolios.jl"}
+# TODO: temporary, until PowerOpenAPIModels jp/investment_refactor (ProjectedDemand) is released.
+# Overrides PSIP's own OpenAPI paths, which only resolve from ~/Documents/Repos/psy6.
+InfrastructureCoreOpenAPIModels = {path = "../../../Repos/OpenAPI/PowerOpenAPIModels/InfrastructureCoreOpenAPIModels.jl"}
+InfrastructureTimeSeriesOpenAPIModels = {path = "../../../Repos/OpenAPI/PowerOpenAPIModels/InfrastructureTimeSeriesOpenAPIModels.jl"}
+PowerCoreOpenAPIModels = {path = "../../../Repos/OpenAPI/PowerOpenAPIModels/PowerCoreOpenAPIModels.jl"}
+PowerInvestmentsOpenAPIModels = {path = "../../../Repos/OpenAPI/PowerOpenAPIModels/PowerInvestmentsOpenAPIModels.jl"}
+PowerOperationsOpenAPIModels = {path = "../../../Repos/OpenAPI/PowerOpenAPIModels/PowerOperationsOpenAPIModels.jl"}
 
 [compat]
 DataFrames = "1"

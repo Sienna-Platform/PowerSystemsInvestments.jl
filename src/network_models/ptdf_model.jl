@@ -36,8 +36,13 @@ function add_variable!(
 ) where {T <: FlowActivePowerVariable, U <: PSIP.Portfolio}
     time_steps = get_time_steps(IOM.get_time_mapping(container))
     branches = [_monitored_corridors(network); network.new_corridors; network.unit_lines]
-    variable =
-        add_variable_container!(container, T(), U, [b.name for b in branches], time_steps)
+    variable = add_variable_container!(
+        container,
+        T(),
+        U,
+        String[b.name for b in branches],
+        time_steps,
+    )
     for branch in branches
         _add_flow_variable!(variable, container, branch.name, _max_flow(branch, portfolio))
     end
@@ -99,7 +104,7 @@ function add_variable!(
     network::PTDFNetworkData,
 ) where {T <: BranchBuiltVariable, U <: PSIP.Portfolio}
     time_steps = get_investment_time_steps(IOM.get_time_mapping(container))
-    names = first.(_virtual_branches(network))
+    names = String[first(b) for b in _virtual_branches(network)]
     variable = add_variable_container!(container, T(), U, names, time_steps)
     jump_model = get_jump_model(container)
     store_names = get_store_variable_names(get_settings(container))
@@ -120,7 +125,7 @@ function add_variable!(
     network::PTDFNetworkData,
 ) where {T <: VirtualTransactionVariable, U <: PSIP.Portfolio}
     time_steps = get_time_steps(IOM.get_time_mapping(container))
-    names = first.(_virtual_branches(network))
+    names = String[first(b) for b in _virtual_branches(network)]
     variable = add_variable_container!(container, T(), U, names, time_steps)
     jump_model = get_jump_model(container)
     store_names = get_store_variable_names(get_settings(container))
@@ -229,7 +234,7 @@ function add_constraints!(
         ]
         [(c.name, 0.0, [c.line]) for c in network.new_corridors]
     ]
-    names = [first.(limits); [line.name for line in network.unit_lines]]
+    names = String[first.(limits); [line.name for line in network.unit_lines]]
     con_lb = add_constraints_container!(container, T(), U, names, time_steps, meta="lb")
     con_ub = add_constraints_container!(container, T(), U, names, time_steps, meta="ub")
     con_range = add_constraints_container!(
@@ -515,7 +520,7 @@ function add_constraints!(
     time_steps = get_time_steps(time_mapping)
     consecutive_slices = get_consecutive_slices(time_mapping)
     inverse_invest_mapping = get_inverse_invest_mapping(time_mapping)
-    names = first.(_virtual_branches(network))
+    names = String[first(b) for b in _virtual_branches(network)]
     built = get_variable(container, BranchBuiltVariable(), U)
     transactions = get_variable(container, VirtualTransactionVariable(), U)
     con_lb = add_constraints_container!(container, T(), U, names, time_steps, meta="lb")
