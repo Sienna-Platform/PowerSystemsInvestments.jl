@@ -14,30 +14,23 @@ get_expression_multiplier(::WeightedEnergyGeneration, ::ActiveInPowerVariable, :
 get_expression_multiplier(::FeasibilitySurplus, ::ActiveOutPowerVariable, ::PSIP.ColocatedSupplyStorageTechnology, ::FeasibilityTechnologyFormulation) = 1.0
 get_expression_multiplier(::FeasibilitySurplus, ::ActiveInPowerVariable, ::PSIP.ColocatedSupplyStorageTechnology, ::FeasibilityTechnologyFormulation) = -1.0
 
-get_cumulative_limits(d::PSIP.ColocatedSupplyStorageTechnology, ::CumulativePowerCapacity) = PSIP.get_capacity_power_limits(d)
-get_cumulative_limits(d::PSIP.ColocatedSupplyStorageTechnology, ::CumulativeEnergyCapacity) = PSIP.get_capacity_energy_limits(d)
-get_cumulative_limits(d::PSIP.ColocatedSupplyStorageTechnology, ::CumulativeWindCapacity) = PSIP.get_capacity_limits_wind(d)
-get_cumulative_limits(d::PSIP.ColocatedSupplyStorageTechnology, ::CumulativeSolarCapacity) = PSIP.get_capacity_limits_solar(d)
-get_cumulative_limits(d::PSIP.ColocatedSupplyStorageTechnology, ::CumulativeInverterCapacity) = (min=PSIP.get_min_inverter_capacity(d), max=PSIP.get_max_inverter_capacity(d))
+# Storage and supply data come from the technologies the co-located technology wraps
+get_cumulative_limits(d::PSIP.ColocatedSupplyStorageTechnology, ::CumulativePowerCapacity) = PSIP.get_capacity_limits_discharge(PSIP.get_storage_technology(d), u"NU")
+get_cumulative_limits(d::PSIP.ColocatedSupplyStorageTechnology, ::CumulativeEnergyCapacity) = PSIP.get_capacity_limits_energy(PSIP.get_storage_technology(d), u"NU")
+get_cumulative_limits(d::PSIP.ColocatedSupplyStorageTechnology, ::CumulativeSupplyCapacity) = PSIP.get_capacity_limits(PSIP.get_supply_technology(d), u"NU")
+get_cumulative_limits(d::PSIP.ColocatedSupplyStorageTechnology, ::CumulativeInverterCapacity) = PSIP.get_inverter_capacity_limits(d, u"NU")
 
-get_capital_cost_data(d::PSIP.ColocatedSupplyStorageTechnology, ::BuildPowerCapacity) = (get_power_capital_cost(d, PSIP.get_capital_costs_storage(d)), PSIP.get_interconnection_cost(PSIP.get_capital_costs_storage(d), u"NU"))
-get_capital_cost_data(d::PSIP.ColocatedSupplyStorageTechnology, ::BuildEnergyCapacity) = (PSIP.get_energy_capital_cost(PSIP.get_capital_costs_storage(d), u"NU"), 0.0)
-get_capital_cost_data(d::PSIP.ColocatedSupplyStorageTechnology, ::BuildWindCapacity) = (PSIP.get_capital_cost(PSIP.get_capital_costs_wind(d), u"NU"), PSIP.get_interconnection_cost(PSIP.get_capital_costs_wind(d), u"NU"))
-get_capital_cost_data(d::PSIP.ColocatedSupplyStorageTechnology, ::BuildSolarCapacity) = (PSIP.get_capital_cost(PSIP.get_capital_costs_solar(d), u"NU"), PSIP.get_interconnection_cost(PSIP.get_capital_costs_solar(d), u"NU"))
+get_capital_cost_data(d::PSIP.ColocatedSupplyStorageTechnology, ::BuildPowerCapacity) = (get_power_capital_cost(d, PSIP.get_capital_costs(PSIP.get_storage_technology(d))), PSIP.get_interconnection_cost(PSIP.get_capital_costs(PSIP.get_storage_technology(d)), u"NU"))
+get_capital_cost_data(d::PSIP.ColocatedSupplyStorageTechnology, ::BuildEnergyCapacity) = (PSIP.get_energy_capital_cost(PSIP.get_capital_costs(PSIP.get_storage_technology(d)), u"NU"), 0.0)
+get_capital_cost_data(d::PSIP.ColocatedSupplyStorageTechnology, ::BuildSupplyCapacity) = (PSIP.get_capital_cost(PSIP.get_capital_costs(PSIP.get_supply_technology(d)), u"NU"), PSIP.get_interconnection_cost(PSIP.get_capital_costs(PSIP.get_supply_technology(d)), u"NU"))
 get_capital_cost_data(d::PSIP.ColocatedSupplyStorageTechnology, ::BuildInverterCapacity) = (PSIP.get_capital_cost(PSIP.get_capital_costs_inverter(d), u"NU"), PSIP.get_interconnection_cost(PSIP.get_capital_costs_inverter(d), u"NU"))
 
-get_capex_time_series_name(::BuildWindCapacity, ::PSIP.ColocatedSupplyStorageTechnology) = "inv_wind_capex"
-get_capex_time_series_name(::BuildSolarCapacity, ::PSIP.ColocatedSupplyStorageTechnology) = "inv_solar_capex"
 
-get_operation_cost_data(d::PSIP.ColocatedSupplyStorageTechnology, ::CumulativePowerCapacity) = PSIP.get_operation_costs_storage(d)
-get_operation_cost_data(d::PSIP.ColocatedSupplyStorageTechnology, ::CumulativeWindCapacity) = PSIP.get_operation_costs_wind(d)
-get_operation_cost_data(d::PSIP.ColocatedSupplyStorageTechnology, ::CumulativeSolarCapacity) = PSIP.get_operation_costs_solar(d)
-get_operation_cost_data(d::PSIP.ColocatedSupplyStorageTechnology, ::CumulativeInverterCapacity) = PSIP.get_operation_costs_inverter(d, u"NU")
+get_operation_cost_data(d::PSIP.ColocatedSupplyStorageTechnology, ::CumulativePowerCapacity) = PSIP.get_operation_costs(PSIP.get_storage_technology(d), u"NU")
+get_operation_cost_data(d::PSIP.ColocatedSupplyStorageTechnology, ::CumulativeSupplyCapacity) = PSIP.get_operation_costs(PSIP.get_supply_technology(d), u"NU")
 
-get_operation_cost_data(d::PSIP.ColocatedSupplyStorageTechnology, ::ActivePowerChargeVariable) = PSIP.get_operation_costs_storage(d)
-get_operation_cost_data(d::PSIP.ColocatedSupplyStorageTechnology, ::ActivePowerDischargeVariable) = PSIP.get_operation_costs_storage(d)
-get_operation_cost_data(d::PSIP.ColocatedSupplyStorageTechnology, ::ActivePowerWindVariable) = PSIP.get_operation_costs_wind(d)
-get_operation_cost_data(d::PSIP.ColocatedSupplyStorageTechnology, ::ActivePowerSolarVariable) = PSIP.get_operation_costs_solar(d)
+get_operation_cost_data(d::PSIP.ColocatedSupplyStorageTechnology, ::Union{ActivePowerChargeVariable, ActivePowerDischargeVariable}) = PSIP.get_operation_costs(PSIP.get_storage_technology(d), u"NU")
+get_operation_cost_data(d::PSIP.ColocatedSupplyStorageTechnology, ::ActivePowerSupplyVariable) = get_supply_operation_costs(PSIP.get_supply_technology(d))
 #! format: on
 
 function get_inverter_efficiency(d::PSIP.ColocatedSupplyStorageTechnology)
@@ -53,18 +46,10 @@ end
 
 function get_default_time_series_names(
     ::Type{U},
-    ::ActivePowerWindVariable,
+    ::ActivePowerSupplyVariable,
 ) where {U <: PSIP.ColocatedSupplyStorageTechnology}
     # TODO: We need to discuss about an API for timeseries names for users
-    return "ops_wind_variable_cap_factor"
-end
-
-function get_default_time_series_names(
-    ::Type{U},
-    ::ActivePowerSolarVariable,
-) where {U <: PSIP.ColocatedSupplyStorageTechnology}
-    # TODO: We need to discuss about an API for timeseries names for users
-    return "ops_solar_variable_cap_factor"
+    return "ops_variable_cap_factor"
 end
 
 function get_default_attributes(
@@ -84,7 +69,7 @@ end
 ################## Expressions ###################
 
 function add_expression!(
-    container::SingleOptimizationContainer,
+    container::OptimizationContainer,
     portfolio::PSIP.Portfolio,
     expression_type::T,
     ::S, # variable type
@@ -97,7 +82,7 @@ function add_expression!(
     V <: AbstractTechnologyFormulation,
 } where {D <: PSIP.ColocatedSupplyStorageTechnology}
     IS.@assert_op length(devices) > 0
-    time_mapping = get_time_mapping(container)
+    time_mapping = IOM.get_time_mapping(container)
     time_steps = get_investment_time_steps(time_mapping)
     tech_model = string(V)
 
@@ -130,7 +115,7 @@ end
 ################### Constraints ##################
 
 function add_constraints!(
-    container::SingleOptimizationContainer,
+    container::OptimizationContainer,
     ::T,
     ::V,
     devices::U,
@@ -141,7 +126,7 @@ function add_constraints!(
     V <: CumulativeInvestmentExpressionType,
     S <: InvestmentTechnologyFormulation,
 } where {D <: PSIP.ColocatedSupplyStorageTechnology}
-    time_mapping = get_time_mapping(container)
+    time_mapping = IOM.get_time_mapping(container)
     time_steps = get_investment_time_steps(time_mapping)
     tech_model = string(S)
 
@@ -173,7 +158,7 @@ end
 
 # TODO: ActivePowerLimits for each type
 function add_constraints!(
-    container::SingleOptimizationContainer,
+    container::OptimizationContainer,
     ::T,
     ::V,
     ::W,
@@ -188,7 +173,7 @@ function add_constraints!(
     S <: OperationsColocatedFormulation,
     X <: TechnologyModel,
 } where {D <: PSIP.ColocatedSupplyStorageTechnology}
-    time_mapping = get_time_mapping(container)
+    time_mapping = IOM.get_time_mapping(container)
     time_steps = get_time_steps(time_mapping)
     tech_model = string(S)
 
@@ -226,9 +211,9 @@ function add_constraints!(
     return
 end
 
-# Limits for renewables #
+# Supply output limited by its capacity factor #
 function add_constraints!(
-    container::SingleOptimizationContainer,
+    container::OptimizationContainer,
     ::T,
     ::V,
     ::W,
@@ -236,17 +221,14 @@ function add_constraints!(
     formulation::S,
     tech_model_vector::Vector{X},
 ) where {
-    T <: Union{
-        ActivePowerSolarVariableLimitsConstraint,
-        ActivePowerWindVariableLimitsConstraint,
-    },
+    T <: ActivePowerSupplyVariableLimitsConstraint,
     U <: Vector{D},
-    V <: Union{ActivePowerWindVariable, ActivePowerSolarVariable},
-    W <: Union{CumulativeWindCapacity, CumulativeSolarCapacity},
+    V <: ActivePowerSupplyVariable,
+    W <: CumulativeSupplyCapacity,
     S <: OperationsColocatedFormulation,
     X <: TechnologyModel,
 } where {D <: PSIP.ColocatedSupplyStorageTechnology}
-    time_mapping = get_time_mapping(container)
+    time_mapping = IOM.get_time_mapping(container)
     time_steps = get_time_steps(time_mapping)
     tech_model = string(S)
     device_names = PSIP.get_name.(devices)
@@ -263,7 +245,7 @@ function add_constraints!(
     operational_indexes = get_all_indexes(time_mapping)
     consecutive_slices = get_consecutive_slices(time_mapping)
     inverse_invest_mapping = get_inverse_invest_mapping(time_mapping)
-    time_stamps = get_time_stamps(time_mapping)
+    time_stamps = get_timestamps(time_mapping)
 
     for (ix, d) in enumerate(devices)
         name = PSIP.get_name(d)
@@ -290,7 +272,7 @@ function add_constraints!(
 end
 
 function add_constraints!(
-    container::SingleOptimizationContainer,
+    container::OptimizationContainer,
     ::T,
     devices::U,
     formulation::S,
@@ -299,7 +281,7 @@ function add_constraints!(
     U <: Vector{D},
     S <: OperationsColocatedFormulation,
 } where {D <: PSIP.ColocatedSupplyStorageTechnology}
-    time_mapping = get_time_mapping(container)
+    time_mapping = IOM.get_time_mapping(container)
     time_steps = get_time_steps(time_mapping)
     tech_model = string(S)
 
@@ -327,8 +309,8 @@ function add_constraints!(
         get_variable(container, ActivePowerChargeVariable(), D, tech_model)
     active_power_discharge =
         get_variable(container, ActivePowerDischargeVariable(), D, tech_model)
-    active_power_wind = get_variable(container, ActivePowerWindVariable(), D, tech_model)
-    active_power_solar = get_variable(container, ActivePowerSolarVariable(), D, tech_model)
+    active_power_supply =
+        get_variable(container, ActivePowerSupplyVariable(), D, tech_model)
 
     # Everything the plant exchanges with the grid passes through its inverter
     for d in devices
@@ -338,11 +320,8 @@ function add_constraints!(
             con_out[name, t] = JuMP.@constraint(
                 get_jump_model(container),
                 active_power_out[name, t] ==
-                efficiency * (
-                    active_power_discharge[name, t] +
-                    active_power_wind[name, t] +
-                    active_power_solar[name, t]
-                )
+                efficiency *
+                (active_power_discharge[name, t] + active_power_supply[name, t])
             )
             con_in[name, t] = JuMP.@constraint(
                 get_jump_model(container),
@@ -355,7 +334,7 @@ end
 
 ### Storage Balance ####
 function add_constraints!(
-    container::SingleOptimizationContainer,
+    container::OptimizationContainer,
     ::T,
     ::V,
     devices::U,
@@ -366,7 +345,7 @@ function add_constraints!(
     V <: StateOfChargeVariable,
     S <: ChronologicalColocatedDispatch,
 } where {D <: PSIP.ColocatedSupplyStorageTechnology}
-    time_mapping = get_time_mapping(container)
+    time_mapping = IOM.get_time_mapping(container)
     time_steps = get_time_steps(time_mapping)
     tech_model = string(S)
     device_names = PSIP.get_name.(devices)
@@ -385,12 +364,13 @@ function add_constraints!(
 
     investment_to_operational_ixs = get_investment_map_to_operational_slices(time_mapping)
     consecutive_slices = get_consecutive_slices(time_mapping)
-    time_stamps = get_time_stamps(time_mapping)
+    time_stamps = get_timestamps(time_mapping)
 
     for d in devices
         name = PSIP.get_name(d)
-        efficiency_in = PSIP.get_efficiency_storage(d).in
-        efficiency_out = PSIP.get_efficiency_storage(d).out
+        efficiency = PSIP.get_efficiency(PSIP.get_storage_technology(d))
+        efficiency_in = efficiency.in
+        efficiency_out = efficiency.out
         # For each period and first representative day, the initial storage is zero
         init_storage = 0.0
         for stage in get_investment_time_steps(time_mapping)
@@ -431,7 +411,7 @@ function add_constraints!(
 end
 
 function add_constraints!(
-    container::SingleOptimizationContainer,
+    container::OptimizationContainer,
     ::T,
     ::V,
     devices::U,
@@ -442,7 +422,7 @@ function add_constraints!(
     V <: StateOfChargeVariable,
     S <: CyclicalColocatedDispatch,
 } where {D <: PSIP.ColocatedSupplyStorageTechnology}
-    time_mapping = get_time_mapping(container)
+    time_mapping = IOM.get_time_mapping(container)
     time_steps = get_time_steps(time_mapping)
     tech_model = string(S)
     device_names = PSIP.get_name.(devices)
@@ -461,12 +441,13 @@ function add_constraints!(
 
     operational_indexes = get_all_indexes(time_mapping)
     consecutive_slices = get_consecutive_slices(time_mapping)
-    time_stamps = get_time_stamps(time_mapping)
+    time_stamps = get_timestamps(time_mapping)
 
     for d in devices
         name = PSIP.get_name(d)
-        efficiency_in = PSIP.get_efficiency_storage(d).in
-        efficiency_out = PSIP.get_efficiency_storage(d).out
+        efficiency = PSIP.get_efficiency(PSIP.get_storage_technology(d))
+        efficiency_in = efficiency.in
+        efficiency_out = efficiency.out
         for op_ix in operational_indexes
             time_slices = consecutive_slices[op_ix]
             time_step_length = get_time_step_length(time_mapping, op_ix)
@@ -492,7 +473,7 @@ end
 # These functions are custom implementations of the cost data. In the file objective_functions.jl there are default implementations. Define these only if needed.
 
 function objective_function!(
-    container::SingleOptimizationContainer,
+    container::OptimizationContainer,
     devices::Vector{T},
     formulation::S,
 ) where {T <: PSIP.ColocatedSupplyStorageTechnology, S <: OperationsColocatedFormulation}
@@ -513,14 +494,7 @@ function objective_function!(
     )
     add_variable_cost!(
         container,
-        ActivePowerWindVariable(),
-        devices,
-        formulation,
-        tech_model,
-    )
-    add_variable_cost!(
-        container,
-        ActivePowerSolarVariable(),
+        ActivePowerSupplyVariable(),
         devices,
         formulation,
         tech_model,
@@ -529,15 +503,14 @@ function objective_function!(
 end
 
 function objective_function!(
-    container::SingleOptimizationContainer,
+    container::OptimizationContainer,
     devices::Vector{T},
     formulation::S,
 ) where {T <: PSIP.ColocatedSupplyStorageTechnology, S <: InvestmentTechnologyFormulation}
     tech_model = string(S)
     add_capital_cost!(container, BuildEnergyCapacity(), devices, formulation, tech_model)
     add_capital_cost!(container, BuildPowerCapacity(), devices, formulation, tech_model)
-    add_capital_cost!(container, BuildSolarCapacity(), devices, formulation, tech_model)
-    add_capital_cost!(container, BuildWindCapacity(), devices, formulation, tech_model)
+    add_capital_cost!(container, BuildSupplyCapacity(), devices, formulation, tech_model)
     add_capital_cost!(container, BuildInverterCapacity(), devices, formulation, tech_model)
     add_fixed_om_cost!(
         container,
@@ -548,21 +521,7 @@ function objective_function!(
     )
     add_fixed_om_cost!(
         container,
-        CumulativeSolarCapacity(),
-        devices,
-        formulation,
-        tech_model,
-    )
-    add_fixed_om_cost!(
-        container,
-        CumulativeWindCapacity(),
-        devices,
-        formulation,
-        tech_model,
-    )
-    add_fixed_om_cost!(
-        container,
-        CumulativeInverterCapacity(),
+        CumulativeSupplyCapacity(),
         devices,
         formulation,
         tech_model,

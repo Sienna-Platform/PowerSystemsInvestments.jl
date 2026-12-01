@@ -29,12 +29,12 @@ _max_flow(corridor::NewCorridor, portfolio::PSIP.Portfolio) =
 _max_flow(unit_line::UnitLine, ::PSIP.Portfolio) = unit_line.unit_size
 
 function add_variable!(
-    container::SingleOptimizationContainer,
+    container::OptimizationContainer,
     ::T,
     portfolio::U,
     network::PTDFNetworkData,
 ) where {T <: FlowActivePowerVariable, U <: PSIP.Portfolio}
-    time_steps = get_time_steps(get_time_mapping(container))
+    time_steps = get_time_steps(IOM.get_time_mapping(container))
     branches = [_monitored_corridors(network); network.new_corridors; network.unit_lines]
     variable =
         add_variable_container!(container, T(), U, [b.name for b in branches], time_steps)
@@ -44,15 +44,10 @@ function add_variable!(
     return
 end
 
-function _add_flow_variable!(
-    variable,
-    container::SingleOptimizationContainer,
-    name,
-    max_flow,
-)
+function _add_flow_variable!(variable, container::OptimizationContainer, name, max_flow)
     jump_model = get_jump_model(container)
     store_names = get_store_variable_names(get_settings(container))
-    for t in get_time_steps(get_time_mapping(container))
+    for t in get_time_steps(IOM.get_time_mapping(container))
         variable[name, t] = JuMP.@variable(
             jump_model,
             lower_bound = -max_flow,
@@ -65,12 +60,12 @@ end
 
 # The flow limits then use the variable instead of the PTDF expression
 function add_constraints!(
-    container::SingleOptimizationContainer,
+    container::OptimizationContainer,
     ::Type{T},
     ::U,
     network::PTDFNetworkData,
 ) where {T <: NetworkFlowConstraint, U <: PSIP.Portfolio}
-    time_steps = get_time_steps(get_time_mapping(container))
+    time_steps = get_time_steps(IOM.get_time_mapping(container))
     branches = _limited_branches(network)
     flow = get_expression(container, PTDFBranchFlow(), U)
     variable = get_variable(container, FlowActivePowerVariable(), U)
@@ -85,11 +80,11 @@ function _add_network_flow!(
     constraint,
     flow,
     variable,
-    container::SingleOptimizationContainer,
+    container::OptimizationContainer,
     name,
 )
     jump_model = get_jump_model(container)
-    for t in get_time_steps(get_time_mapping(container))
+    for t in get_time_steps(IOM.get_time_mapping(container))
         constraint[name, t] =
             JuMP.@constraint(jump_model, variable[name, t] == flow[name, t])
         flow[name, t] = JuMP.AffExpr(0.0, variable[name, t] => 1.0)
@@ -98,12 +93,12 @@ function _add_network_flow!(
 end
 
 function add_variable!(
-    container::SingleOptimizationContainer,
+    container::OptimizationContainer,
     ::T,
     ::U,
     network::PTDFNetworkData,
 ) where {T <: BranchBuiltVariable, U <: PSIP.Portfolio}
-    time_steps = get_investment_time_steps(get_time_mapping(container))
+    time_steps = get_investment_time_steps(IOM.get_time_mapping(container))
     names = first.(_virtual_branches(network))
     variable = add_variable_container!(container, T(), U, names, time_steps)
     jump_model = get_jump_model(container)
@@ -119,12 +114,12 @@ function add_variable!(
 end
 
 function add_variable!(
-    container::SingleOptimizationContainer,
+    container::OptimizationContainer,
     ::T,
     ::U,
     network::PTDFNetworkData,
 ) where {T <: VirtualTransactionVariable, U <: PSIP.Portfolio}
-    time_steps = get_time_steps(get_time_mapping(container))
+    time_steps = get_time_steps(IOM.get_time_mapping(container))
     names = first.(_virtual_branches(network))
     variable = add_variable_container!(container, T(), U, names, time_steps)
     jump_model = get_jump_model(container)
@@ -139,12 +134,12 @@ function add_variable!(
 end
 
 function add_expression!(
-    container::SingleOptimizationContainer,
+    container::OptimizationContainer,
     ::T,
     ::U,
     network::PTDFNetworkData,
 ) where {T <: PTDFBranchFlow, U <: PSIP.Portfolio}
-    time_steps = get_time_steps(get_time_mapping(container))
+    time_steps = get_time_steps(IOM.get_time_mapping(container))
     branches = _limited_branches(network)
     flow = add_expression_container!(container, T(), U, branches, time_steps)
     for branch in branches
@@ -155,7 +150,7 @@ end
 
 function _add_branch_flow!(
     flow,
-    container::SingleOptimizationContainer,
+    container::OptimizationContainer,
     network::PTDFNetworkData,
     branch,
 )
@@ -176,7 +171,7 @@ function _add_branch_flow!(
         ) for (name, arc, _) in _virtual_branches(network)
     ]
     filter!(((_, factor),) -> !iszero(factor), transfers)
-    for t in get_time_steps(get_time_mapping(container))
+    for t in get_time_steps(IOM.get_time_mapping(container))
         expression = JuMP.AffExpr()
         for (node, factor) in factors
             JuMP.add_to_expression!(expression, factor, injections[node, t])
@@ -190,12 +185,12 @@ function _add_branch_flow!(
 end
 
 function add_constraints!(
-    container::SingleOptimizationContainer,
+    container::OptimizationContainer,
     ::Type{T},
     ::U,
     network::PTDFNetworkData,
 ) where {T <: IslandBalanceConstraint, U <: PSIP.Portfolio}
-    time_steps = get_time_steps(get_time_mapping(container))
+    time_steps = get_time_steps(IOM.get_time_mapping(container))
     subnetworks = network.ptdf.subnetworks
     references = sort!(collect(keys(subnetworks)))
     injections = get_expression(container, EnergyBalance(), U)
@@ -210,17 +205,17 @@ function add_constraints!(
     return
 end
 
-_capacity_expression(container::SingleOptimizationContainer, line::LineKey) =
+_capacity_expression(container::OptimizationContainer, line::LineKey) =
     get_expression(container, CumulativeCapacity(), line.type, string(line.formulation))
 
 # A corridor with nothing to expand has a constant limit, set by one ranged constraint
 function add_constraints!(
-    container::SingleOptimizationContainer,
+    container::OptimizationContainer,
     ::Type{T},
     ::U,
     network::PTDFNetworkData,
 ) where {T <: FlowRateConstraint, U <: PSIP.Portfolio}
-    time_mapping = get_time_mapping(container)
+    time_mapping = IOM.get_time_mapping(container)
     time_steps = get_time_steps(time_mapping)
     consecutive_slices = get_consecutive_slices(time_mapping)
     inverse_invest_mapping = get_inverse_invest_mapping(time_mapping)
@@ -267,12 +262,12 @@ end
 function _add_constant_limit!(
     con_range,
     flow,
-    container::SingleOptimizationContainer,
+    container::OptimizationContainer,
     corridor::MergedCorridor,
 )
     jump_model = get_jump_model(container)
     limit = corridor.fixed_capacity
-    for t in get_time_steps(get_time_mapping(container))
+    for t in get_time_steps(IOM.get_time_mapping(container))
         con_range[corridor.name, t] =
             JuMP.@constraint(jump_model, -limit <= flow[corridor.name, t] <= limit)
     end
@@ -283,12 +278,12 @@ function _add_capacity_limit!(
     con_lb,
     con_ub,
     flow,
-    container::SingleOptimizationContainer,
+    container::OptimizationContainer,
     name,
     fixed_capacity,
     lines,
 )
-    time_mapping = get_time_mapping(container)
+    time_mapping = IOM.get_time_mapping(container)
     consecutive_slices = get_consecutive_slices(time_mapping)
     inverse_invest_mapping = get_inverse_invest_mapping(time_mapping)
     jump_model = get_jump_model(container)
@@ -308,9 +303,9 @@ function _add_capacity_limit!(
 end
 
 # Copy of a container with rows added for `names`
-function _add_rows!(containers::Dict, key, names::Vector{String})
+function _add_rows!(containers::AbstractDict, key, names::Vector{String})
     old = containers[key]
-    new = DenseAxisArray{eltype(old)}(undef, [axes(old, 1); names], axes(old, 2))
+    new = DenseAxisArray{eltype(old)}(undef, String[axes(old, 1); names], axes(old, 2))
     new.data[1:size(old.data, 1), :] .= old.data
     containers[key] = new
     return new
@@ -318,7 +313,7 @@ end
 
 # Adds the flows and limits of merged corridors to a built model
 function add_monitored_corridors!(
-    container::SingleOptimizationContainer,
+    container::OptimizationContainer,
     transport_model::TransportModel{NodalPTDFModel},
     portfolio::PSIP.Portfolio,
     names::Vector{String},
@@ -386,12 +381,12 @@ function add_monitored_corridors!(
 end
 
 function add_constraints!(
-    container::SingleOptimizationContainer,
+    container::OptimizationContainer,
     ::Type{T},
     portfolio::U,
     network::PTDFNetworkData,
 ) where {T <: NewCorridorBuiltConstraint, U <: PSIP.Portfolio}
-    time_steps = get_investment_time_steps(get_time_mapping(container))
+    time_steps = get_investment_time_steps(IOM.get_time_mapping(container))
     names = [corridor.name for corridor in network.new_corridors]
     built = get_variable(container, BranchBuiltVariable(), U)
     con_capacity =
@@ -424,12 +419,12 @@ end
 
 # Units are built in order, which breaks the symmetry between identical units
 function add_constraints!(
-    container::SingleOptimizationContainer,
+    container::OptimizationContainer,
     ::Type{T},
     ::U,
     network::PTDFNetworkData,
 ) where {T <: UnitLineBuiltConstraint, U <: PSIP.Portfolio}
-    time_steps = get_investment_time_steps(get_time_mapping(container))
+    time_steps = get_investment_time_steps(IOM.get_time_mapping(container))
     built = get_variable(container, BranchBuiltVariable(), U)
     lines = unique(l -> l.name, [u.line for u in network.unit_lines])
     con_units = add_constraints_container!(
@@ -511,12 +506,12 @@ function _virtual_transaction_bounds(network::PTDFNetworkData, portfolio::PSIP.P
 end
 
 function add_constraints!(
-    container::SingleOptimizationContainer,
+    container::OptimizationContainer,
     ::Type{T},
     portfolio::U,
     network::PTDFNetworkData,
 ) where {T <: VirtualTransactionLimitConstraint, U <: PSIP.Portfolio}
-    time_mapping = get_time_mapping(container)
+    time_mapping = IOM.get_time_mapping(container)
     time_steps = get_time_steps(time_mapping)
     consecutive_slices = get_consecutive_slices(time_mapping)
     inverse_invest_mapping = get_inverse_invest_mapping(time_mapping)
@@ -550,12 +545,12 @@ function _line_names(network::PTDFNetworkData)
 end
 
 function add_aux_variable!(
-    container::SingleOptimizationContainer,
+    container::OptimizationContainer,
     ::T,
     ::U,
     network::PTDFNetworkData,
 ) where {T <: Union{LineFlow, BranchFlow}, U <: PSIP.Portfolio}
-    time_steps = get_time_steps(get_time_mapping(container))
+    time_steps = get_time_steps(IOM.get_time_mapping(container))
     names = _flow_names(T(), network)
     container.aux_variables[AuxVarKey(T, U)] =
         DenseAxisArray(fill(NaN, length(names), length(time_steps)), names, time_steps)
@@ -567,12 +562,12 @@ _flow_names(::BranchFlow, network::PTDFNetworkData) = network.ptdf.axes[2]
 
 # Computed by calculate_network_values!
 calculate_aux_variable_value!(
-    ::SingleOptimizationContainer,
+    ::OptimizationContainer,
     ::AuxVarKey{<:Union{LineFlow, BranchFlow}, <:PSIP.Portfolio},
     ::PSIP.Portfolio,
 ) = nothing
 
-function _capacity_values(container::SingleOptimizationContainer, network::PTDFNetworkData)
+function _capacity_values(container::OptimizationContainer, network::PTDFNetworkData)
     values = Dict{Tuple{DataType, DataType}, DenseAxisArray{Float64}}()
     for corridor in network.merged_corridors, line in corridor.expandable_lines
         get!(values, (line.type, line.formulation)) do
@@ -586,8 +581,8 @@ _capacity_value(values, line::LineKey, period) =
     values[(line.type, line.formulation)][line.name, period]
 
 # Largest exact loading (flow over limit) and excess (MW) of each merged corridor
-function _corridor_loading(container::SingleOptimizationContainer, network::PTDFNetworkData)
-    time_mapping = get_time_mapping(container)
+function _corridor_loading(container::OptimizationContainer, network::PTDFNetworkData)
+    time_mapping = IOM.get_time_mapping(container)
     consecutive_slices = get_consecutive_slices(time_mapping)
     inverse_invest_mapping = get_inverse_invest_mapping(time_mapping)
     flow = get_aux_variables(container)[AuxVarKey(BranchFlow, PSIP.Portfolio)]
@@ -613,20 +608,17 @@ function _corridor_loading(container::SingleOptimizationContainer, network::PTDF
     return loading
 end
 
-calculate_network_values!(
-    ::SingleOptimizationContainer,
-    ::TransportModel,
-    ::PSIP.Portfolio,
-) = nothing
+calculate_network_values!(::OptimizationContainer, ::TransportModel, ::PSIP.Portfolio) =
+    nothing
 
 # A merged corridor's flow is split among its lines in proportion to their capacity
 function calculate_network_values!(
-    container::SingleOptimizationContainer,
+    container::OptimizationContainer,
     transport_model::TransportModel{NodalPTDFModel},
     portfolio::U,
 ) where {U <: PSIP.Portfolio}
     network = get_network_data(transport_model)
-    time_mapping = get_time_mapping(container)
+    time_mapping = IOM.get_time_mapping(container)
     consecutive_slices = get_consecutive_slices(time_mapping)
     inverse_invest_mapping = get_inverse_invest_mapping(time_mapping)
     ptdf = network.ptdf

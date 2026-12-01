@@ -8,7 +8,7 @@ get_default_attributes(::Type{<:PSIP.HourlyMatching}, ::Type{RequirementHourlyMa
 # injection of storage and co-located technologies (their charging counts against them)
 function _add_matched_output!(
     expression::JuMP.AffExpr,
-    container::SingleOptimizationContainer,
+    container::OptimizationContainer,
     ::Type{D},
     technology::PSIP.SupplyTechnology,
     operations_meta::String,
@@ -23,7 +23,7 @@ end
 
 function _add_matched_output!(
     expression::JuMP.AffExpr,
-    container::SingleOptimizationContainer,
+    container::OptimizationContainer,
     ::Type{D},
     technology::Union{PSIP.StorageTechnology, PSIP.ColocatedSupplyStorageTechnology},
     operations_meta::String,
@@ -38,7 +38,7 @@ function _add_matched_output!(
 end
 
 function construct_requirement!(
-    ::SingleOptimizationContainer,
+    ::OptimizationContainer,
     p::PSIP.Portfolio,
     names::Vector{String},
     ::ArgumentConstructStage,
@@ -57,7 +57,7 @@ function construct_requirement!(
 end
 
 function construct_requirement!(
-    container::SingleOptimizationContainer,
+    container::OptimizationContainer,
     p::PSIP.Portfolio,
     names::Vector{String},
     ::ModelConstructStage,
@@ -82,7 +82,7 @@ end
 
 # In each operational time step of every period: output of the resources + slack >= demand
 function add_constraints!(
-    container::SingleOptimizationContainer,
+    container::OptimizationContainer,
     ::HourlyMatchingConstraint,
     p::PSIP.Portfolio,
     requirements::Vector{T},
@@ -90,7 +90,7 @@ function add_constraints!(
     names_to_model_map::Dict{String, TechnologyModel},
     requirement_model_vector::Vector{X},
 ) where {T <: PSIP.HourlyMatching, X <: RequirementModel}
-    time_mapping = get_time_mapping(container)
+    time_mapping = IOM.get_time_mapping(container)
     consecutive_slices = get_consecutive_slices(time_mapping)
     inverse_invest_mapping = get_inverse_invest_mapping(time_mapping)
     operational_indexes = get_operational_indexes(time_mapping)
@@ -179,7 +179,11 @@ function add_constraints!(
             slack_cost = if req_name in slack_names
                 get_attributes(model)["slack_penalty"] *
                 get_time_step_weight(container, op_ix) *
-                _period_cost_factor(container, inverse_invest_mapping[op_ix])
+                _period_cost_factor(
+                    container,
+                    _slack_discount_rate(p, req),
+                    inverse_invest_mapping[op_ix],
+                )
             else
                 0.0
             end

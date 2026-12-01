@@ -44,7 +44,7 @@ end
 ################## Expressions ###################
 
 function add_expression!(
-    container::SingleOptimizationContainer,
+    container::OptimizationContainer,
     portfolio::PSIP.Portfolio,
     expression_type::T,
     devices::U,
@@ -55,7 +55,7 @@ function add_expression!(
     V <: AbstractTechnologyFormulation,
 } where {D <: PSIP.StorageTechnology}
     IS.@assert_op length(devices) > 0
-    time_mapping = get_time_mapping(container)
+    time_mapping = IOM.get_time_mapping(container)
     time_steps = get_investment_time_steps(time_mapping)
     tech_model = string(V)
 
@@ -84,7 +84,7 @@ function add_expression!(
 end
 
 function add_expression!(
-    container::SingleOptimizationContainer,
+    container::OptimizationContainer,
     portfolio::PSIP.Portfolio,
     expression_type::T,
     devices::U,
@@ -95,7 +95,7 @@ function add_expression!(
     V <: AbstractTechnologyFormulation,
 } where {D <: PSIP.StorageTechnology}
     IS.@assert_op length(devices) > 0
-    time_mapping = get_time_mapping(container)
+    time_mapping = IOM.get_time_mapping(container)
     time_steps = get_investment_time_steps(time_mapping)
     tech_model = string(V)
 
@@ -125,7 +125,7 @@ end
 
 # PowerCap for IntegerInvestment
 function add_expression!(
-    container::SingleOptimizationContainer,
+    container::OptimizationContainer,
     portfolio::PSIP.Portfolio,
     expression_type::T,
     devices::U,
@@ -136,7 +136,7 @@ function add_expression!(
     V <: IntegerInvestment,
 } where {D <: PSIP.StorageTechnology}
     IS.@assert_op length(devices) > 0
-    time_mapping = get_time_mapping(container)
+    time_mapping = IOM.get_time_mapping(container)
     time_steps = get_investment_time_steps(time_mapping)
     tech_model = string(V)
 
@@ -167,7 +167,7 @@ end
 
 # EnergyCap for Integer decisions in Storage
 function add_expression!(
-    container::SingleOptimizationContainer,
+    container::OptimizationContainer,
     portfolio::PSIP.Portfolio,
     expression_type::T,
     devices::U,
@@ -178,7 +178,7 @@ function add_expression!(
     V <: IntegerInvestment,
 } where {D <: PSIP.StorageTechnology}
     IS.@assert_op length(devices) > 0
-    time_mapping = get_time_mapping(container)
+    time_mapping = IOM.get_time_mapping(container)
     time_steps = get_investment_time_steps(time_mapping)
     tech_model = string(V)
 
@@ -211,7 +211,7 @@ end
 # storage and co-located technologies. Net discharge = out - in. Created for
 # every such technology regardless of whether any requirement uses it.
 function add_expression!(
-    container::SingleOptimizationContainer,
+    container::OptimizationContainer,
     expression_type::T,
     devices::U,
     formulation::S,
@@ -221,7 +221,7 @@ function add_expression!(
     S <: Union{OperationsStorageFormulation, OperationsColocatedFormulation},
 } where {D <: Union{PSIP.StorageTechnology, PSIP.ColocatedSupplyStorageTechnology}}
     IS.@assert_op length(devices) > 0
-    time_mapping = get_time_mapping(container)
+    time_mapping = IOM.get_time_mapping(container)
     operational_indexes = get_operational_indexes(time_mapping)
     consecutive_slices = get_consecutive_slices(time_mapping)
     tech_model = string(S)
@@ -258,7 +258,7 @@ function add_expression!(
 end
 
 function add_to_expression!(
-    container::SingleOptimizationContainer,
+    container::OptimizationContainer,
     expression_type::T,
     var::V,
     devices::U,
@@ -272,7 +272,7 @@ function add_to_expression!(
     W <: SingleRegionBalanceModel,
 } where {D <: Union{PSIP.StorageTechnology, PSIP.ColocatedSupplyStorageTechnology}}
     IS.@assert_op length(devices) > 0
-    time_mapping = get_time_mapping(container)
+    time_mapping = IOM.get_time_mapping(container)
     time_steps = get_time_steps(time_mapping)
     tech_model = string(S)
 
@@ -281,7 +281,7 @@ function add_to_expression!(
 
     for d in devices, t in time_steps
         name = PSIP.get_name(d)
-        _add_to_jump_expression!(
+        add_proportional_to_jump_expression!(
             expression[SINGLE_REGION, t],
             variable[name, t],
             get_expression_multiplier(T(), V(), d, S()),
@@ -292,7 +292,7 @@ function add_to_expression!(
 end
 
 function add_to_expression!(
-    container::SingleOptimizationContainer,
+    container::OptimizationContainer,
     expression_type::T,
     var::V,
     devices::U,
@@ -306,7 +306,7 @@ function add_to_expression!(
     W <: AbstractNodalTransportAggregation,
 } where {D <: Union{PSIP.StorageTechnology, PSIP.ColocatedSupplyStorageTechnology}}
     IS.@assert_op length(devices) > 0
-    time_mapping = get_time_mapping(container)
+    time_mapping = IOM.get_time_mapping(container)
     time_steps = get_time_steps(time_mapping)
     tech_model = string(S)
 
@@ -317,7 +317,7 @@ function add_to_expression!(
         name = PSIP.get_name(d)
         # Only 1 region (node) supported
         region = PSY.get_name(only(PSIP.get_region(d)))
-        _add_to_jump_expression!(
+        add_proportional_to_jump_expression!(
             expression[region, t],
             variable[name, t],
             get_expression_multiplier(T(), V(), d, S()),
@@ -328,7 +328,7 @@ function add_to_expression!(
 end
 
 function add_to_expression!(
-    container::SingleOptimizationContainer,
+    container::OptimizationContainer,
     expression_type::T,
     var::V,
     devices::U,
@@ -342,7 +342,7 @@ function add_to_expression!(
     W <: MultiRegionBalanceModel,
 } where {D <: Union{PSIP.StorageTechnology, PSIP.ColocatedSupplyStorageTechnology}}
     IS.@assert_op length(devices) > 0
-    time_mapping = get_time_mapping(container)
+    time_mapping = IOM.get_time_mapping(container)
     time_steps = get_time_steps(time_mapping)
     tech_model = string(S)
 
@@ -353,7 +353,7 @@ function add_to_expression!(
         name = PSIP.get_name(d)
         # Only 1 region supported
         region = PSY.get_name(only(PSIP.get_region(d)))
-        _add_to_jump_expression!(
+        add_proportional_to_jump_expression!(
             expression[region, t],
             variable[name, t],
             get_expression_multiplier(T(), V(), d, S()),
@@ -364,7 +364,7 @@ function add_to_expression!(
 end
 
 function add_to_expression!(
-    container::SingleOptimizationContainer,
+    container::OptimizationContainer,
     expression_type::T,
     var::V,
     devices::U,
@@ -378,7 +378,7 @@ function add_to_expression!(
     W <: SingleRegionBalanceModel,
 } where {D <: PSIP.StorageTechnology}
     IS.@assert_op length(devices) > 0
-    time_mapping = get_time_mapping(container)
+    time_mapping = IOM.get_time_mapping(container)
     time_steps = get_feasibility_time_steps(time_mapping)
     tech_model = string(S)
 
@@ -387,7 +387,7 @@ function add_to_expression!(
 
     for d in devices, t in time_steps
         name = PSIP.get_name(d)
-        _add_to_jump_expression!(
+        add_proportional_to_jump_expression!(
             expression[SINGLE_REGION, t],
             variable[name, t],
             get_expression_multiplier(T(), V(), d, S()),
@@ -397,7 +397,7 @@ function add_to_expression!(
 end
 
 function add_to_expression!(
-    container::SingleOptimizationContainer,
+    container::OptimizationContainer,
     expression_type::T,
     var::V,
     devices::U,
@@ -411,7 +411,7 @@ function add_to_expression!(
     W <: MultiRegionBalanceModel,
 } where {D <: PSIP.StorageTechnology}
     IS.@assert_op length(devices) > 0
-    time_mapping = get_time_mapping(container)
+    time_mapping = IOM.get_time_mapping(container)
     time_steps = get_feasibility_time_steps(time_mapping)
     tech_model = string(S)
 
@@ -422,7 +422,7 @@ function add_to_expression!(
         name = PSIP.get_name(d)
         # Only 1 region supported
         region = PSY.get_name(only(PSIP.get_region(d)))
-        _add_to_jump_expression!(
+        add_proportional_to_jump_expression!(
             expression[region, t],
             variable[name, t],
             get_expression_multiplier(T(), V(), d, S()),
@@ -432,7 +432,7 @@ function add_to_expression!(
 end
 
 function add_to_expression!(
-    container::SingleOptimizationContainer,
+    container::OptimizationContainer,
     expression_type::T,
     var::V,
     devices::U,
@@ -446,7 +446,7 @@ function add_to_expression!(
     W <: AbstractNodalTransportAggregation,
 } where {D <: PSIP.StorageTechnology}
     IS.@assert_op length(devices) > 0
-    time_mapping = get_time_mapping(container)
+    time_mapping = IOM.get_time_mapping(container)
     time_steps = get_feasibility_time_steps(time_mapping)
     tech_model = string(S)
 
@@ -457,7 +457,7 @@ function add_to_expression!(
         name = PSIP.get_name(d)
         # Only 1 region (node) supported
         region = PSY.get_name(only(PSIP.get_region(d)))
-        _add_to_jump_expression!(
+        add_proportional_to_jump_expression!(
             expression[region, t],
             variable[name, t],
             get_expression_multiplier(T(), V(), d, S()),
@@ -469,7 +469,7 @@ end
 ################### Constraints ##################
 
 function add_constraints!(
-    container::SingleOptimizationContainer,
+    container::OptimizationContainer,
     ::T,
     ::V,
     devices::U,
@@ -485,7 +485,7 @@ function add_constraints!(
     S <: OperationsStorageFormulation,
     X <: TechnologyModel,
 } where {D <: PSIP.StorageTechnology}
-    time_mapping = get_time_mapping(container)
+    time_mapping = IOM.get_time_mapping(container)
     time_steps = get_time_steps(time_mapping)
     tech_model = string(S)
 
@@ -524,7 +524,7 @@ function add_constraints!(
 end
 
 function add_constraints!(
-    container::SingleOptimizationContainer,
+    container::OptimizationContainer,
     ::T,
     ::V,
     devices::U,
@@ -537,7 +537,7 @@ function add_constraints!(
     S <: OperationsStorageFormulation,
     X <: TechnologyModel,
 } where {D <: PSIP.StorageTechnology}
-    time_mapping = get_time_mapping(container)
+    time_mapping = IOM.get_time_mapping(container)
     time_steps = get_time_steps(time_mapping)
     tech_model = string(S)
     device_names = PSIP.get_name.(devices)
@@ -575,7 +575,7 @@ function add_constraints!(
 end
 
 function add_constraints!(
-    container::SingleOptimizationContainer,
+    container::OptimizationContainer,
     ::T,
     ::V,
     devices::U,
@@ -586,7 +586,7 @@ function add_constraints!(
     V <: StateOfChargeVariable,
     S <: ChronologicalStorageDispatch,
 } where {D <: PSIP.StorageTechnology}
-    time_mapping = get_time_mapping(container)
+    time_mapping = IOM.get_time_mapping(container)
     time_steps = get_time_steps(time_mapping)
     tech_model = string(S)
     device_names = PSIP.get_name.(devices)
@@ -605,7 +605,7 @@ function add_constraints!(
 
     investment_to_operational_ixs = get_investment_map_to_operational_slices(time_mapping)
     consecutive_slices = get_consecutive_slices(time_mapping)
-    time_stamps = get_time_stamps(time_mapping)
+    time_stamps = get_timestamps(time_mapping)
 
     for d in devices
         name = PSIP.get_name(d)
@@ -651,7 +651,7 @@ function add_constraints!(
 end
 
 function add_constraints!(
-    container::SingleOptimizationContainer,
+    container::OptimizationContainer,
     ::T,
     ::V,
     devices::U,
@@ -662,7 +662,7 @@ function add_constraints!(
     V <: StateOfChargeVariable,
     S <: CyclicalStorageDispatch,
 } where {D <: PSIP.StorageTechnology}
-    time_mapping = get_time_mapping(container)
+    time_mapping = IOM.get_time_mapping(container)
     time_steps = get_time_steps(time_mapping)
     tech_model = string(S)
     device_names = PSIP.get_name.(devices)
@@ -681,7 +681,7 @@ function add_constraints!(
 
     operational_indexes = get_all_indexes(time_mapping)
     consecutive_slices = get_consecutive_slices(time_mapping)
-    time_stamps = get_time_stamps(time_mapping)
+    time_stamps = get_timestamps(time_mapping)
 
     for d in devices
         name = PSIP.get_name(d)
@@ -710,7 +710,7 @@ end
 
 # Storage duration constraints
 function add_constraints!(
-    container::SingleOptimizationContainer,
+    container::OptimizationContainer,
     ::StorageDurationLowerBoundConstraint,
     devices::U,
     formulation::S,
@@ -718,7 +718,7 @@ function add_constraints!(
     U <: Vector{D},
     S <: InvestmentTechnologyFormulation,
 } where {D <: PSIP.StorageTechnology}
-    time_steps = get_investment_time_steps(get_time_mapping(container))
+    time_steps = get_investment_time_steps(IOM.get_time_mapping(container))
     tech_model = string(S)
     device_names = PSIP.get_name.(devices)
     constraints = add_constraints_container!(
@@ -746,7 +746,7 @@ function add_constraints!(
 end
 
 function add_constraints!(
-    container::SingleOptimizationContainer,
+    container::OptimizationContainer,
     ::StorageDurationUpperBoundConstraint,
     devices::U,
     formulation::S,
@@ -754,7 +754,7 @@ function add_constraints!(
     U <: Vector{D},
     S <: InvestmentTechnologyFormulation,
 } where {D <: PSIP.StorageTechnology}
-    time_steps = get_investment_time_steps(get_time_mapping(container))
+    time_steps = get_investment_time_steps(IOM.get_time_mapping(container))
     tech_model = string(S)
     device_names = PSIP.get_name.(devices)
     constraints = add_constraints_container!(
@@ -783,7 +783,7 @@ end
 
 # Minimum and maximum cumulative capacity
 function add_constraints!(
-    container::SingleOptimizationContainer,
+    container::OptimizationContainer,
     ::T,
     ::V,
     devices::U,
@@ -794,7 +794,7 @@ function add_constraints!(
     V <: Union{CumulativePowerCapacity, CumulativeEnergyCapacity},
     S <: InvestmentTechnologyFormulation,
 } where {D <: PSIP.StorageTechnology}
-    time_mapping = get_time_mapping(container)
+    time_mapping = IOM.get_time_mapping(container)
     time_steps = get_investment_time_steps(time_mapping)
     tech_model = string(S)
 
@@ -828,7 +828,7 @@ end
 # These functions are custom implementations of the cost data. In the file objective_functions.jl there are default implementations. Define these only if needed.
 
 function objective_function!(
-    container::SingleOptimizationContainer,
+    container::OptimizationContainer,
     devices::Vector{T},
     formulation::S,
 ) where {T <: PSIP.StorageTechnology, S <: OperationsStorageFormulation}
@@ -845,7 +845,7 @@ function objective_function!(
 end
 
 function objective_function!(
-    container::SingleOptimizationContainer,
+    container::OptimizationContainer,
     devices::Vector{T},
     formulation::S,
 ) where {T <: PSIP.StorageTechnology, S <: InvestmentTechnologyFormulation}

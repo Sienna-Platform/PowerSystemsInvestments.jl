@@ -39,7 +39,7 @@ end
 ################## Expressions ###################
 
 function add_expression!(
-    container::SingleOptimizationContainer,
+    container::OptimizationContainer,
     portfolio::PSIP.Portfolio,
     expression_type::T,
     devices::U,
@@ -50,7 +50,7 @@ function add_expression!(
     V <: Union{ContinuousInvestment, RetrofitInvestment},
 } where {D <: PSIP.SupplyTechnology}
     IS.@assert_op length(devices) > 0
-    time_mapping = get_time_mapping(container)
+    time_mapping = IOM.get_time_mapping(container)
     time_steps = get_investment_time_steps(time_mapping)
     tech_model = string(V)
 
@@ -81,7 +81,7 @@ function add_expression!(
 end
 
 function add_expression!(
-    container::SingleOptimizationContainer,
+    container::OptimizationContainer,
     portfolio::PSIP.Portfolio,
     expression_type::T,
     devices::U,
@@ -92,7 +92,7 @@ function add_expression!(
     V <: Union{IntegerInvestment, BinaryInvestment},
 } where {D <: PSIP.SupplyTechnology}
     IS.@assert_op length(devices) > 0
-    time_mapping = get_time_mapping(container)
+    time_mapping = IOM.get_time_mapping(container)
     time_steps = get_investment_time_steps(time_mapping)
     tech_model = string(V)
 
@@ -124,7 +124,7 @@ function add_expression!(
 end
 
 function add_expression!(
-    container::SingleOptimizationContainer,
+    container::OptimizationContainer,
     expression_type::T,
     devices::U,
     formulation::V,
@@ -134,7 +134,7 @@ function add_expression!(
     V <: AbstractTechnologyFormulation,
 } where {D <: PSIP.SupplyTechnology}
     IS.@assert_op length(devices) > 0
-    time_mapping = get_time_mapping(container)
+    time_mapping = IOM.get_time_mapping(container)
     time_steps = get_time_steps(time_mapping)
     tech_model = string(V)
 
@@ -153,7 +153,7 @@ end
 # Weighted (representative-day) energy generation per operational index. Created
 # for every supply technology regardless of whether any requirement uses it.
 function add_expression!(
-    container::SingleOptimizationContainer,
+    container::OptimizationContainer,
     expression_type::T,
     devices::U,
     formulation::S,
@@ -163,7 +163,7 @@ function add_expression!(
     S <: Union{BasicDispatch, BasicDispatchWithBudget, ThermalCommitmentFormulation},
 } where {D <: PSIP.SupplyTechnology}
     IS.@assert_op length(devices) > 0
-    time_mapping = get_time_mapping(container)
+    time_mapping = IOM.get_time_mapping(container)
     operational_indexes = get_operational_indexes(time_mapping)
     consecutive_slices = get_consecutive_slices(time_mapping)
     tech_model = string(S)
@@ -196,7 +196,7 @@ end
 
 # Fuel consumption of the technologies with a fuel curve, and the container for its cost
 function add_expression!(
-    container::SingleOptimizationContainer,
+    container::OptimizationContainer,
     expression_type::T,
     devices::U,
     formulation::S,
@@ -209,7 +209,7 @@ function add_expression!(
     if isempty(fuel_devices)
         return
     end
-    time_mapping = get_time_mapping(container)
+    time_mapping = IOM.get_time_mapping(container)
     time_steps = get_time_steps(time_mapping)
     consecutive_slices = get_consecutive_slices(time_mapping)
     tech_model = string(S)
@@ -248,7 +248,7 @@ end
 
 # Start-up fuel is consumed once per MW started. No-load fuel is consumed per hour committed.
 function add_to_expression!(
-    container::SingleOptimizationContainer,
+    container::OptimizationContainer,
     expression_type::T,
     devices::U,
     formulation::S,
@@ -261,7 +261,7 @@ function add_to_expression!(
     if isempty(fuel_devices)
         return
     end
-    time_mapping = get_time_mapping(container)
+    time_mapping = IOM.get_time_mapping(container)
     consecutive_slices = get_consecutive_slices(time_mapping)
     tech_model = string(S)
 
@@ -293,7 +293,7 @@ function add_to_expression!(
 end
 
 function add_to_expression!(
-    container::SingleOptimizationContainer,
+    container::OptimizationContainer,
     expression_type::T,
     devices::U,
     formulation::S,
@@ -305,7 +305,7 @@ function add_to_expression!(
     V <: SingleRegionBalanceModel,
 } where {D <: PSIP.SupplyTechnology}
     IS.@assert_op length(devices) > 0
-    time_mapping = get_time_mapping(container)
+    time_mapping = IOM.get_time_mapping(container)
     time_steps = get_time_steps(time_mapping)
     tech_model = string(S)
 
@@ -313,7 +313,7 @@ function add_to_expression!(
     variable = get_variable(container, W(), D, tech_model)
     expression = get_expression(container, T(), PSIP.Portfolio)
     for d in devices, name in get_variable_names(d), t in time_steps
-        _add_to_jump_expression!(
+        add_proportional_to_jump_expression!(
             expression[SINGLE_REGION, t],
             variable[name, t],
             get_variable_multiplier(W(), D, S()),
@@ -324,7 +324,7 @@ function add_to_expression!(
 end
 
 function add_to_expression!(
-    container::SingleOptimizationContainer,
+    container::OptimizationContainer,
     expression_type::T,
     devices::U,
     formulation::S,
@@ -336,7 +336,7 @@ function add_to_expression!(
     V <: MultiRegionBalanceModel,
 } where {D <: PSIP.SupplyTechnology}
     IS.@assert_op length(devices) > 0
-    time_mapping = get_time_mapping(container)
+    time_mapping = IOM.get_time_mapping(container)
     time_steps = get_time_steps(time_mapping)
     tech_model = string(S)
 
@@ -344,7 +344,7 @@ function add_to_expression!(
     variable = get_variable(container, W(), D, tech_model)
     expression = get_expression(container, T(), PSIP.Portfolio)
     for d in devices, (name, region) in get_variable_names_and_regions(d), t in time_steps
-        _add_to_jump_expression!(
+        add_proportional_to_jump_expression!(
             expression[region, t],
             variable[name, t],
             get_variable_multiplier(W(), D, S()),
@@ -355,7 +355,7 @@ function add_to_expression!(
 end
 
 function add_to_expression!(
-    container::SingleOptimizationContainer,
+    container::OptimizationContainer,
     expression_type::T,
     devices::U,
     formulation::S,
@@ -367,7 +367,7 @@ function add_to_expression!(
     V <: AbstractNodalTransportAggregation,
 } where {D <: PSIP.SupplyTechnology}
     IS.@assert_op length(devices) > 0
-    time_mapping = get_time_mapping(container)
+    time_mapping = IOM.get_time_mapping(container)
     time_steps = get_time_steps(time_mapping)
     tech_model = string(S)
 
@@ -378,7 +378,7 @@ function add_to_expression!(
         (name, node_name) in get_variable_names_and_regions(d),
         t in time_steps
 
-        _add_to_jump_expression!(
+        add_proportional_to_jump_expression!(
             expression[node_name, t],
             variable[name, t],
             get_variable_multiplier(W(), D, S()),
@@ -389,7 +389,7 @@ function add_to_expression!(
 end
 
 function add_to_expression!(
-    container::SingleOptimizationContainer,
+    container::OptimizationContainer,
     expression_type::T,
     devices::U,
     formulation::S,
@@ -401,7 +401,7 @@ function add_to_expression!(
     V <: SingleRegionBalanceModel,
 } where {D <: PSIP.SupplyTechnology}
     IS.@assert_op length(devices) > 0
-    time_mapping = get_time_mapping(container)
+    time_mapping = IOM.get_time_mapping(container)
     tech_model = string(S)
 
     W = CumulativeCapacity
@@ -416,7 +416,7 @@ function add_to_expression!(
             time_slices = consecutive_slices[op_ix]
             time_step_inv = inverse_invest_mapping[op_ix]
             for t in time_slices
-                _add_to_jump_expression!(
+                add_proportional_to_jump_expression!(
                     expression[SINGLE_REGION, t],
                     installed_cap[name, time_step_inv],
                     get_expression_multiplier(W(), D, S()),
@@ -429,7 +429,7 @@ function add_to_expression!(
 end
 
 function add_to_expression!(
-    container::SingleOptimizationContainer,
+    container::OptimizationContainer,
     expression_type::T,
     devices::U,
     formulation::S,
@@ -441,7 +441,7 @@ function add_to_expression!(
     V <: MultiRegionBalanceModel,
 } where {D <: PSIP.SupplyTechnology}
     IS.@assert_op length(devices) > 0
-    time_mapping = get_time_mapping(container)
+    time_mapping = IOM.get_time_mapping(container)
     tech_model = string(S)
 
     W = CumulativeCapacity
@@ -456,7 +456,7 @@ function add_to_expression!(
             time_slices = consecutive_slices[op_ix]
             time_step_inv = inverse_invest_mapping[op_ix]
             for t in time_slices
-                _add_to_jump_expression!(
+                add_proportional_to_jump_expression!(
                     expression[region, t],
                     installed_cap[name, time_step_inv],
                     get_expression_multiplier(W(), D, S()),
@@ -471,7 +471,7 @@ end
 
 # Limits for technologies with ops_variable_cap_factor time series #
 function add_constraints!(
-    container::SingleOptimizationContainer,
+    container::OptimizationContainer,
     ::T,
     ::V,
     devices::U,
@@ -489,7 +489,7 @@ function add_constraints!(
         PSIP.SupplyTechnology{PSY.HydroDispatch},
     },
 }
-    time_mapping = get_time_mapping(container)
+    time_mapping = IOM.get_time_mapping(container)
     time_steps = get_time_steps(time_mapping)
     tech_model = string(S)
     device_names = get_variable_names(devices)
@@ -506,7 +506,7 @@ function add_constraints!(
     operational_indexes = get_all_indexes(time_mapping)
     consecutive_slices = get_consecutive_slices(time_mapping)
     inverse_invest_mapping = get_inverse_invest_mapping(time_mapping)
-    time_stamps = get_time_stamps(time_mapping)
+    time_stamps = get_timestamps(time_mapping)
 
     for (ix, d) in enumerate(devices)
         tech_model = tech_model_vector[ix]
@@ -533,7 +533,7 @@ end
 
 # Limits for thermals #
 function add_constraints!(
-    container::SingleOptimizationContainer,
+    container::OptimizationContainer,
     ::T,
     ::V,
     devices::U,
@@ -546,7 +546,7 @@ function add_constraints!(
     S <: BasicDispatch,
     X <: TechnologyModel,
 } where {D <: PSIP.SupplyTechnology{PSY.ThermalStandard}}
-    time_mapping = get_time_mapping(container)
+    time_mapping = IOM.get_time_mapping(container)
     time_steps = get_time_steps(time_mapping)
     tech_model = string(S)
     device_names = get_variable_names(devices)
@@ -591,7 +591,11 @@ end
 
 # Number of time steps of the representative period covered by a minimum up or down time,
 # rounded up and at least one
-function get_commitment_time_steps(time_mapping::TimeMapping, op_ix::Int, duration::Float64)
+function get_commitment_time_steps(
+    time_mapping::InvestmentTimeMapping,
+    op_ix::Int,
+    duration::Float64,
+)
     num_time_steps = ceil(
         Int,
         duration / get_time_step_length(time_mapping, op_ix) - TIME_STEP_COUNT_TOLERANCE,
@@ -601,7 +605,7 @@ end
 
 # Dispatch of the committed capacity is between its minimum output and its full output
 function add_constraints!(
-    container::SingleOptimizationContainer,
+    container::OptimizationContainer,
     ::T,
     ::V,
     devices::U,
@@ -614,7 +618,7 @@ function add_constraints!(
     S <: ContinuousThermalCommitment,
     X <: TechnologyModel,
 } where {D <: PSIP.SupplyTechnology{PSY.ThermalStandard}}
-    time_mapping = get_time_mapping(container)
+    time_mapping = IOM.get_time_mapping(container)
     time_steps = get_time_steps(time_mapping)
     tech_model = string(S)
     con_ub = add_constraints_container!(
@@ -654,7 +658,7 @@ end
 
 # Committed capacity is limited by the installed capacity that is not on outage
 function add_constraints!(
-    container::SingleOptimizationContainer,
+    container::OptimizationContainer,
     ::T,
     ::V,
     devices::U,
@@ -667,7 +671,7 @@ function add_constraints!(
     S <: ContinuousThermalCommitment,
     X <: TechnologyModel,
 } where {D <: PSIP.SupplyTechnology{PSY.ThermalStandard}}
-    time_mapping = get_time_mapping(container)
+    time_mapping = IOM.get_time_mapping(container)
     time_steps = get_time_steps(time_mapping)
     tech_model = string(S)
     con_ub = add_constraints_container!(
@@ -702,7 +706,7 @@ end
 
 # Capacity started up within the minimum up time must still be committed
 function add_constraints!(
-    container::SingleOptimizationContainer,
+    container::OptimizationContainer,
     ::T,
     ::V,
     devices::U,
@@ -715,7 +719,7 @@ function add_constraints!(
     S <: ContinuousThermalCommitment,
     X <: TechnologyModel,
 } where {D <: PSIP.SupplyTechnology{PSY.ThermalStandard}}
-    time_mapping = get_time_mapping(container)
+    time_mapping = IOM.get_time_mapping(container)
     time_steps = get_time_steps(time_mapping)
     tech_model = string(S)
     con_up = add_constraints_container!(
@@ -752,7 +756,7 @@ end
 
 # Capacity shut down within the minimum down time cannot be committed
 function add_constraints!(
-    container::SingleOptimizationContainer,
+    container::OptimizationContainer,
     ::T,
     ::V,
     devices::U,
@@ -765,7 +769,7 @@ function add_constraints!(
     S <: ContinuousThermalCommitment,
     X <: TechnologyModel,
 } where {D <: PSIP.SupplyTechnology{PSY.ThermalStandard}}
-    time_mapping = get_time_mapping(container)
+    time_mapping = IOM.get_time_mapping(container)
     time_steps = get_time_steps(time_mapping)
     tech_model = string(S)
     con_down = add_constraints_container!(
@@ -809,7 +813,7 @@ end
 # Capacity that stays committed can ramp by the ramp limit. Capacity that starts up or shuts
 # down moves between zero and the larger of its minimum output and one time step of ramp.
 function add_constraints!(
-    container::SingleOptimizationContainer,
+    container::OptimizationContainer,
     ::T,
     ::V,
     devices::U,
@@ -822,7 +826,7 @@ function add_constraints!(
     S <: ContinuousThermalCommitment,
     X <: TechnologyModel,
 } where {D <: PSIP.SupplyTechnology{PSY.ThermalStandard}}
-    time_mapping = get_time_mapping(container)
+    time_mapping = IOM.get_time_mapping(container)
     time_steps = get_time_steps(time_mapping)
     tech_model = string(S)
     con_up = add_constraints_container!(
@@ -880,7 +884,7 @@ end
 
 # Committed capacity changes with the capacity that starts up and shuts down
 function add_constraints!(
-    container::SingleOptimizationContainer,
+    container::OptimizationContainer,
     ::T,
     ::V,
     devices::U,
@@ -893,7 +897,7 @@ function add_constraints!(
     S <: ContinuousThermalCommitment,
     X <: TechnologyModel,
 } where {D <: PSIP.SupplyTechnology{PSY.ThermalStandard}}
-    time_mapping = get_time_mapping(container)
+    time_mapping = IOM.get_time_mapping(container)
     time_steps = get_time_steps(time_mapping)
     tech_model = string(S)
     con_tracking = add_constraints_container!(
@@ -925,7 +929,7 @@ end
 
 # Minimum and maximum cumulative capacity
 function add_constraints!(
-    container::SingleOptimizationContainer,
+    container::OptimizationContainer,
     ::T,
     ::V,
     devices::U,
@@ -936,7 +940,7 @@ function add_constraints!(
     U <: Vector{D},
     V <: CumulativeCapacity,
 } where {D <: PSIP.SupplyTechnology}
-    time_mapping = get_time_mapping(container)
+    time_mapping = IOM.get_time_mapping(container)
     time_steps = get_investment_time_steps(time_mapping)
     tech_model = string(S)
 
@@ -982,7 +986,7 @@ end
 # These functions are custom implementations of the cost data. In the file objective_functions.jl there are default implementations. Define these only if needed.
 
 function objective_function!(
-    container::SingleOptimizationContainer,
+    container::OptimizationContainer,
     devices::Vector{T},
     formulation::S,
 ) where {T <: PSIP.SupplyTechnology, S <: Union{BasicDispatch, BasicDispatchWithBudget}}
@@ -992,7 +996,7 @@ function objective_function!(
 end
 
 function objective_function!(
-    container::SingleOptimizationContainer,
+    container::OptimizationContainer,
     devices::Vector{T},
     formulation::S,
 ) where {T <: PSIP.SupplyTechnology, S <: ThermalCommitmentFormulation}
@@ -1023,7 +1027,7 @@ function objective_function!(
 end
 
 function objective_function!(
-    container::SingleOptimizationContainer,
+    container::OptimizationContainer,
     devices::Vector{T},
     formulation::B,
 ) where {T <: PSIP.SupplyTechnology, B <: InvestmentTechnologyFormulation}
@@ -1033,7 +1037,7 @@ function objective_function!(
     return
 end
 function objective_function!(
-    container::SingleOptimizationContainer,
+    container::OptimizationContainer,
     devices::Vector{T},
     formulation::B,
 ) where {
@@ -1048,7 +1052,7 @@ end
 
 # ActivePowerLimitsConstraint for HydroDispatch + BasicDispatchWithBudget
 function add_constraints!(
-    container::SingleOptimizationContainer,
+    container::OptimizationContainer,
     ::T,
     ::V,
     devices::U,
@@ -1061,7 +1065,7 @@ function add_constraints!(
     S <: BasicDispatchWithBudget,
     X <: TechnologyModel,
 } where {D <: PSIP.SupplyTechnology{PSY.HydroDispatch}}
-    time_mapping = get_time_mapping(container)
+    time_mapping = IOM.get_time_mapping(container)
     time_steps = get_time_steps(time_mapping)
     tech_model = string(S)
     device_names = get_variable_names(devices)
@@ -1101,7 +1105,7 @@ end
 
 # HydroEnergyBudgetConstraint for HydroDispatch + BasicDispatchWithBudget
 function add_constraints!(
-    container::SingleOptimizationContainer,
+    container::OptimizationContainer,
     ::T,
     ::V,
     devices::U,
@@ -1114,7 +1118,7 @@ function add_constraints!(
     S <: BasicDispatchWithBudget,
     X <: TechnologyModel,
 } where {D <: PSIP.SupplyTechnology{PSY.HydroDispatch}}
-    time_mapping = get_time_mapping(container)
+    time_mapping = IOM.get_time_mapping(container)
     tech_model = string(S)
     device_names = get_variable_names(devices)
     operational_indexes = get_all_indexes(time_mapping)

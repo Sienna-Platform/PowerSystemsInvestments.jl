@@ -158,6 +158,9 @@ end
                 debt_rate=0.04,
                 return_on_equity=0.10,
                 tax_rate=0.21,
+                discount_rate=0.07,
+                inflation_rate=0.02,
+                interest_rate=0.04,
             ),
         )
         PSIP.add_technology!(portfolio, line)

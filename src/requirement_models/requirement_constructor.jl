@@ -1,5 +1,5 @@
 function construct_requirements!(
-    container::SingleOptimizationContainer,
+    container::OptimizationContainer,
     p::PSIP.Portfolio,
     stage::Union{ArgumentConstructStage, ModelConstructStage},
     requirement_map::Dict{Tuple{Type, Type}, Vector{String}},
@@ -33,7 +33,7 @@ function construct_requirements!(
 end
 
 _add_requirement_duals!(
-    ::SingleOptimizationContainer,
+    ::OptimizationContainer,
     ::ArgumentConstructStage,
     ::Type{<:PSIP.Requirement},
     ::Type{<:RequirementFormulation},
@@ -41,7 +41,7 @@ _add_requirement_duals!(
 ) = nothing
 
 _add_requirement_duals!(
-    container::SingleOptimizationContainer,
+    container::OptimizationContainer,
     ::ModelConstructStage,
     ::Type{T},
     ::Type{B},

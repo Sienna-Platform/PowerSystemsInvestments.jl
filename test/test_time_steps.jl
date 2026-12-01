@@ -12,10 +12,18 @@ end
 
 @testset "Time step length and previous time step" begin
     no_feasibility = Vector{Vector{DateTime}}()
-    hourly =
-        PSIN.TimeMapping(TIME_STEP_TEST_PERIODS, _time_step_test_days(1), no_feasibility)
-    two_hourly =
-        PSIN.TimeMapping(TIME_STEP_TEST_PERIODS, _time_step_test_days(2), no_feasibility)
+    hourly = PSIN.InvestmentTimeMapping(
+        TIME_STEP_TEST_PERIODS,
+        _time_step_test_days(1),
+        no_feasibility;
+        base_year=2025,
+    )
+    two_hourly = PSIN.InvestmentTimeMapping(
+        TIME_STEP_TEST_PERIODS,
+        _time_step_test_days(2),
+        no_feasibility;
+        base_year=2025,
+    )
 
     @test PSIN.get_time_step_length(hourly, 1) == 1.0
     @test PSIN.get_time_step_length(two_hourly, 1) == 2.0
@@ -25,20 +33,22 @@ end
     half_hourly_day =
         collect(DateTime(2030, 1, 1, 0):Minute(30):DateTime(2030, 1, 1, 23, 30))
     single_step = [DateTime(2035, 1, 1, 0)]
-    mixed = PSIN.TimeMapping(
+    mixed = PSIN.InvestmentTimeMapping(
         TIME_STEP_TEST_PERIODS,
         [half_hourly_day, single_step],
-        no_feasibility,
+        no_feasibility;
+        base_year=2025,
     )
     @test PSIN.get_time_step_length(mixed, 1) == 0.5
     @test PSIN.get_time_step_length(mixed, 2) == 1.0
 
     # Time stamps must be evenly spaced within a representative period.
     uneven_day = [DateTime(2030, 1, 1, 0), DateTime(2030, 1, 1, 1), DateTime(2030, 1, 1, 3)]
-    @test_throws ErrorException PSIN.TimeMapping(
+    @test_throws ErrorException PSIN.InvestmentTimeMapping(
         TIME_STEP_TEST_PERIODS,
         [uneven_day, single_step],
-        no_feasibility,
+        no_feasibility;
+        base_year=2025,
     )
 
     # The second day of the 2-hour mapping covers time steps 13:24.
@@ -62,10 +72,11 @@ end
     # Exact multiples of the time step do not round up an extra step, although
     # (0.1 + 0.2) / 0.1 is slightly above 3 in floating point.
     six_minute_day = collect(DateTime(2030, 1, 1, 0):Minute(6):DateTime(2030, 1, 1, 23, 54))
-    six_minute = PSIN.TimeMapping(
+    six_minute = PSIN.InvestmentTimeMapping(
         TIME_STEP_TEST_PERIODS,
         [six_minute_day, single_step],
-        no_feasibility,
+        no_feasibility;
+        base_year=2025,
     )
     @test (0.1 + 0.2) / PSIN.get_time_step_length(six_minute, 1) > 3
     @test PSIN.get_commitment_time_steps(six_minute, 1, 0.1 + 0.2) == 3
@@ -90,6 +101,9 @@ function _time_step_test_model(step_hours::Int)
         debt_rate=0.04,
         return_on_equity=0.10,
         tax_rate=0.21,
+        discount_rate=0.07,
+        inflation_rate=0.02,
+        interest_rate=0.04,
     )
     zone = test_zone("Zone_1")
     gas = SupplyTechnology{ThermalStandard}(;
@@ -155,6 +169,7 @@ function _time_step_test_model(step_hours::Int)
         financial_data=financial_data(),
     )
     demand = ProjectedDemand{PowerLoad}(;
+        financial_data=financial_data(),
         name="demand",
         available=true,
         region=[zone],
@@ -163,7 +178,7 @@ function _time_step_test_model(step_hours::Int)
         conformity=PSY.LoadConformity.NON_CONFORMING,
     )
 
-    portfolio = Portfolio(2025, 0.07, 0.02, 0.04)
+    portfolio = Portfolio()
     PSIP.add_topology!(portfolio, zone)
     for technology in (gas, wind, storage, demand)
         PSIP.add_technology!(portfolio, technology)
@@ -191,7 +206,7 @@ function _time_step_test_model(step_hours::Int)
     end
 
     template = InvestmentModelTemplate(
-        DiscountedCashFlow(0.07, Year(2025), TIME_STEP_TEST_PERIODS),
+        DiscountedCashFlow(Year(2025), TIME_STEP_TEST_PERIODS),
         OperationalRepresentativeDays(days, [365, 365]),
         RepresentativePeriods(Vector{Vector{DateTime}}()),
         TransportModel(SingleRegionBalanceModel),
@@ -228,16 +243,14 @@ function _time_step_test_model(step_hours::Int)
         CyclicalStorageDispatch,
         BasicDispatchFeasibility,
     )
-    m = InvestmentModel(
+    m = DecisionModel{SingleInstanceSolve}(
         template,
-        SingleInstanceSolve,
         portfolio;
         optimizer=HiGHS.Optimizer,
-        portfolio_to_file=false,
+        system_to_file=false,
         store_variable_names=true,
     )
-    @test build!(m; output_dir=mktempdir(; cleanup=true)) ==
-          IS.Optimization.ModelBuildStatus.BUILT
+    @test build!(m; output_dir=mktempdir(; cleanup=true)) == IOM.ModelBuildStatus.BUILT
     return m
 end
 
@@ -251,8 +264,7 @@ end
 
     # The weights describe one year in both models.
     @test_logs min_level = Logging.Warn PSIN.check_operational_weights(
-        PSIN.get_time_mapping(two_hourly),
-        [365.0, 365.0],
+        IOM.get_time_mapping(two_hourly),
     )
     @test PSIN.get_time_step_weight(hourly, 1) == 365.0
     @test PSIN.get_time_step_weight(two_hourly, 1) == 730.0

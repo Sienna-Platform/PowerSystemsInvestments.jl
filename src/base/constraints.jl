@@ -1,51 +1,49 @@
 ### Investment Constraints ###
 
 # Minimum and maximum of a cumulative capacity in every investment period
-abstract type CumulativeInvestmentLimitConstraint <: ISOPT.ConstraintType end
+abstract type CumulativeInvestmentLimitConstraint <: ConstraintType end
 
 struct CumulativeCapacityLimit <: CumulativeInvestmentLimitConstraint end
 
-struct SingleUnitInvestmentConstraint <: ISOPT.ConstraintType end
+struct SingleUnitInvestmentConstraint <: ConstraintType end
 
-struct RetrofitPotentialConstraint <: ISOPT.ConstraintType end
+struct RetrofitPotentialConstraint <: ConstraintType end
 
 struct CumulativePowerCapacityLimit <: CumulativeInvestmentLimitConstraint end
 
 struct CumulativeEnergyCapacityLimit <: CumulativeInvestmentLimitConstraint end
 
-struct CumulativeWindCapacityLimit <: CumulativeInvestmentLimitConstraint end
-
-struct CumulativeSolarCapacityLimit <: CumulativeInvestmentLimitConstraint end
+struct CumulativeSupplyCapacityLimit <: CumulativeInvestmentLimitConstraint end
 
 struct CumulativeInverterCapacityLimit <: CumulativeInvestmentLimitConstraint end
 
-struct StorageDurationLowerBoundConstraint <: ISOPT.ConstraintType end
+struct StorageDurationLowerBoundConstraint <: ConstraintType end
 
-struct StorageDurationUpperBoundConstraint <: ISOPT.ConstraintType end
+struct StorageDurationUpperBoundConstraint <: ConstraintType end
 
 ### Operations Constraints ###
 
-abstract type OperationVariableLimitsConstraintType <: ISOPT.ConstraintType end
+abstract type OperationVariableLimitsConstraintType <: ConstraintType end
 
-struct SupplyDemandBalance <: ISOPT.ConstraintType end
+struct SupplyDemandBalance <: ConstraintType end
 
-struct SingleRegionBalanceConstraint <: ISOPT.ConstraintType end
+struct SingleRegionBalanceConstraint <: ConstraintType end
 
-struct MultiRegionBalanceConstraint <: ISOPT.ConstraintType end
+struct MultiRegionBalanceConstraint <: ConstraintType end
 
-struct NodalBalanceConstraint <: ISOPT.ConstraintType end
+struct NodalBalanceConstraint <: ConstraintType end
 
-struct IslandBalanceConstraint <: ISOPT.ConstraintType end
+struct IslandBalanceConstraint <: ConstraintType end
 
-struct NetworkFlowConstraint <: ISOPT.ConstraintType end
+struct NetworkFlowConstraint <: ConstraintType end
 
-struct FlowRateConstraint <: ISOPT.ConstraintType end
+struct FlowRateConstraint <: ConstraintType end
 
-struct NewCorridorBuiltConstraint <: ISOPT.ConstraintType end
+struct NewCorridorBuiltConstraint <: ConstraintType end
 
-struct VirtualTransactionLimitConstraint <: ISOPT.ConstraintType end
+struct VirtualTransactionLimitConstraint <: ConstraintType end
 
-struct UnitLineBuiltConstraint <: ISOPT.ConstraintType end
+struct UnitLineBuiltConstraint <: ConstraintType end
 
 struct ActivePowerLimitsConstraint <: OperationVariableLimitsConstraintType end
 
@@ -63,19 +61,17 @@ struct ActivePowerDischargeVariableLimitsConstraint <: OperationVariableLimitsCo
 
 struct ActivePowerChargeVariableLimitsConstraint <: OperationVariableLimitsConstraintType end
 
-struct ActivePowerWindVariableLimitsConstraint <: OperationVariableLimitsConstraintType end
-
-struct ActivePowerSolarVariableLimitsConstraint <: OperationVariableLimitsConstraintType end
+struct ActivePowerSupplyVariableLimitsConstraint <: OperationVariableLimitsConstraintType end
 
 struct StateOfChargeLimitsConstraint <: OperationVariableLimitsConstraintType end
 
-struct ColocatedInternalBalanceConstraint <: ISOPT.ConstraintType end
+struct ColocatedInternalBalanceConstraint <: ConstraintType end
 
-struct EnergyBalanceConstraint <: ISOPT.ConstraintType end
+struct EnergyBalanceConstraint <: ConstraintType end
 
-struct SingleRegionBalanceFeasibilityConstraint <: ISOPT.ConstraintType end
+struct SingleRegionBalanceFeasibilityConstraint <: ConstraintType end
 
-struct MultiRegionBalanceFeasibilityConstraint <: ISOPT.ConstraintType end
+struct MultiRegionBalanceFeasibilityConstraint <: ConstraintType end
 
 struct CommittedCapacityLimitConstraint <: OperationVariableLimitsConstraintType end
 
@@ -87,26 +83,22 @@ struct RampRateConstraint <: OperationVariableLimitsConstraintType end
 
 struct CommittedCapacityTrackingConstraint <: OperationVariableLimitsConstraintType end
 
-struct DemandBacklogConstraint <: ISOPT.ConstraintType end
+struct DemandBacklogConstraint <: ConstraintType end
 
-struct DemandDelayConstraint <: ISOPT.ConstraintType end
+struct DemandDelayConstraint <: ConstraintType end
 
-struct DemandAdvanceConstraint <: ISOPT.ConstraintType end
+struct DemandAdvanceConstraint <: ConstraintType end
 
-struct DemandDeferralLimitConstraint <: ISOPT.ConstraintType end
+struct DemandDeferralLimitConstraint <: ConstraintType end
 
 ### Requirement Constraints ###
 
-struct EnergyShareRequirementConstraint <: ISOPT.ConstraintType end
+struct EnergyShareRequirementConstraint <: ConstraintType end
 
-struct CarbonCapConstraint <: ISOPT.ConstraintType end
+struct CarbonCapConstraint <: ConstraintType end
 
-struct CapacityReserveMarginConstraint <: ISOPT.ConstraintType end
+struct CapacityReserveMarginConstraint <: ConstraintType end
 
-struct CapacityRequirementConstraint <: ISOPT.ConstraintType end
+struct CapacityRequirementConstraint <: ConstraintType end
 
-struct HourlyMatchingConstraint <: ISOPT.ConstraintType end
-
-# Duals are stored as operation entries
-is_operation_entry(::Type{<:ISOPT.ConstraintType}) = true
-is_investment_entry(::Type{<:ISOPT.ConstraintType}) = false
+struct HourlyMatchingConstraint <: ConstraintType end

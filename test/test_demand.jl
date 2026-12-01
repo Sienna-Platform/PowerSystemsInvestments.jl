@@ -17,6 +17,9 @@ function _demand_financial_data()
         debt_rate=0.04,
         return_on_equity=0.10,
         tax_rate=0.21,
+        discount_rate=0.07,
+        inflation_rate=0.02,
+        interest_rate=0.04,
     )
 end
 
@@ -52,6 +55,7 @@ end
 # Shift windows are given in hours here and stored in minutes
 function _demand(name; max_demand_delay=0.0, max_demand_advance=0.0, kwargs...)
     return DEMAND_TYPE(;
+        financial_data=_demand_financial_data(),
         name=name,
         available=true,
         power_systems_type="PowerLoad",
@@ -73,10 +77,7 @@ function _demand_test_model(
     base_loads=[],
 )
     zone = test_zone("Zone_1")
-    portfolio = Portfolio(
-        _demand_base_system(base_loads);
-        financial_data=PortfolioFinancialData(2025, 0.07, 0.02, 0.04),
-    )
+    portfolio = Portfolio(_demand_base_system(base_loads))
     PSIP.add_topology!(portfolio, zone)
     gas = GAS_TYPE(;
         name="gas",
@@ -122,7 +123,7 @@ function _demand_test_model(
     end
 
     template = InvestmentModelTemplate(
-        DiscountedCashFlow(0.07, Year(2025), DEMAND_TEST_PERIODS),
+        DiscountedCashFlow(Year(2025), DEMAND_TEST_PERIODS),
         OperationalRepresentativeDays(DEMAND_TEST_DAYS, [365, 365]),
         RepresentativePeriods(Vector{Vector{DateTime}}()),
         TransportModel(SingleRegionBalanceModel),
@@ -143,12 +144,11 @@ function _demand_test_model(
         formulation,
         BasicDispatchFeasibility,
     )
-    return InvestmentModel(
+    return DecisionModel{SingleInstanceSolve}(
         template,
-        SingleInstanceSolve,
         portfolio;
         optimizer=HiGHS.Optimizer,
-        portfolio_to_file=false,
+        system_to_file=false,
         store_variable_names=true,
     )
 end
@@ -159,16 +159,17 @@ _build_status(m) =
 # Demand in MW of each time step, computed in a new container for the model
 function _initialize_demands(m)
     p = PSIN.get_portfolio(m)
-    container = PSIN.SingleOptimizationContainer(PSIN.Settings(p), JuMP.Model())
-    PSIN.init_optimization_container!(container, PSIN.get_template(m), p)
+    container = PSIN.OptimizationContainer(IOM.Settings(p), JuMP.Model())
+    IOM.init_optimization_container!(container, PSIN.get_template(m), p)
+    IOM.set_time_mapping!(container, PSIN.InvestmentTimeMapping(PSIN.get_template(m)))
     PSIN.initialize_demands!(container, p)
     return PSIN.get_expression(container, DemandExpression(), PSIP.Portfolio)
 end
 
 _demand_values(demand, name) = JuMP.constant.(demand[name, :].data)
 
-const BUILT = IS.Optimization.ModelBuildStatus.BUILT
-const BUILD_FAILED = IS.Optimization.ModelBuildStatus.FAILED
+const BUILT = IOM.ModelBuildStatus.BUILT
+const BUILD_FAILED = IOM.ModelBuildStatus.FAILED
 
 @testset "Demand of new, existing, conforming and non-conforming loads" begin
     shape = [0.5 + 0.5 * (h == 18) for h in 0:23]
@@ -255,7 +256,18 @@ end
         ([(_demand("new"; peak_demand_mw=10.0), flat, nothing)], r"undefined conformity"),
         # Every demand needs a shape
         (
-            [(new_non_conforming(; peak_demand_mw=10.0), nothing, nothing)],
+            [
+                (new_non_conforming(; peak_demand_mw=10.0), nothing, nothing),
+                (
+                    _demand(
+                        "shaped";
+                        conformity=PSY.LoadConformity.NON_CONFORMING,
+                        peak_demand_mw=10.0,
+                    ),
+                    flat,
+                    nothing,
+                ),
+            ],
             r"needs a \"ops_demand\" time series",
         ),
     )
@@ -363,8 +375,9 @@ end
     # Adds the unserved demand variables of the model's demand in a new container
     function add_unserved_variables(m)
         p = PSIN.get_portfolio(m)
-        container = PSIN.SingleOptimizationContainer(PSIN.Settings(p), JuMP.Model())
-        PSIN.init_optimization_container!(container, PSIN.get_template(m), p)
+        container = PSIN.OptimizationContainer(IOM.Settings(p), JuMP.Model())
+        IOM.init_optimization_container!(container, PSIN.get_template(m), p)
+        IOM.set_time_mapping!(container, PSIN.InvestmentTimeMapping(PSIN.get_template(m)))
         PSIN.initialize_demands!(container, p)
         demand = PSIP.get_technology(DEMAND_TYPE, p, "demand")
         return () -> PSIN.add_variable!(
@@ -680,7 +693,7 @@ end
     # Windows in time steps: 0 forbids shifting, and a window stays within its day
     m = _flexible_test_model()
     @test _build_status(m) == BUILT
-    time_mapping = PSIN.get_time_mapping(PSIN.get_optimization_container(m))
+    time_mapping = IOM.get_time_mapping(PSIN.get_optimization_container(m))
     @test PSIN._shift_window(time_mapping, 1, 0.0) == 0
     @test PSIN._shift_window(time_mapping, 1, 2.5) == 3
     @test PSIN._shift_window(time_mapping, 1, 100.0) == 23

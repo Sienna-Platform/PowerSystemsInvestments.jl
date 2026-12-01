@@ -7,7 +7,7 @@ get_default_attributes(
 ) = Dict{String, Any}("slack_penalty" => REQUIREMENT_SLACK_PENALTY)
 
 function construct_requirement!(
-    container::SingleOptimizationContainer,
+    container::OptimizationContainer,
     p::PSIP.Portfolio,
     names::Vector{String},
     ::ArgumentConstructStage,
@@ -45,7 +45,7 @@ function construct_requirement!(
 end
 
 function construct_requirement!(
-    container::SingleOptimizationContainer,
+    container::OptimizationContainer,
     p::PSIP.Portfolio,
     names::Vector{String},
     ::ModelConstructStage,
@@ -73,14 +73,14 @@ end
 
 # Eligible generation of each policy in each representative period
 function add_expression!(
-    container::SingleOptimizationContainer,
+    container::OptimizationContainer,
     ::WeightedEnergyShareGeneration,
     p::PSIP.Portfolio,
     requirements::Vector{T},
     ::RequirementEnergyShare,
     names_to_model_map::Dict{String, TechnologyModel},
 ) where {T <: PSIP.EnergyShareRequirements}
-    operational_indexes = get_operational_indexes(get_time_mapping(container))
+    operational_indexes = get_operational_indexes(IOM.get_time_mapping(container))
     expression = add_expression_container!(
         container,
         WeightedEnergyShareGeneration(),
@@ -108,14 +108,14 @@ end
 
 # Demand plus storage losses of each policy in each representative period
 function add_expression!(
-    container::SingleOptimizationContainer,
+    container::OptimizationContainer,
     ::WeightedEnergyShareDemand,
     p::PSIP.Portfolio,
     requirements::Vector{T},
     ::RequirementEnergyShare,
     names_to_model_map::Dict{String, TechnologyModel},
 ) where {T <: PSIP.EnergyShareRequirements}
-    operational_indexes = get_operational_indexes(get_time_mapping(container))
+    operational_indexes = get_operational_indexes(IOM.get_time_mapping(container))
     expression = add_expression_container!(
         container,
         WeightedEnergyShareDemand(),
@@ -143,19 +143,19 @@ end
 
 # Over the target period: generation + slack >= generation_fraction_requirement * demand
 function add_constraints!(
-    container::SingleOptimizationContainer,
+    container::OptimizationContainer,
     ::EnergyShareRequirementConstraint,
     p::PSIP.Portfolio,
     requirements::Vector{T},
     ::RequirementEnergyShare,
     requirement_model_vector::Vector{X},
 ) where {T <: PSIP.EnergyShareRequirements, X <: RequirementModel}
-    time_mapping = get_time_mapping(container)
+    time_mapping = IOM.get_time_mapping(container)
     jump_model = get_jump_model(container)
     share_gen = get_expression(container, WeightedEnergyShareGeneration(), T)
     share_demand = get_expression(container, WeightedEnergyShareDemand(), T)
     map_to_op = get_investment_map_to_operational_slices(time_mapping)
-    _add_requirement_slacks!(container, requirements, requirement_model_vector)
+    _add_requirement_slacks!(container, p, requirements, requirement_model_vector)
     slacks = if has_container_key(container, RequirementSlackVariable, T)
         get_variable(container, RequirementSlackVariable(), T)
     else

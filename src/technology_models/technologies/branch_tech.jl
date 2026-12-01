@@ -57,7 +57,7 @@ end
 ################## Expressions ###################
 
 function add_expression!(
-    container::SingleOptimizationContainer,
+    container::OptimizationContainer,
     portfolio::PSIP.Portfolio,
     expression_type::T,
     devices::U,
@@ -68,7 +68,7 @@ function add_expression!(
     U <: Vector{D},
 } where {D <: PSIP.TransmissionTechnology}
     IS.@assert_op length(devices) > 0
-    time_mapping = get_time_mapping(container)
+    time_mapping = IOM.get_time_mapping(container)
     time_steps = get_investment_time_steps(time_mapping)
     tech_model = string(S)
 
@@ -97,7 +97,7 @@ function add_expression!(
 end
 
 function add_to_expression!(
-    ::SingleOptimizationContainer,
+    ::OptimizationContainer,
     ::EnergyBalance,
     ::Vector{<:PSIP.TransmissionTechnology},
     ::OperationsTechnologyFormulation,
@@ -108,7 +108,7 @@ function add_to_expression!(
 end
 
 function add_to_expression!(
-    container::SingleOptimizationContainer,
+    container::OptimizationContainer,
     ::T,
     devices::U,
     ::S,
@@ -120,7 +120,7 @@ function add_to_expression!(
     V <: Union{MultiRegionBalanceModel, AbstractNodalTransportAggregation},
 } where {D <: PSIP.TransmissionTechnology}
     IS.@assert_op length(devices) > 0
-    time_mapping = get_time_mapping(container)
+    time_mapping = IOM.get_time_mapping(container)
     time_steps = get_time_steps(time_mapping)
     tech_model = string(S)
 
@@ -129,15 +129,15 @@ function add_to_expression!(
     for d in devices, t in time_steps
         name = PSIP.get_name(d)
         from, to = _arc(d)
-        _add_to_jump_expression!(expression[from, t], variable[name, t], -1.0)
-        _add_to_jump_expression!(expression[to, t], variable[name, t], 1.0)
+        add_proportional_to_jump_expression!(expression[from, t], variable[name, t], -1.0)
+        add_proportional_to_jump_expression!(expression[to, t], variable[name, t], 1.0)
     end
 
     return
 end
 
 function add_to_expression!(
-    container::SingleOptimizationContainer,
+    container::OptimizationContainer,
     ::T,
     devices::U,
     ::S,
@@ -151,7 +151,7 @@ function add_to_expression!(
     X <: TechnologyModel,
 } where {D <: ControllableTransportTechnology}
     IS.@assert_op length(devices) > 0
-    time_mapping = get_time_mapping(container)
+    time_mapping = IOM.get_time_mapping(container)
     tech_model = string(S)
 
     from_to = get_variable(container, FlowActivePowerFromToVariable(), D, tech_model)
@@ -170,8 +170,16 @@ function add_to_expression!(
             for t in consecutive_slices[op_ix],
                 (node, sent, received) in ((from, from_to, to_from), (to, to_from, from_to))
 
-                _add_to_jump_expression!(expression[node, t], sent[name, t], -1.0)
-                _add_to_jump_expression!(expression[node, t], received[name, t], 1.0 - rate)
+                add_proportional_to_jump_expression!(
+                    expression[node, t],
+                    sent[name, t],
+                    -1.0,
+                )
+                add_proportional_to_jump_expression!(
+                    expression[node, t],
+                    received[name, t],
+                    1.0 - rate,
+                )
                 JuMP.add_to_expression!(
                     expression[node, t],
                     -constant / 2,
@@ -185,7 +193,7 @@ function add_to_expression!(
 end
 
 function add_constraints!(
-    container::SingleOptimizationContainer,
+    container::OptimizationContainer,
     ::T,
     ::V,
     devices::U,
@@ -198,7 +206,7 @@ function add_constraints!(
     V <: FlowActivePowerVariable,
     X <: TechnologyModel,
 } where {D <: ControllableTransportTechnology}
-    time_mapping = get_time_mapping(container)
+    time_mapping = IOM.get_time_mapping(container)
     time_steps = get_time_steps(time_mapping)
     tech_model = string(S)
     device_names = PSIP.get_name.(devices)
@@ -248,7 +256,7 @@ end
 
 # Both directions share the capacity
 function add_constraints!(
-    container::SingleOptimizationContainer,
+    container::OptimizationContainer,
     ::T,
     devices::U,
     formulation::S,
@@ -259,7 +267,7 @@ function add_constraints!(
     U <: Vector{D},
     X <: TechnologyModel,
 } where {D <: ControllableTransportTechnology}
-    time_mapping = get_time_mapping(container)
+    time_mapping = IOM.get_time_mapping(container)
     time_steps = get_time_steps(time_mapping)
     tech_model = string(S)
     con = add_constraints_container!(
@@ -296,7 +304,7 @@ end
 ########################### Objective Function Calls#############################################
 
 function objective_function!(
-    container::SingleOptimizationContainer,
+    container::OptimizationContainer,
     devices::Vector{T},
     formulation::S,
 ) where {T <: PSIP.TransmissionTechnology, S <: InvestmentTechnologyFormulation}
@@ -309,7 +317,7 @@ end
 
 # Constraints: |flow| <= cumulative capacity (two inequality constraints per line)
 function add_constraints!(
-    container::SingleOptimizationContainer,
+    container::OptimizationContainer,
     ::T,
     ::V,
     devices::U,
@@ -322,7 +330,7 @@ function add_constraints!(
     V <: FlowActivePowerVariable,
     X <: TechnologyModel,
 } where {D <: PSIP.NodalACTransportTechnology}
-    time_mapping = get_time_mapping(container)
+    time_mapping = IOM.get_time_mapping(container)
     time_steps = get_time_steps(time_mapping)
     tech_model = string(S)
     device_names = PSIP.get_name.(devices)

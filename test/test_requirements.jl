@@ -36,7 +36,7 @@ function _energy_share_model(
         )
     end
     template = InvestmentModelTemplate(
-        DiscountedCashFlow(0.07, Year(2025), ESR_PERIODS),
+        DiscountedCashFlow(Year(2025), ESR_PERIODS),
         OperationalRepresentativeDays(op_days, [365, 365]),
         RepresentativePeriods(Vector{Vector{DateTime}}()),
         TransportModel(MultiRegionBalanceModel),
@@ -94,16 +94,14 @@ function _energy_share_model(
             attributes=attributes,
         ),
     )
-    m = InvestmentModel(
+    m = DecisionModel{SingleInstanceSolve}(
         template,
-        SingleInstanceSolve,
         p_5bus;
         optimizer=HiGHS.Optimizer,
-        portfolio_to_file=false,
+        system_to_file=false,
         store_variable_names=true,
     )
-    @test build!(m; output_dir=mktempdir(; cleanup=true)) ==
-          IS.Optimization.ModelBuildStatus.BUILT
+    @test build!(m; output_dir=mktempdir(; cleanup=true)) == IOM.ModelBuildStatus.BUILT
     return m, demand2
 end
 
@@ -290,7 +288,7 @@ function _policy_model(
         )
     end
     template = InvestmentModelTemplate(
-        DiscountedCashFlow(0.07, Year(2025), ESR_PERIODS),
+        DiscountedCashFlow(Year(2025), ESR_PERIODS),
         OperationalRepresentativeDays(op_days, [365, 365]),
         RepresentativePeriods(Vector{Vector{DateTime}}()),
         TransportModel(MultiRegionBalanceModel),
@@ -362,16 +360,14 @@ function _policy_model(
             ),
         )
     end
-    m = InvestmentModel(
+    m = DecisionModel{SingleInstanceSolve}(
         template,
-        SingleInstanceSolve,
         p_5bus;
         optimizer=HiGHS.Optimizer,
-        portfolio_to_file=false,
+        system_to_file=false,
         store_variable_names=true,
     )
-    @test build!(m; output_dir=mktempdir(; cleanup=true)) ==
-          IS.Optimization.ModelBuildStatus.BUILT
+    @test build!(m; output_dir=mktempdir(; cleanup=true)) == IOM.ModelBuildStatus.BUILT
     @test solve!(m) == PSIN.RunStatus.SUCCESSFULLY_FINALIZED
     return m
 end

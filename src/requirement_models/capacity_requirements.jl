@@ -14,7 +14,7 @@ get_default_attributes(
 # Capacity a resource counts towards a capacity requirement in an investment period
 function _add_requirement_capacity!(
     expression::JuMP.AffExpr,
-    container::SingleOptimizationContainer,
+    container::OptimizationContainer,
     ::Type{D},
     technology::PSIP.SupplyTechnology,
     investment_meta::String,
@@ -29,7 +29,7 @@ end
 
 function _add_requirement_capacity!(
     expression::JuMP.AffExpr,
-    container::SingleOptimizationContainer,
+    container::OptimizationContainer,
     ::Type{D},
     technology::PSIP.StorageTechnology,
     investment_meta::String,
@@ -43,22 +43,20 @@ end
 # Co-located technologies count their wind and solar capacity
 function _add_requirement_capacity!(
     expression::JuMP.AffExpr,
-    container::SingleOptimizationContainer,
+    container::OptimizationContainer,
     ::Type{D},
     technology::PSIP.ColocatedSupplyStorageTechnology,
     investment_meta::String,
     period::Int,
 ) where {D <: PSIP.ColocatedSupplyStorageTechnology}
-    for expression_type in (CumulativeWindCapacity(), CumulativeSolarCapacity())
-        capacity = get_expression(container, expression_type, D, investment_meta)
-        JuMP.add_to_expression!(expression, capacity[PSIP.get_name(technology), period])
-    end
+    capacity = get_expression(container, CumulativeSupplyCapacity(), D, investment_meta)
+    JuMP.add_to_expression!(expression, capacity[PSIP.get_name(technology), period])
     return
 end
 
 function _add_requirement_capacity!(
     expression::JuMP.AffExpr,
-    container::SingleOptimizationContainer,
+    container::OptimizationContainer,
     ::Type{D},
     technology::PSIP.DemandSideTechnology,
     investment_meta::String,
@@ -91,7 +89,7 @@ _slack_sign(::RequirementMinimumCapacity) = 1.0
 _slack_sign(::RequirementMaximumCapacity) = -1.0
 
 function construct_requirement!(
-    ::SingleOptimizationContainer,
+    ::OptimizationContainer,
     p::PSIP.Portfolio,
     names::Vector{String},
     ::ArgumentConstructStage,
@@ -119,7 +117,7 @@ function construct_requirement!(
 end
 
 function construct_requirement!(
-    container::SingleOptimizationContainer,
+    container::OptimizationContainer,
     p::PSIP.Portfolio,
     names::Vector{String},
     ::ModelConstructStage,
@@ -149,7 +147,7 @@ end
 # Capacity of the resources in the target period >= min_capacity_mw (with the slack added) or
 # <= max_capacity_mw (with the slack subtracted)
 function add_constraints!(
-    container::SingleOptimizationContainer,
+    container::OptimizationContainer,
     ::CapacityRequirementConstraint,
     p::PSIP.Portfolio,
     requirements::Vector{T},
@@ -161,9 +159,9 @@ function add_constraints!(
     B <: Union{RequirementMinimumCapacity, RequirementMaximumCapacity},
     X <: RequirementModel,
 }
-    time_mapping = get_time_mapping(container)
+    time_mapping = IOM.get_time_mapping(container)
     jump_model = get_jump_model(container)
-    _add_requirement_slacks!(container, requirements, requirement_model_vector)
+    _add_requirement_slacks!(container, p, requirements, requirement_model_vector)
     slacks = if has_container_key(container, RequirementSlackVariable, T)
         get_variable(container, RequirementSlackVariable(), T)
     else

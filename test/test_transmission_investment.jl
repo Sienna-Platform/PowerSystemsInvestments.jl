@@ -7,7 +7,7 @@ function _transmission_template(transport)
         (Date(Month(1), Year(2035)), Date(Month(12), Year(2039))),
     ]
     template = InvestmentModelTemplate(
-        DiscountedCashFlow(0.07, Year(2025), periods),
+        DiscountedCashFlow(Year(2025), periods),
         OperationalRepresentativeDays(op_days, [365, 365]),
         RepresentativePeriods(Vector{Vector{Dates}}()),
         TransportModel(transport),
@@ -89,6 +89,9 @@ function _nodal_line_model(formulation)
             debt_rate=0.04,
             return_on_equity=0.10,
             tax_rate=0.21,
+            discount_rate=0.07,
+            inflation_rate=0.02,
+            interest_rate=0.04,
         ),
     )
     PSIP.add_technology!(p_5bus, line)
@@ -105,16 +108,14 @@ end
 
 function _build_line_model(make_model, formulation)
     template, p_5bus, line_type, name = make_model(formulation)
-    m = InvestmentModel(
+    m = DecisionModel{SingleInstanceSolve}(
         template,
-        SingleInstanceSolve,
         p_5bus;
         optimizer=HiGHS.Optimizer,
-        portfolio_to_file=false,
+        system_to_file=false,
         store_variable_names=true,
     )
-    @test build!(m; output_dir=mktempdir(; cleanup=true)) ==
-          IS.Optimization.ModelBuildStatus.BUILT
+    @test build!(m; output_dir=mktempdir(; cleanup=true)) == IOM.ModelBuildStatus.BUILT
     return m, line_type, name
 end
 
@@ -160,7 +161,7 @@ end
                     line_type,
                     meta,
                 )
-                for t in PSIN.get_investment_time_steps(PSIN.get_time_mapping(container))
+                for t in PSIN.get_investment_time_steps(IOM.get_time_mapping(container))
                     @test is_discrete(build[name, t])
                     @test JuMP.coefficient(capacity[name, t], build[name, 1]) ==
                           TRANSMISSION_UNIT_SIZE

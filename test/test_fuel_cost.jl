@@ -22,7 +22,7 @@ function _make_fuel_cost_model(variable_cost=nothing)
         (Date(Month(1), Year(2035)), Date(Month(12), Year(2039))),
     ]
     template = InvestmentModelTemplate(
-        DiscountedCashFlow(0.07, Year(2025), periods),
+        DiscountedCashFlow(Year(2025), periods),
         OperationalRepresentativeDays(op_days, [365, 365]),
         RepresentativePeriods(Vector{Vector{Dates}}()),
         TransportModel(SingleRegionBalanceModel),
@@ -43,25 +43,23 @@ function _make_fuel_cost_model(variable_cost=nothing)
         BasicDispatch,
         BasicDispatchFeasibility,
     )
-    return InvestmentModel(
+    return DecisionModel{SingleInstanceSolve}(
         template,
-        SingleInstanceSolve,
         p_5bus;
         optimizer=HiGHS.Optimizer,
-        portfolio_to_file=false,
+        system_to_file=false,
         store_variable_names=true,
     )
 end
 
 function _build_fuel_cost_model(variable_cost=nothing)
     m = _make_fuel_cost_model(variable_cost)
-    @test build!(m; output_dir=mktempdir(; cleanup=true)) ==
-          IS.Optimization.ModelBuildStatus.BUILT
+    @test build!(m; output_dir=mktempdir(; cleanup=true)) == IOM.ModelBuildStatus.BUILT
     return m
 end
 
 # Objective function coefficient of the dispatch of a thermal technology in a time step.
-function _dispatch_cost_coefficient(m::InvestmentModel, name::String, t::Int)
+function _dispatch_cost_coefficient(m::DecisionModel, name::String, t::Int)
     container = PSIN.get_optimization_container(m)
     dispatch = PSIN.get_variable(
         container,
@@ -279,7 +277,7 @@ end
         m;
         output_dir=mktempdir(; cleanup=true),
         console_level=Logging.AboveMaxLevel,
-    ) == IS.Optimization.ModelBuildStatus.FAILED
+    ) == IOM.ModelBuildStatus.FAILED
 end
 
 @testset "Unsupported cost curves fail at build" begin
@@ -291,5 +289,5 @@ end
         m;
         output_dir=mktempdir(; cleanup=true),
         console_level=Logging.AboveMaxLevel,
-    ) == IS.Optimization.ModelBuildStatus.FAILED
+    ) == IOM.ModelBuildStatus.FAILED
 end

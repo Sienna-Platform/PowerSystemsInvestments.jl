@@ -15,7 +15,7 @@ end
 # retrofitted, which is at most the capacity of the eligible units. Runs after the argument
 # stage of all technologies, before anything reads the sources' capacity.
 function link_retrofits!(
-    container::SingleOptimizationContainer,
+    container::OptimizationContainer,
     portfolio::PSIP.Portfolio,
     names_to_model_map::Dict{String, TechnologyModel},
 )
@@ -24,7 +24,7 @@ function link_retrofits!(
         get_investment_formulation(model) == RetrofitInvestment
     ]
     isempty(options) && return
-    time_steps = get_investment_time_steps(get_time_mapping(container))
+    time_steps = get_investment_time_steps(IOM.get_time_mapping(container))
     jump_model = get_jump_model(container)
 
     # Source capacity retrofitted over the horizon (MW of source) and its limit, per option

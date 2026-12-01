@@ -89,7 +89,7 @@ _unserved_names(d::PSIP.ProjectedDemand) =
 
 # Each tier of unserved demand is at most its share of the demand
 function add_variable!(
-    container::SingleOptimizationContainer,
+    container::OptimizationContainer,
     variable_type::T,
     devices::U,
     formulation::S,
@@ -99,7 +99,7 @@ function add_variable!(
     U <: Vector{D},
 } where {D <: PSIP.ProjectedDemand}
     IS.@assert_op length(devices) > 0
-    time_steps = get_operational_time_steps(get_time_mapping(container))
+    time_steps = get_operational_time_steps(IOM.get_time_mapping(container))
     names = [name for d in devices for name in _unserved_names(d)]
     variable = add_variable_container!(
         container,
@@ -142,7 +142,7 @@ end
 # credits, not the involuntary shedding (the last tier).
 function _add_unserved_demand!(
     expression_at::Function,
-    container::SingleOptimizationContainer,
+    container::OptimizationContainer,
     d::PSIP.ProjectedDemand,
     formulation::Union{UnservedDemandDispatch, FlexibleDemandDispatch},
     time_steps,
@@ -166,7 +166,7 @@ end
 
 _add_unserved_demand!(
     ::Function,
-    ::SingleOptimizationContainer,
+    ::OptimizationContainer,
     ::PSIP.ProjectedDemand,
     ::OperationsTechnologyFormulation,
     time_steps,
@@ -175,7 +175,7 @@ _add_unserved_demand!(
 ) = nothing
 
 function objective_function!(
-    container::SingleOptimizationContainer,
+    container::OptimizationContainer,
     devices::U,
     formulation::S,
 ) where {S <: UnservedDemandDispatch, U <: Vector{D}} where {D <: PSIP.ProjectedDemand}
@@ -184,7 +184,7 @@ function objective_function!(
 end
 
 function objective_function!(
-    container::SingleOptimizationContainer,
+    container::OptimizationContainer,
     devices::U,
     formulation::S,
 ) where {S <: FlexibleDemandDispatch, U <: Vector{D}} where {D <: PSIP.ProjectedDemand}
@@ -195,7 +195,7 @@ end
 
 # Cost of unserved demand, weighted and discounted as other operating costs
 function add_unserved_demand_cost!(
-    container::SingleOptimizationContainer,
+    container::OptimizationContainer,
     ::UnservedDemandVariable,
     devices::U,
     formulation::S,
@@ -203,7 +203,7 @@ function add_unserved_demand_cost!(
     S <: Union{UnservedDemandDispatch, FlexibleDemandDispatch},
     U <: Vector{D},
 } where {D <: PSIP.ProjectedDemand}
-    time_mapping = get_time_mapping(container)
+    time_mapping = IOM.get_time_mapping(container)
     consecutive_slices = get_consecutive_slices(time_mapping)
     inverse_invest_mapping = get_inverse_invest_mapping(time_mapping)
     variable = get_variable(container, UnservedDemandVariable(), D, string(S))
@@ -213,7 +213,7 @@ function add_unserved_demand_cost!(
         for op_ix in get_operational_indexes(time_mapping)
             factor =
                 get_time_step_weight(container, op_ix) *
-                _period_cost_factor(container, inverse_invest_mapping[op_ix])
+                _period_cost_factor(container, d, inverse_invest_mapping[op_ix])
             for t in consecutive_slices[op_ix]
                 for ((_, price), name) in zip(tiers, names)
                     add_to_objective_operations_expression!(
@@ -267,7 +267,7 @@ end
 # Number of time steps covered by a shifting window of `hours`. A window of 0 hours forbids
 # shifting in that direction, and a window can't reach past its own representative period,
 # which wraps around.
-function _shift_window(time_mapping::TimeMapping, op_ix::Int, hours::Float64)
+function _shift_window(time_mapping::InvestmentTimeMapping, op_ix::Int, hours::Float64)
     hours == 0.0 && return 0
     return min(
         get_commitment_time_steps(time_mapping, op_ix, hours),
@@ -282,7 +282,7 @@ _shift_limit(::DemandDeferredVariable, demand::Float64, ::Float64) = demand
 _shift_limit(::DemandRecoveredVariable, ::Float64, peak::Float64) = peak
 
 function add_variable!(
-    container::SingleOptimizationContainer,
+    container::OptimizationContainer,
     variable_type::T,
     devices::U,
     formulation::S,
@@ -292,7 +292,7 @@ function add_variable!(
     U <: Vector{D},
 } where {D <: PSIP.ProjectedDemand}
     IS.@assert_op length(devices) > 0
-    time_mapping = get_time_mapping(container)
+    time_mapping = IOM.get_time_mapping(container)
     consecutive_slices = get_consecutive_slices(time_mapping)
     variable = add_variable_container!(
         container,
@@ -323,7 +323,7 @@ function add_variable!(
 end
 
 function add_variable!(
-    container::SingleOptimizationContainer,
+    container::OptimizationContainer,
     variable_type::T,
     devices::U,
     formulation::S,
@@ -333,7 +333,7 @@ function add_variable!(
     U <: Vector{D},
 } where {D <: PSIP.ProjectedDemand}
     IS.@assert_op length(devices) > 0
-    time_steps = get_operational_time_steps(get_time_mapping(container))
+    time_steps = get_operational_time_steps(IOM.get_time_mapping(container))
     variable = add_variable_container!(
         container,
         variable_type,
@@ -357,7 +357,7 @@ end
 # The backlog grows with deferred demand and shrinks with recovered demand, of which only
 # shift_efficiency is kept. It wraps around each representative period.
 function add_constraints!(
-    container::SingleOptimizationContainer,
+    container::OptimizationContainer,
     ::T,
     devices::U,
     formulation::S,
@@ -366,7 +366,7 @@ function add_constraints!(
     S <: FlexibleDemandDispatch,
     U <: Vector{D},
 } where {D <: PSIP.ProjectedDemand}
-    time_mapping = get_time_mapping(container)
+    time_mapping = IOM.get_time_mapping(container)
     consecutive_slices = get_consecutive_slices(time_mapping)
     tech_model = string(S)
     con = add_constraints_container!(
@@ -401,7 +401,7 @@ end
 # Demand deferred and not yet served at the end of a time step is served within the next
 # max_demand_delay hours
 function add_constraints!(
-    container::SingleOptimizationContainer,
+    container::OptimizationContainer,
     ::T,
     devices::U,
     formulation::S,
@@ -410,7 +410,7 @@ function add_constraints!(
     S <: FlexibleDemandDispatch,
     U <: Vector{D},
 } where {D <: PSIP.ProjectedDemand}
-    time_mapping = get_time_mapping(container)
+    time_mapping = IOM.get_time_mapping(container)
     consecutive_slices = get_consecutive_slices(time_mapping)
     tech_model = string(S)
     con = add_constraints_container!(
@@ -442,7 +442,7 @@ end
 
 # Demand served early is deferred within the next max_demand_advance hours
 function add_constraints!(
-    container::SingleOptimizationContainer,
+    container::OptimizationContainer,
     ::T,
     devices::U,
     formulation::S,
@@ -451,7 +451,7 @@ function add_constraints!(
     S <: FlexibleDemandDispatch,
     U <: Vector{D},
 } where {D <: PSIP.ProjectedDemand}
-    time_mapping = get_time_mapping(container)
+    time_mapping = IOM.get_time_mapping(container)
     consecutive_slices = get_consecutive_slices(time_mapping)
     tech_model = string(S)
     con = add_constraints_container!(
@@ -483,7 +483,7 @@ end
 
 # The same demand can't be both deferred and unserved
 function add_constraints!(
-    container::SingleOptimizationContainer,
+    container::OptimizationContainer,
     ::T,
     devices::U,
     formulation::S,
@@ -492,7 +492,7 @@ function add_constraints!(
     S <: FlexibleDemandDispatch,
     U <: Vector{D},
 } where {D <: PSIP.ProjectedDemand}
-    time_steps = get_operational_time_steps(get_time_mapping(container))
+    time_steps = get_operational_time_steps(IOM.get_time_mapping(container))
     con = add_constraints_container!(
         container,
         T(),
@@ -519,7 +519,7 @@ end
 
 # Shift cost on deferred demand, so each MWh shifted is charged once
 function add_shift_cost!(
-    container::SingleOptimizationContainer,
+    container::OptimizationContainer,
     ::V,
     devices::U,
     formulation::S,
@@ -528,7 +528,7 @@ function add_shift_cost!(
     S <: FlexibleDemandDispatch,
     U <: Vector{D},
 } where {D <: PSIP.ProjectedDemand}
-    time_mapping = get_time_mapping(container)
+    time_mapping = IOM.get_time_mapping(container)
     consecutive_slices = get_consecutive_slices(time_mapping)
     inverse_invest_mapping = get_inverse_invest_mapping(time_mapping)
     deferred = get_variable(container, V(), D, string(S))
@@ -539,7 +539,7 @@ function add_shift_cost!(
         for op_ix in get_operational_indexes(time_mapping)
             factor =
                 get_time_step_weight(container, op_ix) *
-                _period_cost_factor(container, inverse_invest_mapping[op_ix])
+                _period_cost_factor(container, d, inverse_invest_mapping[op_ix])
             for t in consecutive_slices[op_ix]
                 add_to_objective_operations_expression!(
                     container,
@@ -555,7 +555,7 @@ end
 # deferred) to the expression `expression_at(t)`
 function _add_demand_shift!(
     expression_at::Function,
-    container::SingleOptimizationContainer,
+    container::OptimizationContainer,
     d::PSIP.ProjectedDemand,
     formulation::FlexibleDemandDispatch,
     time_steps,
@@ -574,7 +574,7 @@ end
 
 _add_demand_shift!(
     ::Function,
-    ::SingleOptimizationContainer,
+    ::OptimizationContainer,
     ::PSIP.ProjectedDemand,
     ::OperationsTechnologyFormulation,
     time_steps,
@@ -585,14 +585,14 @@ _add_demand_shift!(
 
 # Demand is withdrawn from the energy balance of its region
 function add_to_expression!(
-    container::SingleOptimizationContainer,
+    container::OptimizationContainer,
     expression_type::T,
     devices::U,
     ::OperationsTechnologyFormulation,
     transport_model::TransportModel,
 ) where {T <: EnergyBalance, U <: Vector{D}} where {D <: PSIP.ProjectedDemand}
     IS.@assert_op length(devices) > 0
-    time_mapping = get_time_mapping(container)
+    time_mapping = IOM.get_time_mapping(container)
     expression = get_expression(container, T(), PSIP.Portfolio)
     time_steps = get_operational_time_steps(time_mapping)
     demand = get_expression(container, DemandExpression(), PSIP.Portfolio)
@@ -611,7 +611,7 @@ end
 
 # Unserved demand is given back to the energy balance of its region
 function add_to_expression!(
-    container::SingleOptimizationContainer,
+    container::OptimizationContainer,
     expression_type::T,
     ::UnservedDemandVariable,
     devices::U,
@@ -620,7 +620,7 @@ function add_to_expression!(
 ) where {T <: EnergyBalance, U <: Vector{D}} where {D <: PSIP.ProjectedDemand}
     IS.@assert_op length(devices) > 0
     expression = get_expression(container, T(), PSIP.Portfolio)
-    time_steps = get_operational_time_steps(get_time_mapping(container))
+    time_steps = get_operational_time_steps(IOM.get_time_mapping(container))
     for d in devices
         region = _balance_region(transport_model, d)
         _add_unserved_demand!(
@@ -638,7 +638,7 @@ end
 # Deferred demand is given back to the energy balance of its region, and recovered demand is
 # withdrawn from it
 function add_to_expression!(
-    container::SingleOptimizationContainer,
+    container::OptimizationContainer,
     expression_type::T,
     ::V,
     devices::U,
@@ -653,7 +653,7 @@ function add_to_expression!(
     IS.@assert_op length(devices) > 0
     expression = get_expression(container, T(), PSIP.Portfolio)
     variable = get_variable(container, V(), D, string(S))
-    for d in devices, t in get_operational_time_steps(get_time_mapping(container))
+    for d in devices, t in get_operational_time_steps(IOM.get_time_mapping(container))
         name = PSIP.get_name(d)
         JuMP.add_to_expression!(
             expression[_balance_region(transport_model, d), t],
@@ -667,14 +667,14 @@ end
 # Weighted (representative-day) demand per operational index, aggregated by the region or
 # node of the demand. A numeric constant, the gross demand.
 function add_to_expression!(
-    container::SingleOptimizationContainer,
+    container::OptimizationContainer,
     expression_type::T,
     devices::U,
     ::OperationsTechnologyFormulation,
     transport_model::TransportModel,
 ) where {T <: WeightedEnergyDemand, U <: Vector{D}} where {D <: PSIP.ProjectedDemand}
     IS.@assert_op length(devices) > 0
-    time_mapping = get_time_mapping(container)
+    time_mapping = IOM.get_time_mapping(container)
     consecutive_slices = get_consecutive_slices(time_mapping)
     expression = get_expression(container, T(), PSIP.Portfolio)
     demand = get_expression(container, DemandExpression(), PSIP.Portfolio)
@@ -692,14 +692,14 @@ function add_to_expression!(
 end
 
 function add_to_expression!(
-    container::SingleOptimizationContainer,
+    container::OptimizationContainer,
     expression_type::T,
     devices::U,
     formulation::BasicDispatchFeasibility,
     transport_model::TransportModel,
 ) where {T <: FeasibilitySurplus, U <: Vector{D}} where {D <: PSIP.ProjectedDemand}
     IS.@assert_op length(devices) > 0
-    time_mapping = get_time_mapping(container)
+    time_mapping = IOM.get_time_mapping(container)
     consecutive_slices = get_consecutive_slices(time_mapping)
     expression = get_expression(container, T(), PSIP.Portfolio)
     demand = get_expression(container, DemandExpression(), PSIP.Portfolio)

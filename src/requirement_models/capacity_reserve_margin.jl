@@ -10,7 +10,7 @@ get_default_attributes(
 # representative period: supply technologies their installed capacity
 function _add_reserve_contribution!(
     reserve::Dict{Int, JuMP.AffExpr},
-    container::SingleOptimizationContainer,
+    container::OptimizationContainer,
     ::Type{D},
     technology::PSIP.SupplyTechnology,
     ::OperationsTechnologyFormulation,
@@ -18,7 +18,7 @@ function _add_reserve_contribution!(
     ::String,
     op_ix::Int,
 ) where {D <: PSIP.SupplyTechnology}
-    time_mapping = get_time_mapping(container)
+    time_mapping = IOM.get_time_mapping(container)
     period = get_inverse_invest_mapping(time_mapping)[op_ix]
     capacity = get_expression(container, CumulativeCapacity(), D, investment_meta)
     for t in get_consecutive_slices(time_mapping)[op_ix],
@@ -32,7 +32,7 @@ end
 # Technologies dispatched against a capacity factor provide that share of their capacity
 function _add_reserve_contribution!(
     reserve::Dict{Int, JuMP.AffExpr},
-    container::SingleOptimizationContainer,
+    container::OptimizationContainer,
     ::Type{D},
     technology::PSIP.SupplyTechnology,
     ::BasicDispatch,
@@ -40,7 +40,7 @@ function _add_reserve_contribution!(
     ::String,
     op_ix::Int,
 ) where {D <: PSIP.SupplyTechnology{<:Union{PSY.RenewableDispatch, PSY.HydroDispatch}}}
-    time_mapping = get_time_mapping(container)
+    time_mapping = IOM.get_time_mapping(container)
     period = get_inverse_invest_mapping(time_mapping)[op_ix]
     capacity = get_expression(container, CumulativeCapacity(), D, investment_meta)
     time_slices = get_consecutive_slices(time_mapping)[op_ix]
@@ -48,7 +48,7 @@ function _add_reserve_contribution!(
     check_initial_timestamp(
         time_series,
         technology,
-        get_time_stamps(time_mapping)[first(time_slices)],
+        get_timestamps(time_mapping)[first(time_slices)],
         op_ix,
     )
     capacity_factors = TimeSeries.values(IS.get_data(time_series))
@@ -61,7 +61,7 @@ end
 # Storage provides its net injection to the grid
 function _add_reserve_contribution!(
     reserve::Dict{Int, JuMP.AffExpr},
-    container::SingleOptimizationContainer,
+    container::OptimizationContainer,
     ::Type{D},
     technology::Union{PSIP.StorageTechnology, PSIP.ColocatedSupplyStorageTechnology},
     ::OperationsTechnologyFormulation,
@@ -72,7 +72,7 @@ function _add_reserve_contribution!(
     name = PSIP.get_name(technology)
     injection = get_variable(container, ActiveOutPowerVariable(), D, operations_meta)
     withdrawal = get_variable(container, ActiveInPowerVariable(), D, operations_meta)
-    for t in get_consecutive_slices(get_time_mapping(container))[op_ix]
+    for t in get_consecutive_slices(IOM.get_time_mapping(container))[op_ix]
         JuMP.add_to_expression!(reserve[t], injection[name, t])
         JuMP.add_to_expression!(reserve[t], -1.0, withdrawal[name, t])
     end
@@ -125,7 +125,7 @@ end
 # Net flow into the area of a controlled line: its flow towards the area
 function _add_line_inflow!(
     reserve::Dict{Int, JuMP.AffExpr},
-    container::SingleOptimizationContainer,
+    container::OptimizationContainer,
     ::Type{D},
     line::PSIP.TransmissionTechnology,
     ::BasicDispatch,
@@ -136,7 +136,7 @@ function _add_line_inflow!(
 ) where {D <: PSIP.TransmissionTechnology}
     flow = get_variable(container, FlowActivePowerVariable(), D, operations_meta)
     name = PSIP.get_name(line)
-    for t in get_consecutive_slices(get_time_mapping(container))[op_ix]
+    for t in get_consecutive_slices(IOM.get_time_mapping(container))[op_ix]
         JuMP.add_to_expression!(reserve[t], into_area ? 1.0 : -1.0, flow[name, t])
     end
     return
@@ -146,7 +146,7 @@ end
 # the area bears half the constant losses
 function _add_line_inflow!(
     reserve::Dict{Int, JuMP.AffExpr},
-    container::SingleOptimizationContainer,
+    container::OptimizationContainer,
     ::Type{D},
     line::PSIP.TransmissionTechnology,
     ::BasicDispatchWithLosses,
@@ -155,7 +155,7 @@ function _add_line_inflow!(
     operations_meta::String,
     op_ix::Int,
 ) where {D <: ControllableTransportTechnology}
-    time_mapping = get_time_mapping(container)
+    time_mapping = IOM.get_time_mapping(container)
     period = get_inverse_invest_mapping(time_mapping)[op_ix]
     from_to = get_variable(container, FlowActivePowerFromToVariable(), D, operations_meta)
     to_from = get_variable(container, FlowActivePowerToFromVariable(), D, operations_meta)
@@ -173,7 +173,7 @@ end
 
 function _add_controlled_line_inflows!(
     reserve::Dict{Int, JuMP.AffExpr},
-    container::SingleOptimizationContainer,
+    container::OptimizationContainer,
     lines::Vector,
     names_to_model_map::Dict{String, TechnologyModel},
     req_name::String,
@@ -198,7 +198,7 @@ end
 
 _add_line_inflows!(
     reserve::Dict{Int, JuMP.AffExpr},
-    container::SingleOptimizationContainer,
+    container::OptimizationContainer,
     lines::Vector,
     names_to_model_map::Dict{String, TechnologyModel},
     req_name::String,
@@ -218,7 +218,7 @@ _add_line_inflows!(
 # when several of its lines are attached
 function _add_line_inflows!(
     reserve::Dict{Int, JuMP.AffExpr},
-    container::SingleOptimizationContainer,
+    container::OptimizationContainer,
     lines::Vector,
     names_to_model_map::Dict{String, TechnologyModel},
     req_name::String,
@@ -232,7 +232,9 @@ function _add_line_inflows!(
         [b for (line, _) in lines for b in _line_branches(network, line)],
     )
     flow = get_expression(container, PTDFBranchFlow(), PSIP.Portfolio)
-    for branch in branches, t in get_consecutive_slices(get_time_mapping(container))[op_ix]
+    for branch in branches,
+        t in get_consecutive_slices(IOM.get_time_mapping(container))[op_ix]
+
         JuMP.add_to_expression!(
             reserve[t],
             last(branch.arc) in area ? 1.0 : -1.0,
@@ -253,7 +255,7 @@ function _add_line_inflows!(
 end
 
 function construct_requirement!(
-    ::SingleOptimizationContainer,
+    ::OptimizationContainer,
     p::PSIP.Portfolio,
     names::Vector{String},
     ::ArgumentConstructStage,
@@ -281,7 +283,7 @@ function construct_requirement!(
 end
 
 function construct_requirement!(
-    container::SingleOptimizationContainer,
+    container::OptimizationContainer,
     p::PSIP.Portfolio,
     names::Vector{String},
     ::ModelConstructStage,
@@ -313,7 +315,7 @@ end
 # (1 + capacity_reserve_fraction) * demand. Other time steps have no constraint, and their
 # slacks are fixed at 0.
 function add_constraints!(
-    container::SingleOptimizationContainer,
+    container::OptimizationContainer,
     ::CapacityReserveMarginConstraint,
     p::PSIP.Portfolio,
     requirements::Vector{T},
@@ -322,7 +324,7 @@ function add_constraints!(
     requirement_model_vector::Vector{X},
     transport_model::TransportModel{<:AbstractTransportAggregation},
 ) where {T <: PSIP.CapacityReserveMargin, X <: RequirementModel}
-    time_mapping = get_time_mapping(container)
+    time_mapping = IOM.get_time_mapping(container)
     time_steps = get_time_steps(time_mapping)
     consecutive_slices = get_consecutive_slices(time_mapping)
     map_to_op = get_investment_map_to_operational_slices(time_mapping)
@@ -419,8 +421,11 @@ function add_constraints!(
 
         if req_name in slack_names
             cost_factor =
-                get_attributes(model)["slack_penalty"] *
-                _target_period_cost_factor(container, req)
+                get_attributes(model)["slack_penalty"] * _period_cost_factor(
+                    container,
+                    _slack_discount_rate(p, req),
+                    _target_investment_period(time_mapping, req),
+                )
             for t in time_steps
                 slacks[req_name, t] = JuMP.@variable(
                     jump_model,

@@ -1,23 +1,24 @@
 @testset "Objective Function" begin
-    test_obj = PSIN.ObjectiveFunction()
+    m = JuMP.Model()
+    container = PSIN.OptimizationContainer(IOM.Settings(nothing), m)
+    test_obj = IOM.get_objective_expression(container)
     @test PSIN.get_capital_terms(test_obj) == zero(AffExpr)
     @test PSIN.get_operation_terms(test_obj) == zero(AffExpr)
-    @test PSIN.get_objective_expression(test_obj) == zero(AffExpr)
+    @test IOM.get_objective_expression(test_obj) == zero(AffExpr)
     @test PSIN.get_sense(test_obj) == JuMP.MOI.MIN_SENSE
 
     test_obj = PSIN.ObjectiveFunction()
-    PSIN.add_to_capital_terms(test_obj, 10.0)
-    m = JuMP.Model()
+    PSIN.add_to_objective_investment_expression!(container, 10.0)
     x = JuMP.@variable(m)
-    PSIN.add_to_capital_terms(test_obj, 5.0 * x)
+    PSIN.add_to_objective_investment_expression!(container, 5.0 * x)
     @test PSIN.get_capital_terms(test_obj) == 5.0 * x + 10.0
 
-    PSIN.add_to_operation_terms(test_obj, 50.0)
+    PSIN.add_to_objective_operations_expression!(container, 50.0)
     y = JuMP.@variable(m)
-    PSIN.add_to_operation_terms(test_obj, 10.0 * x^2)
+    PSIN.add_to_objective_operations_expression!(container, 10.0 * x^2)
     @test PSIN.get_operation_terms(test_obj) == 10.0 * x^2 + 50.0
 
-    @test PSIN.get_objective_expression(test_obj) == 10.0 * x^2 + 5.0 * x + 60.0
+    @test IOM.get_objective_expression(test_obj) == 10.0 * x^2 + 5.0 * x + 60.0
 end
 
 @testset "Investment Formulation Validation" begin
@@ -35,23 +36,28 @@ end
         (Date(Month(1), Year(2030)), Date(Month(12), Year(2034))),
         (Date(Month(1), Year(2035)), Date(Month(12), Year(2039))),
     ]
-    time_mapping = PSIN.TimeMapping(periods, op_days, Vector{Vector{DateTime}}())
+    _weights_mapping(weights) = PSIN.InvestmentTimeMapping(
+        periods,
+        op_days,
+        Vector{Vector{DateTime}}();
+        base_year=2025,
+        operational_weights=weights,
+    )
 
     @test_logs min_level = Logging.Warn PSIN.check_operational_weights(
-        time_mapping,
-        [365.0, 365.0],
+        _weights_mapping([365.0, 365.0]),
     )
     # Weights that include the length of the period are flagged, one warning per period.
     @test_logs(
         (:warn, r"represent 5.0 years"),
         (:warn, r"represent 5.0 years"),
         min_level = Logging.Warn,
-        PSIN.check_operational_weights(time_mapping, [365.0 * 5, 365.0 * 5]),
+        PSIN.check_operational_weights(_weights_mapping([365.0 * 5, 365.0 * 5])),
     )
     @test_logs(
         (:warn, r"represent 0.5 years"),
         min_level = Logging.Warn,
-        PSIN.check_operational_weights(time_mapping, [365.0, 182.5]),
+        PSIN.check_operational_weights(_weights_mapping([365.0, 182.5])),
     )
 end
 
@@ -79,8 +85,7 @@ end
     p_5bus, op_days = test_2_zone_portfolio()
 
     capital = DiscountedCashFlow(
-        0.07, # Discount Rate
-        Year(2025), # Base Year to Discount Cost (Not implemented yet)
+        Year(2025), # Base Year to Discount Cost
         [
             (Date(Month(1), Year(2030)), Date(Month(12), Year(2034))),
             (Date(Month(1), Year(2035)), Date(Month(12), Year(2039))),
@@ -98,11 +103,12 @@ end
         TransportModel(SingleRegionBalanceModel),
     )
 
-    settings = PSIN.Settings(p_5bus)
+    settings = IOM.Settings(p_5bus)
     model = JuMP.Model(HiGHS.Optimizer)
-    container = PSIN.SingleOptimizationContainer(settings, model)
+    container = PSIN.OptimizationContainer(settings, model)
 
-    PSIN.init_optimization_container!(container, template, p_5bus)
+    IOM.init_optimization_container!(container, template, p_5bus)
+    IOM.set_time_mapping!(container, PSIN.InvestmentTimeMapping(template))
 
     transport_model = PSIN.get_transport_model(template)
     PSIN.initialize_system_expressions!(container, transport_model, p_5bus)

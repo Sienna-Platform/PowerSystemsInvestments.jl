@@ -2,7 +2,7 @@ _check_monitoring_transport(::TransportModel{NodalPTDFModel}) = nothing
 _check_monitoring_transport(::TransportModel{T}) where {T} =
     error("IterativeMonitoring requires the NodalPTDFModel transport model, not $T")
 
-function build_impl!(model::InvestmentModel{IterativeMonitoring})
+function build_impl!(model::DecisionModel{IterativeMonitoring})
     transport_model = get_transport_model(get_template(model))
     _check_monitoring_transport(transport_model)
     get!(transport_model.attributes, "monitored", String[])
@@ -10,7 +10,7 @@ function build_impl!(model::InvestmentModel{IterativeMonitoring})
     return
 end
 
-function solve_impl!(model::InvestmentModel{IterativeMonitoring})
+function solve_impl!(model::DecisionModel{IterativeMonitoring})
     container = get_optimization_container(model)
     portfolio = get_portfolio(model)
     transport_model = get_transport_model(get_template(model))
@@ -132,18 +132,18 @@ end
 # Adding rows to a model loaded in the solver is slow, so the solver is detached while they
 # are added; for an LP the previous basis is then restored
 function _add_corridors!(
-    container::SingleOptimizationContainer,
+    container::OptimizationContainer,
     transport_model::TransportModel,
     portfolio::PSIP.Portfolio,
     names::Vector{String},
 )
     jump_model = get_jump_model(container)
-    if get_direct_mode_optimizer(get_settings(container))
+    if IOM.get_direct_mode_optimizer(get_settings(container))
         add_monitored_corridors!(container, transport_model, portfolio, names)
         return
     end
     # A MIP whose duals were computed is fixed until the next solve
-    if is_milp(container) || !isnothing(container.unfix_discrete_variables)
+    if is_milp(container) || haskey(jump_model.ext, :unfix_discrete_variables)
         # The current solution is the start of the next MIP solve
         variables = JuMP.all_variables(jump_model)
         # Values are read before any is set, since setting one discards the solution
@@ -210,11 +210,10 @@ end
 """
 Log of each solve of a model solved with [`IterativeMonitoring`](@ref).
 """
-get_monitoring_log(model::InvestmentModel{IterativeMonitoring}) =
-    model.ext["monitoring_log"]
+get_monitoring_log(model::DecisionModel{IterativeMonitoring}) = model.ext["monitoring_log"]
 
 """
 Corridors whose flow is limited in a model with the `NodalPTDFModel` transport model.
 """
-get_monitored_corridors(model::InvestmentModel) =
+get_monitored_corridors(model::DecisionModel{<:AbstractInvestmentProblem}) =
     sort!(collect(get_network_data(get_transport_model(get_template(model))).monitored))

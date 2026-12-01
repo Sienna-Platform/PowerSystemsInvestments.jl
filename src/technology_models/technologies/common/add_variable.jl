@@ -26,7 +26,7 @@ function get_unit_size(
 end
 
 function add_variable!(
-    container::SingleOptimizationContainer,
+    container::OptimizationContainer,
     variable_type::T,
     devices::U,
     formulation::S,
@@ -36,7 +36,7 @@ function add_variable!(
     U <: Vector{D},
 } where {D <: PSIP.Technology}
     IS.@assert_op length(devices) > 0
-    time_mapping = get_time_mapping(container)
+    time_mapping = IOM.get_time_mapping(container)
     time_steps = get_investment_time_steps(time_mapping)
     tech_model = string(S)
     names = get_variable_names(devices)
@@ -72,7 +72,7 @@ function add_variable!(
 end
 
 function add_variable!(
-    container::SingleOptimizationContainer,
+    container::OptimizationContainer,
     variable_type::T,
     devices::U,
     formulation::S,
@@ -82,7 +82,7 @@ function add_variable!(
     U <: Vector{D},
 } where {D <: PSIP.Technology}
     IS.@assert_op length(devices) > 0
-    time_mapping = get_time_mapping(container)
+    time_mapping = IOM.get_time_mapping(container)
     time_steps = get_time_steps(time_mapping)
     tech_model = string(S)
 
@@ -116,7 +116,7 @@ function add_variable!(
 end
 
 function add_variable!(
-    container::SingleOptimizationContainer,
+    container::OptimizationContainer,
     variable_type::T,
     devices::U,
     formulation::S,
@@ -126,7 +126,7 @@ function add_variable!(
     U <: Vector{D},
 } where {D <: PSIP.Technology}
     IS.@assert_op length(devices) > 0
-    time_mapping = get_time_mapping(container)
+    time_mapping = IOM.get_time_mapping(container)
     time_steps = get_feasibility_time_steps(time_mapping)
     tech_model = string(S)
 
@@ -159,7 +159,7 @@ function add_variable!(
 end
 
 function add_variable!(
-    container::SingleOptimizationContainer,
+    container::OptimizationContainer,
     variable_type::T,
     devices::U,
     formulation::S,
@@ -169,7 +169,7 @@ function add_variable!(
     U <: Vector{D},
 } where {D <: PSIP.Technology}
     IS.@assert_op length(devices) > 0
-    time_mapping = get_time_mapping(container)
+    time_mapping = IOM.get_time_mapping(container)
     time_steps = get_feasibility_time_steps(time_mapping)
     tech_model = string(S)
     names = get_variable_names(devices)
@@ -202,7 +202,7 @@ function add_variable!(
 end
 
 function add_constraints!(
-    container::SingleOptimizationContainer,
+    container::OptimizationContainer,
     ::T,
     ::V,
     devices::U,
@@ -213,7 +213,7 @@ function add_constraints!(
     S <: BinaryInvestment,
     U <: Vector{D},
 } where {D <: PSIP.Technology}
-    time_steps = get_investment_time_steps(get_time_mapping(container))
+    time_steps = get_investment_time_steps(IOM.get_time_mapping(container))
     tech_model = string(S)
     variable = get_variable(container, V(), D, tech_model)
     names = get_variable_names(devices)
@@ -229,7 +229,7 @@ end
 
 # Only binary investments are limited to one unit
 add_constraints!(
-    ::SingleOptimizationContainer,
+    ::OptimizationContainer,
     ::SingleUnitInvestmentConstraint,
     ::InvestmentVariableType,
     ::Vector{<:PSIP.Technology},
@@ -239,7 +239,7 @@ add_constraints!(
 # Minimum and maximum cumulative capacity of transmission and end-use technologies; supply
 # technologies sum over their regions
 function add_constraints!(
-    container::SingleOptimizationContainer,
+    container::OptimizationContainer,
     ::T,
     ::V,
     devices::U,
@@ -250,7 +250,7 @@ function add_constraints!(
     U <: Vector{D},
     V <: CumulativeCapacity,
 } where {D <: Union{PSIP.TransmissionTechnology, PSIP.DemandSideTechnology}}
-    time_mapping = get_time_mapping(container)
+    time_mapping = IOM.get_time_mapping(container)
     time_steps = get_investment_time_steps(time_mapping)
     tech_model = string(S)
 

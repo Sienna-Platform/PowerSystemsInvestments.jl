@@ -1,11 +1,11 @@
 # Demand of each ProjectedDemand in MW (DemandExpression): its normalized "ops_demand" shape
 # times its peak in the year of each representative period
-function initialize_demands!(container::SingleOptimizationContainer, p::PSIP.Portfolio)
+function initialize_demands!(container::OptimizationContainer, p::PSIP.Portfolio)
     demands = collect(PSIP.get_technologies(PSIP.ProjectedDemand, p))
     isempty(demands) && return
-    time_mapping = get_time_mapping(container)
+    time_mapping = IOM.get_time_mapping(container)
     consecutive_slices = get_consecutive_slices(time_mapping)
-    time_stamps = get_time_stamps(time_mapping)
+    time_stamps = get_timestamps(time_mapping)
     # Year of the first time stamp of each representative period
     years = Dict(
         op_ix => Dates.year(time_stamps[first(consecutive_slices[op_ix])]) for
@@ -56,7 +56,8 @@ function initialize_demands!(container::SingleOptimizationContainer, p::PSIP.Por
         # new demands are zero before it
         base_peak = PSIP.get_peak_demand_mw(p, d)
         reference_year =
-            PSIP.is_new(d) ? PSIP.get_construction_year(d) : get_base_year(container)
+            PSIP.is_new(d) ? PSIP.get_construction_year(d) :
+            get_base_year(IOM.get_time_mapping(container))
         exceeds_peak = false
         for (op_ix, year) in years
             time_slices = consecutive_slices[op_ix]

@@ -80,6 +80,9 @@ function test_2_zone_portfolio()
         debt_rate=0.04,
         return_on_equity=0.10,
         tax_rate=0.21,
+        discount_rate=discount_rate,
+        inflation_rate=inflation_rate,
+        interest_rate=interest_rate,
     )
 
     thermals = collect(get_components(ThermalStandard, sys))
@@ -304,6 +307,7 @@ function test_2_zone_portfolio()
     )
 
     t_demand1 = ProjectedDemand{PowerLoad}(
+        financial_data=tech_financials(),
         name="demand1",
         available=true,
         power_systems_type="PowerLoad",
@@ -313,6 +317,7 @@ function test_2_zone_portfolio()
     )
 
     t_demand2 = ProjectedDemand{PowerLoad}(
+        financial_data=tech_financials(),
         name="demand2",
         available=true,
         power_systems_type="PowerLoad",
@@ -341,36 +346,68 @@ function test_2_zone_portfolio()
     ts_solar[18] = 0.4
     ts_solar[19] = 0.1
 
-    ts_col_wind_2030 = SingleTimeSeries(;
-        data=TimeArray(tstamp_2030_ops, ts_wind_2030_data),
-        name="ops_wind_variable_cap_factor",
-    )
-    ts_col_wind_2035 = SingleTimeSeries(;
-        data=TimeArray(tstamp_2035_ops, ts_wind_2035_data),
-        name="ops_wind_variable_cap_factor",
-    )
-
-    ts_col_wind_inv_capex = SingleTimeSeries(
-        "inv_wind_capex",
-        TimeArray(tstamp_inv, [1.0, wind_capex_2035 / wind_capex]),
-    )
-
     ts_col_solar_2030 = SingleTimeSeries(;
         data=TimeArray(tstamp_2030_ops, ts_solar),
-        name="ops_solar_variable_cap_factor",
+        name="ops_variable_cap_factor",
     )
     ts_col_solar_2035 = SingleTimeSeries(;
         data=TimeArray(tstamp_2035_ops, ts_solar),
-        name="ops_solar_variable_cap_factor",
+        name="ops_variable_cap_factor",
     )
 
-    ts_col_solar_inv_capex = SingleTimeSeries(
-        "inv_solar_capex",
-        TimeArray(tstamp_inv, [1.0, pv_capex_2035 / pv_capex]),
+    inverter_capex = 1e4 # No data for now. Cheap to install inverter.
+
+    col_solar = SupplyTechnology{RenewableDispatch}(;
+        prime_mover_type=PrimeMovers.PVe,
+        capital_costs=PSIP.CapitalCost(; capital_cost=LinearCurve(pv_capex * 1000.0)), # to $/MW
+        available=true,
+        name="colocated_test_solar",
+        fuel=[ThermalFuels.OTHER],
+        power_systems_type="RenewableDispatch",
+        operation_costs=RenewableGenerationCost(CostCurve(LinearCurve(0.0))),
+        capacity_limits=(min=0.0, max=1e8),
+        region=[z1],
+        financial_data=tech_financials(),
     )
 
-    # TODO: co-located technologies own a supply and a storage technology in psy6; add the
-    # co-located unit back once its formulations are ported.
+    col_storage = StorageTechnology{EnergyReservoirStorage}(;
+        name="colocated_test_storage",
+        region=[z1],
+        storage_tech=StorageTech.LIB,
+        capacity_limits_discharge=(min=0.0, max=1e8),
+        capacity_limits_energy=(min=0.0, max=1e8),
+        power_systems_type="EnergyReservoirStorage",
+        prime_mover_type=PrimeMovers.BT,
+        available=true,
+        efficiency=(in=0.93, out=0.93),
+        capital_costs=StorageCapitalCost(;
+            discharge_capital_cost=LinearCurve(stor_kw_capex * 1000 / 50.0), # cheaper
+            energy_capital_cost=LinearCurve(stor_kwh_capex * 1000 / 50.0), # cheaper
+        ),
+        operation_costs=StorageCost(
+            charge_variable_cost=CostCurve(LinearCurve(0.0)),
+            discharge_variable_cost=CostCurve(LinearCurve(0.0)),
+            fixed=0.0,
+        ),
+        unit_size_discharge=10.0,
+        unit_size_energy=10.0,
+        financial_data=tech_financials(),
+    )
+
+    colocated_unit = ColocatedSupplyStorageTechnology{RenewableDispatch}(;
+        name="colocated_test",
+        available=true,
+        power_systems_type="EnergyReservoirStorage",
+        region=[z1],
+        financial_data=tech_financials(),
+        supply_technology=col_solar,
+        storage_technology=col_storage,
+        inverter_capacity_limits=(min=0.0, max=1e8),
+        inverter_supply_ratio=1.0,
+        operation_costs_inverter=CostCurve(LinearCurve(0.0)),
+        capital_costs_inverter=PSIP.CapitalCost(; capital_cost=LinearCurve(inverter_capex)),
+        inverter_efficiency=1.0,
+    )
 
     ####################
     ##### Transmission #####
@@ -391,12 +428,7 @@ function test_2_zone_portfolio()
     ####################
     ##### Portfolio #####
     #####################
-    p_5bus = Portfolio(
-        2025, # base_year,
-        discount_rate,
-        inflation_rate,
-        interest_rate,
-    )
+    p_5bus = Portfolio()
     PSIP.set_name!(p_5bus, "test")
 
     add_topology!(p_5bus, z1)
@@ -408,6 +440,7 @@ function test_2_zone_portfolio()
     add_technology!(p_5bus, t_demand2)
     add_technology!(p_5bus, t_stor)
     add_technology!(p_5bus, t_th_mid)
+    add_technology!(p_5bus, colocated_unit)
     add_technology!(p_5bus, line)
 
     PSIP.add_time_series!(p_5bus, t_th, ts_th_cheap_inv_capex)
@@ -426,6 +459,19 @@ function test_2_zone_portfolio()
         features=Dict("year" => "2035", "rep_day" => 2),
     )
     PSIP.add_time_series!(p_5bus, t_re, ts_wind_inv_capex)
+
+    PSIP.add_time_series!(
+        p_5bus,
+        colocated_unit,
+        ts_col_solar_2030;
+        features=Dict("year" => "2030", "rep_day" => 1),
+    )
+    PSIP.add_time_series!(
+        p_5bus,
+        colocated_unit,
+        ts_col_solar_2035;
+        features=Dict("year" => "2035", "rep_day" => 2),
+    )
 
     PSIP.add_time_series!(
         p_5bus,
@@ -466,6 +512,9 @@ function test_hydro_portfolio()
         debt_rate=0.04,
         return_on_equity=0.10,
         tax_rate=0.21,
+        discount_rate=discount_rate,
+        inflation_rate=inflation_rate,
+        interest_rate=interest_rate,
     )
 
     tstamp_2030_ops = collect(
@@ -520,6 +569,7 @@ function test_hydro_portfolio()
         SingleTimeSeries("ops_demand", TimeArray(tstamp_2035_ops, fill(1.0, 24)))
 
     t_demand = ProjectedDemand{PowerLoad}(
+        financial_data=tech_financials(),
         name="demand",
         available=true,
         power_systems_type="PowerLoad",
@@ -528,7 +578,7 @@ function test_hydro_portfolio()
         conformity=PSY.LoadConformity.NON_CONFORMING,
     )
 
-    p = Portfolio(2025, discount_rate, inflation_rate, interest_rate)
+    p = Portfolio()
     PSIP.set_name!(p, "hydro_test")
     add_topology!(p, z1)
     add_technology!(p, t_hydro)
@@ -574,6 +624,9 @@ function test_hydro_basic_dispatch_portfolio()
         debt_rate=0.04,
         return_on_equity=0.10,
         tax_rate=0.21,
+        discount_rate=discount_rate,
+        inflation_rate=inflation_rate,
+        interest_rate=interest_rate,
     )
 
     tstamp_2030_ops = collect(
@@ -629,6 +682,7 @@ function test_hydro_basic_dispatch_portfolio()
         SingleTimeSeries("ops_demand", TimeArray(tstamp_2035_ops, fill(1.0, 24)))
 
     t_demand = ProjectedDemand{PowerLoad}(
+        financial_data=tech_financials(),
         name="demand",
         available=true,
         power_systems_type="PowerLoad",
@@ -637,7 +691,7 @@ function test_hydro_basic_dispatch_portfolio()
         conformity=PSY.LoadConformity.NON_CONFORMING,
     )
 
-    p = Portfolio(2025, discount_rate, inflation_rate, interest_rate)
+    p = Portfolio()
     PSIP.set_name!(p, "hydro_basic_dispatch_test")
     add_topology!(p, z1)
     add_technology!(p, t_hydro)
@@ -683,6 +737,9 @@ function test_constrained_hydro_portfolio()
         debt_rate=0.04,
         return_on_equity=0.10,
         tax_rate=0.21,
+        discount_rate=discount_rate,
+        inflation_rate=inflation_rate,
+        interest_rate=interest_rate,
     )
 
     tstamp_2030_ops = collect(
@@ -757,6 +814,7 @@ function test_constrained_hydro_portfolio()
         SingleTimeSeries("ops_demand", TimeArray(tstamp_2035_ops, fill(1.0, 24)))
 
     t_demand = ProjectedDemand{PowerLoad}(
+        financial_data=tech_financials(),
         name="demand",
         available=true,
         power_systems_type="PowerLoad",
@@ -765,7 +823,7 @@ function test_constrained_hydro_portfolio()
         conformity=PSY.LoadConformity.NON_CONFORMING,
     )
 
-    p = Portfolio(2025, discount_rate, inflation_rate, interest_rate)
+    p = Portfolio()
     PSIP.set_name!(p, "hydro_constrained_test")
     add_topology!(p, z1)
     add_technology!(p, t_hydro)

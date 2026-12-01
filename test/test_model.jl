@@ -8,7 +8,6 @@
         (Date(Month(1), Year(2035)), Date(Month(12), Year(2039))),
     ]
     capital = DiscountedCashFlow(
-        0.07, # discount rate
         Year(2025), # base year
         periods, # vector of periods
     )
@@ -68,19 +67,24 @@
         BasicDispatchFeasibility,
     )
 
-    # TODO: add the co-located unit back once its psy6 formulations are ported
-
-    m = InvestmentModel(
+    set_technology_model!(
         template,
-        SingleInstanceSolve,
+        ["colocated_test"],
+        ColocatedSupplyStorageTechnology{RenewableDispatch},
+        ContinuousInvestment,
+        CyclicalColocatedDispatch,
+        BasicDispatchFeasibility,
+    )
+
+    m = DecisionModel{SingleInstanceSolve}(
+        template,
         p_5bus;
         optimizer=HiGHS.Optimizer,
-        portfolio_to_file=false,
+        system_to_file=false,
         store_variable_names=true,
     )
 
-    @test build!(m; output_dir=mktempdir(; cleanup=true)) ==
-          IS.Optimization.ModelBuildStatus.BUILT
+    @test build!(m; output_dir=mktempdir(; cleanup=true)) == IOM.ModelBuildStatus.BUILT
 
     # Storage charge and discharge must appear in the balance of the region it is in.
     container = PSIN.get_optimization_container(m)
@@ -96,7 +100,7 @@
             storage_type,
             "CyclicalStorageDispatch",
         )
-        for t in PSIN.get_time_steps(PSIN.get_time_mapping(container))
+        for t in IOM.get_time_steps(IOM.get_time_mapping(container))
             @test JuMP.coefficient(
                 balance[storage_region, t],
                 variable["test_storage", t],
@@ -104,10 +108,42 @@
         end
     end
 
+    # Callers going through IOM's generic function get the investment store params:
+    # natural units and one horizon step per time-mapping time step.
+    IOM.init_model_store_params!(m)
+    params = IOM.get_store_params(m)
+    @test IOM.get_base_power(params) == 1.0
+    @test IOM.get_horizon_count(params) == 48
+
+    # Storage is indexed by the time mapping's base date and each output gets one row per
+    # entry of its container's last axis: operational time steps (2 days x 24 h) for
+    # dispatch, investment periods (2) for builds.
+    IOM.initialize_storage!(m)
+    store = IOM.get_store(m)
+    container = IOM.get_optimization_container(m)
+    tm = IOM.get_time_mapping(container)
+    base_ts = DateTime(IOM.get_base_date(tm))
+    @test base_ts == DateTime(2030, 1, 1)
+    @test !isempty(store.variables)
+    row_counts = Set{Int}()
+    for (store_field, container_field) in (
+            (store.variables, IOM.get_variables(container)),
+            (store.expressions, IOM.get_expressions(container)),
+        ),
+        (key, data) in store_field
+
+        @test collect(keys(data)) == [base_ts]
+        rows = size(data[base_ts])[end]
+        @test rows == length(last(axes(container_field[key])))
+        push!(row_counts, rows)
+    end
+    @test 48 in row_counts
+    @test 2 in row_counts
+
     @test solve!(m) == PSIN.RunStatus.SUCCESSFULLY_FINALIZED
 
     res = OptimizationProblemOutputs(m)
-    @test length(IOM.list_variable_names(res)) == 11
+    @test length(IOM.list_variable_names(res)) == 21
     @test length(IOM.list_dual_names(res)) == 0
     @test length(PSIN.get_timestamps(res)) == 48
 
@@ -163,39 +199,49 @@
         BasicDispatchFeasibility,
     )
 
-    # TODO: add the co-located unit back once its psy6 formulations are ported
-
-    m = InvestmentModel(
+    set_technology_model!(
         template,
-        SingleInstanceSolve,
+        ["colocated_test"],
+        ColocatedSupplyStorageTechnology{RenewableDispatch},
+        ContinuousInvestment,
+        ChronologicalColocatedDispatch,
+        BasicDispatchFeasibility,
+    )
+
+    m = DecisionModel{SingleInstanceSolve}(
+        template,
         p_5bus;
         optimizer=HiGHS.Optimizer,
-        portfolio_to_file=false,
+        system_to_file=false,
         store_variable_names=true,
     )
 
-    @test build!(m; output_dir=mktempdir(; cleanup=true)) ==
-          IS.Optimization.ModelBuildStatus.BUILT
+    @test build!(m; output_dir=mktempdir(; cleanup=true)) == IOM.ModelBuildStatus.BUILT
     @test solve!(m) == PSIN.RunStatus.SUCCESSFULLY_FINALIZED
 
     res = OptimizationProblemOutputs(m)
-    @test length(IOM.list_variable_names(res)) == 11
+    @test length(IOM.list_variable_names(res)) == 21
     @test length(IOM.list_dual_names(res)) == 0
     @test length(PSIN.get_timestamps(res)) == 48
 
     # Weighted-energy expressions are always created, even with no requirements.
-    container = PSIN.get_optimization_container(m)
+    container = IOM.get_optimization_container(m)
     expr_keys = PSIN.get_expression_keys(container)
-    @test PSIN.ExpressionKey(WeightedEnergyDemand, PSIP.Portfolio) in expr_keys
-    @test PSIN.ExpressionKey(
+    @test IOM.ExpressionKey(WeightedEnergyDemand, PSIP.Portfolio) in expr_keys
+    @test IOM.ExpressionKey(
         WeightedEnergyGeneration,
         PSIP.SupplyTechnology{PSY.RenewableDispatch},
         "BasicDispatch",
     ) in expr_keys
-    @test PSIN.ExpressionKey(
+    @test IOM.ExpressionKey(
         WeightedEnergyGeneration,
         PSIP.StorageTechnology{EnergyReservoirStorage},
         "ChronologicalStorageDispatch",
+    ) in expr_keys
+    @test IOM.ExpressionKey(
+        WeightedEnergyGeneration,
+        ColocatedSupplyStorageTechnology{RenewableDispatch},
+        "ChronologicalColocatedDispatch",
     ) in expr_keys
     # The aggregation expressions are policy-specific, so they must NOT exist here.
     @test !any(
@@ -243,14 +289,14 @@ end
     @test !isempty(indices)
 end
 
-@testset "InvestmentModel calculate_conflict=true detects infeasibility" begin
+@testset "Investment model calculate_conflict=true detects infeasibility" begin
     p_5bus, op_days = test_2_zone_portfolio()
     weights = [365, 365]
     periods = [
         (Date(Month(1), Year(2030)), Date(Month(12), Year(2034))),
         (Date(Month(1), Year(2035)), Date(Month(12), Year(2039))),
     ]
-    capital = DiscountedCashFlow(0.07, Year(2025), periods)
+    capital = DiscountedCashFlow(Year(2025), periods)
     operations = OperationalRepresentativeDays(op_days, weights)
     feasibility = RepresentativePeriods(Vector{Vector{Dates}}())
 
@@ -285,28 +331,26 @@ end
         BasicDispatchFeasibility,
     )
 
-    m = InvestmentModel(
+    m = DecisionModel{SingleInstanceSolve}(
         template,
-        SingleInstanceSolve,
         p_5bus;
         optimizer=HiGHS.Optimizer,
         calculate_conflict=true,
-        portfolio_to_file=false,
+        system_to_file=false,
         store_variable_names=true,
     )
 
-    @test build!(m; output_dir=mktempdir(; cleanup=true)) ==
-          IS.Optimization.ModelBuildStatus.BUILT
+    @test build!(m; output_dir=mktempdir(; cleanup=true)) == IOM.ModelBuildStatus.BUILT
 
     # Force infeasibility by setting the RHS of a registered balance constraint to an
     # impossibly large demand value, so the constraint is captured in the IIS conflict dict.
-    container = PSIN.get_optimization_container(m)
+    container = IOM.get_optimization_container(m)
     jump_model = PSIN.get_jump_model(container)
     balance_key = first(
-        k for k in keys(PSIN.get_constraints(container)) if
+        k for k in keys(IOM.get_constraints(container)) if
         PSIN.get_entry_type(k) == PSIN.MultiRegionBalanceConstraint
     )
-    balance_con = PSIN.get_constraints(container)[balance_key]
+    balance_con = IOM.get_constraints(container)[balance_key]
     JuMP.set_normalized_rhs(first(balance_con), 1e18)
 
     @test solve!(
@@ -314,7 +358,7 @@ end
         export_optimization_problem=false,
         console_level=Logging.AboveMaxLevel,
     ) == PSIN.RunStatus.FAILED
-    conflict = get_infeasibility_conflict(container)
+    conflict = IOM.get_infeasibility_conflict(container)
     @test !isempty(conflict)
 
     # The conflict table must print with the installed PrettyTables version.
@@ -330,7 +374,7 @@ end
         (Date(Month(1), Year(2030)), Date(Month(12), Year(2034))),
         (Date(Month(1), Year(2035)), Date(Month(12), Year(2039))),
     ]
-    capital = DiscountedCashFlow(0.07, Year(2025), periods)
+    capital = DiscountedCashFlow(Year(2025), periods)
     operations = OperationalRepresentativeDays(op_days, weights)
     feasibility = RepresentativePeriods(Vector{Vector{Dates}}())
 
@@ -359,24 +403,23 @@ end
         BasicDispatchFeasibility,
     )
 
-    model = InvestmentModel(
+    model = DecisionModel{SingleInstanceSolve}(
         template,
-        SingleInstanceSolve,
         p_hydro,
         nothing;
         optimizer=HiGHS.Optimizer,
-        portfolio_to_file=false,
+        system_to_file=false,
         store_variable_names=true,
     )
 
     mktempdir() do path
         status = build!(model; output_dir=path)
-        @test status == IS.Optimization.ModelBuildStatus.BUILT
+        @test status == IOM.ModelBuildStatus.BUILT
 
-        container = PSIN.get_optimization_container(model)
+        container = IOM.get_optimization_container(model)
 
         @test haskey(
-            PSIN.get_constraints(container),
+            IOM.get_constraints(container),
             PSIN.ConstraintKey(
                 PSIN.ActivePowerLimitsConstraint,
                 PSIP.SupplyTechnology{PSY.HydroDispatch},
@@ -385,7 +428,7 @@ end
         )
 
         @test haskey(
-            PSIN.get_constraints(container),
+            IOM.get_constraints(container),
             PSIN.ConstraintKey(
                 HydroEnergyBudgetConstraint,
                 PSIP.SupplyTechnology{PSY.HydroDispatch},
@@ -435,7 +478,7 @@ end
         (Date(Month(1), Year(2030)), Date(Month(12), Year(2034))),
         (Date(Month(1), Year(2035)), Date(Month(12), Year(2039))),
     ]
-    capital = DiscountedCashFlow(0.07, Year(2025), periods)
+    capital = DiscountedCashFlow(Year(2025), periods)
     operations = OperationalRepresentativeDays(op_days, weights)
     feasibility = RepresentativePeriods(Vector{Vector{Dates}}())
 
@@ -473,18 +516,18 @@ end
         BasicDispatchFeasibility,
     )
 
-    model = InvestmentModel(
+    model = DecisionModel{SingleInstanceSolve}(
         template,
-        SingleInstanceSolve,
         p_tight,
         nothing;
         optimizer=HiGHS.Optimizer,
-        portfolio_to_file=false,
+        system_to_file=false,
         store_variable_names=true,
     )
 
     mktempdir() do path
         build!(model; output_dir=path)
+        # @show model.internal.container.expressions
         run_status = solve!(model; output_dir=path)
         @test run_status == PSIN.RunStatus.SUCCESSFULLY_FINALIZED
 
@@ -499,7 +542,7 @@ end
 
         cap_df = read_expression(
             model,
-            PSIN.ExpressionKey(
+            IOM.ExpressionKey(
                 CumulativeCapacity,
                 PSIP.SupplyTechnology{PSY.HydroDispatch},
                 "ContinuousInvestment",
@@ -532,7 +575,7 @@ end
         (Date(Month(1), Year(2030)), Date(Month(12), Year(2034))),
         (Date(Month(1), Year(2035)), Date(Month(12), Year(2039))),
     ]
-    capital = DiscountedCashFlow(0.07, Year(2025), periods)
+    capital = DiscountedCashFlow(Year(2025), periods)
     operations = OperationalRepresentativeDays(op_days, weights)
     feasibility = RepresentativePeriods(Vector{Vector{Dates}}())
 
@@ -561,24 +604,23 @@ end
         BasicDispatchFeasibility,
     )
 
-    model = InvestmentModel(
+    model = DecisionModel{SingleInstanceSolve}(
         template,
-        SingleInstanceSolve,
         p_hydro,
         nothing;
         optimizer=HiGHS.Optimizer,
-        portfolio_to_file=false,
+        system_to_file=false,
         store_variable_names=true,
     )
 
     mktempdir() do path
         status = build!(model; output_dir=path)
-        @test status == IS.Optimization.ModelBuildStatus.BUILT
+        @test status == IOM.ModelBuildStatus.BUILT
 
-        container = PSIN.get_optimization_container(model)
+        container = IOM.get_optimization_container(model)
 
         @test haskey(
-            PSIN.get_constraints(container),
+            IOM.get_constraints(container),
             PSIN.ConstraintKey(
                 PSIN.ActivePowerLimitsConstraint,
                 PSIP.SupplyTechnology{PSY.HydroDispatch},
@@ -602,7 +644,7 @@ end
         )
         cap_df = read_expression(
             model,
-            PSIN.ExpressionKey(
+            IOM.ExpressionKey(
                 PSIN.CumulativeCapacity,
                 PSIP.SupplyTechnology{PSY.HydroDispatch},
                 "ContinuousInvestment",
@@ -661,7 +703,7 @@ end
         (Date(Month(1), Year(2030)), Date(Month(12), Year(2034))),
         (Date(Month(1), Year(2035)), Date(Month(12), Year(2039))),
     ]
-    capital = DiscountedCashFlow(0.07, Year(2025), periods)
+    capital = DiscountedCashFlow(Year(2025), periods)
     operations = OperationalRepresentativeDays(op_days, weights)
     feasibility = RepresentativePeriods(Vector{Vector{Dates}}())
 
@@ -749,22 +791,20 @@ end
     @test model_vector ==
           [requirement_models["wind_share"], requirement_models["wind_share_2035"]]
 
-    m = InvestmentModel(
+    m = DecisionModel{SingleInstanceSolve}(
         template,
-        SingleInstanceSolve,
         p_5bus;
         optimizer=HiGHS.Optimizer,
-        portfolio_to_file=false,
+        system_to_file=false,
         store_variable_names=true,
     )
 
-    @test build!(m; output_dir=mktempdir(; cleanup=true)) ==
-          IS.Optimization.ModelBuildStatus.BUILT
+    @test build!(m; output_dir=mktempdir(; cleanup=true)) == IOM.ModelBuildStatus.BUILT
     @test solve!(m) == PSIN.RunStatus.SUCCESSFULLY_FINALIZED
 
-    container = PSIN.get_optimization_container(m)
+    container = IOM.get_optimization_container(m)
     @test haskey(
-        PSIN.get_constraints(container),
+        IOM.get_constraints(container),
         PSIN.ConstraintKey(
             PSIN.EnergyShareRequirementConstraint,
             PSIP.EnergyShareRequirements,
@@ -819,7 +859,7 @@ end
     # WeightedEnergyGeneration[wind, op_ix=1] == weight * Σ_t P[wind, t in 1:24].
     weg_df = read_expression(
         m,
-        PSIN.ExpressionKey(
+        IOM.ExpressionKey(
             WeightedEnergyGeneration,
             PSIP.SupplyTechnology{PSY.RenewableDispatch},
             "BasicDispatch",
@@ -829,7 +869,7 @@ end
     @test isapprox(weg_wind_1, weight_1 * total_wind_2030; atol=1e-2)
 
     # WeightedEnergyDemand[Zone_2, op_ix=1] == weight * Σ ops_demand (demand2 is Zone_2).
-    wed_df = read_expression(m, PSIN.ExpressionKey(WeightedEnergyDemand, PSIP.Portfolio))
+    wed_df = read_expression(m, IOM.ExpressionKey(WeightedEnergyDemand, PSIP.Portfolio))
     wed_zone2_1 = only(filter(r -> r.name == "Zone_2" && r.time_index == 1, wed_df)).value
     @test isapprox(wed_zone2_1, weight_1 * total_demand_2030; atol=1e-2)
 
@@ -837,7 +877,7 @@ end
     # (single eligible resource).
     wesg_df = read_expression(
         m,
-        PSIN.ExpressionKey(WeightedEnergyShareGeneration, PSIP.EnergyShareRequirements),
+        IOM.ExpressionKey(WeightedEnergyShareGeneration, PSIP.EnergyShareRequirements),
     )
     wesg_1 = only(filter(r -> r.name == "wind_share" && r.time_index == 1, wesg_df)).value
     @test isapprox(wesg_1, weg_wind_1; atol=1e-2)
@@ -846,7 +886,7 @@ end
     # (single contributing load, demand2).
     wesd_df = read_expression(
         m,
-        PSIN.ExpressionKey(WeightedEnergyShareDemand, PSIP.EnergyShareRequirements),
+        IOM.ExpressionKey(WeightedEnergyShareDemand, PSIP.EnergyShareRequirements),
     )
     wesd_1 = only(filter(r -> r.name == "wind_share" && r.time_index == 1, wesd_df)).value
     @test isapprox(wesd_1, weight_1 * total_demand_2030; atol=1e-2)
@@ -859,7 +899,7 @@ function _build_thermal_investment_model(investment_formulation)
         (Date(Month(1), Year(2035)), Date(Month(12), Year(2039))),
     ]
     template = InvestmentModelTemplate(
-        DiscountedCashFlow(0.07, Year(2025), periods),
+        DiscountedCashFlow(Year(2025), periods),
         OperationalRepresentativeDays(op_days, [365, 365]),
         RepresentativePeriods(Vector{Vector{Dates}}()),
         TransportModel(SingleRegionBalanceModel),
@@ -888,16 +928,14 @@ function _build_thermal_investment_model(investment_formulation)
         BasicDispatch,
         BasicDispatchFeasibility,
     )
-    m = InvestmentModel(
+    m = DecisionModel{SingleInstanceSolve}(
         template,
-        SingleInstanceSolve,
         p_5bus;
         optimizer=HiGHS.Optimizer,
-        portfolio_to_file=false,
+        system_to_file=false,
         store_variable_names=true,
     )
-    @test build!(m; output_dir=mktempdir(; cleanup=true)) ==
-          IS.Optimization.ModelBuildStatus.BUILT
+    @test build!(m; output_dir=mktempdir(; cleanup=true)) == IOM.ModelBuildStatus.BUILT
     return m, p_5bus
 end
 
@@ -929,7 +967,7 @@ end
         build = PSIN.get_variable(container, PSIN.BuildCapacity(), thermal_type, meta)
         capacity =
             PSIN.get_expression(container, PSIN.CumulativeCapacity(), thermal_type, meta)
-        for t in PSIN.get_investment_time_steps(PSIN.get_time_mapping(container))
+        for t in PSIN.get_investment_time_steps(IOM.get_time_mapping(container))
             @test is_discrete(build["expensive_thermal", t])
             # Each unit built adds unit_size MW of capacity.
             @test JuMP.coefficient(
@@ -969,7 +1007,7 @@ end
         (Date(Month(1), Year(2035)), Date(Month(12), Year(2039))),
     ]
     template = InvestmentModelTemplate(
-        DiscountedCashFlow(0.07, Year(2025), periods),
+        DiscountedCashFlow(Year(2025), periods),
         OperationalRepresentativeDays(op_days, [365, 365]),
         RepresentativePeriods(Vector{Vector{Dates}}()),
         TransportModel(SingleRegionBalanceModel),
@@ -999,16 +1037,14 @@ end
         CyclicalStorageDispatch,
         BasicDispatchFeasibility,
     )
-    m = InvestmentModel(
+    m = DecisionModel{SingleInstanceSolve}(
         template,
-        SingleInstanceSolve,
         p_5bus;
         optimizer=HiGHS.Optimizer,
-        portfolio_to_file=false,
+        system_to_file=false,
         store_variable_names=true,
     )
-    @test build!(m; output_dir=mktempdir(; cleanup=true)) ==
-          IS.Optimization.ModelBuildStatus.BUILT
+    @test build!(m; output_dir=mktempdir(; cleanup=true)) == IOM.ModelBuildStatus.BUILT
 
     container = PSIN.get_optimization_container(m)
     storage = PSIP.get_technology(storage_type, p_5bus, "test_storage")

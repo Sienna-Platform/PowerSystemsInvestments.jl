@@ -14,7 +14,7 @@
         (Date(Month(1), Year(2035)), Date(Month(12), Year(2039))),
     ]
     template = InvestmentModelTemplate(
-        DiscountedCashFlow(0.07, Year(2025), periods),
+        DiscountedCashFlow(Year(2025), periods),
         OperationalRepresentativeDays(op_days, [365, 365]),
         RepresentativePeriods(Vector{Vector{Dates}}()),
         TransportModel(SingleRegionBalanceModel),
@@ -35,16 +35,14 @@
         ContinuousThermalCommitment,
         BasicDispatchFeasibility,
     )
-    m = InvestmentModel(
+    m = DecisionModel{SingleInstanceSolve}(
         template,
-        SingleInstanceSolve,
         p_5bus;
         optimizer=HiGHS.Optimizer,
-        portfolio_to_file=false,
+        system_to_file=false,
         store_variable_names=true,
     )
-    @test build!(m; output_dir=mktempdir(; cleanup=true)) ==
-          IS.Optimization.ModelBuildStatus.BUILT
+    @test build!(m; output_dir=mktempdir(; cleanup=true)) == IOM.ModelBuildStatus.BUILT
 
     container = PSIN.get_optimization_container(m)
     meta = string(ContinuousThermalCommitment)
@@ -183,7 +181,7 @@ function _ramp_test_solution(ramp_limits, start_up_cost)
         (Date(Month(1), Year(2035)), Date(Month(12), Year(2039))),
     ]
     template = InvestmentModelTemplate(
-        DiscountedCashFlow(0.07, Year(2025), periods),
+        DiscountedCashFlow(Year(2025), periods),
         OperationalRepresentativeDays(op_days, [365, 365]),
         RepresentativePeriods(Vector{Vector{DateTime}}()),
         TransportModel(SingleRegionBalanceModel),
@@ -204,15 +202,13 @@ function _ramp_test_solution(ramp_limits, start_up_cost)
         ContinuousThermalCommitment,
         BasicDispatchFeasibility,
     )
-    m = InvestmentModel(
+    m = DecisionModel{SingleInstanceSolve}(
         template,
-        SingleInstanceSolve,
         p_5bus;
         optimizer=HiGHS.Optimizer,
-        portfolio_to_file=false,
+        system_to_file=false,
     )
-    @test build!(m; output_dir=mktempdir(; cleanup=true)) ==
-          IS.Optimization.ModelBuildStatus.BUILT
+    @test build!(m; output_dir=mktempdir(; cleanup=true)) == IOM.ModelBuildStatus.BUILT
     @test solve!(m) == PSIN.RunStatus.SUCCESSFULLY_FINALIZED
     container = PSIN.get_optimization_container(m)
     meta = string(ContinuousThermalCommitment)
@@ -220,7 +216,7 @@ function _ramp_test_solution(ramp_limits, start_up_cost)
         JuMP.value.(PSIN.get_variable(container, variable_type, thermal_type, meta).data)
     return (
         objective=JuMP.objective_value(PSIN.get_jump_model(container)),
-        time_mapping=PSIN.get_time_mapping(container),
+        time_mapping=IOM.get_time_mapping(container),
         dispatch=values(PSIN.ActivePowerVariable()),
         committed=values(PSIN.CommittedCapacityVariable()),
         start_up=values(PSIN.StartUpCapacityVariable()),
@@ -277,7 +273,7 @@ function _commitment_cost_test_model(operation_cost)
         (Date(Month(1), Year(2035)), Date(Month(12), Year(2039))),
     ]
     template = InvestmentModelTemplate(
-        DiscountedCashFlow(0.07, Year(2025), periods),
+        DiscountedCashFlow(Year(2025), periods),
         OperationalRepresentativeDays(op_days, [365, 365]),
         RepresentativePeriods(Vector{Vector{Dates}}()),
         TransportModel(SingleRegionBalanceModel),
@@ -298,12 +294,11 @@ function _commitment_cost_test_model(operation_cost)
         ContinuousThermalCommitment,
         BasicDispatchFeasibility,
     )
-    return InvestmentModel(
+    return DecisionModel{SingleInstanceSolve}(
         template,
-        SingleInstanceSolve,
         p_5bus;
         optimizer=HiGHS.Optimizer,
-        portfolio_to_file=false,
+        system_to_file=false,
         store_variable_names=true,
     )
 end
@@ -330,8 +325,7 @@ end
             shut_down=shut_down_cost,
         ),
     )
-    @test build!(m; output_dir=mktempdir(; cleanup=true)) ==
-          IS.Optimization.ModelBuildStatus.BUILT
+    @test build!(m; output_dir=mktempdir(; cleanup=true)) == IOM.ModelBuildStatus.BUILT
 
     container = PSIN.get_optimization_container(m)
     meta = string(ContinuousThermalCommitment)
@@ -410,8 +404,7 @@ end
             shut_down=0.0,
         ),
     )
-    @test build!(m; output_dir=mktempdir(; cleanup=true)) ==
-          IS.Optimization.ModelBuildStatus.BUILT
+    @test build!(m; output_dir=mktempdir(; cleanup=true)) == IOM.ModelBuildStatus.BUILT
 
     container = PSIN.get_optimization_container(m)
     meta = string(ContinuousThermalCommitment)
@@ -453,5 +446,5 @@ end
         m;
         output_dir=mktempdir(; cleanup=true),
         console_level=Logging.AboveMaxLevel,
-    ) == IS.Optimization.ModelBuildStatus.FAILED
+    ) == IOM.ModelBuildStatus.FAILED
 end

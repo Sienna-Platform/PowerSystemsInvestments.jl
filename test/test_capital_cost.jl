@@ -10,7 +10,6 @@
 
 function _capital_cost_template(op_days)
     capital = DiscountedCashFlow(
-        0.07, # discount rate
         Year(2025), # base year
         [
             (Date(Month(1), Year(2030)), Date(Month(12), Year(2034))),
@@ -32,10 +31,11 @@ end
 # Build a container and run only the capital-cost argument + model construction stages
 # for a single technology type, so the `CapitalCost` investment expression is populated.
 function _build_capital_container(p, template, capital, tech_type, tech_model, names)
-    settings = PSIN.Settings(p)
+    settings = IOM.Settings(p)
     model = JuMP.Model(HiGHS.Optimizer)
-    container = PSIN.SingleOptimizationContainer(settings, model)
-    PSIN.init_optimization_container!(container, template, p)
+    container = PSIN.OptimizationContainer(settings, model)
+    IOM.init_optimization_container!(container, template, p)
+    IOM.set_time_mapping!(container, PSIN.InvestmentTimeMapping(template))
     transport_model = PSIN.get_transport_model(template)
     PSIN.initialize_system_expressions!(container, transport_model, p)
 
@@ -391,33 +391,5 @@ const EXPENSIVE_THERMAL_CAPEX = [1.0, 3664.307 / 3823.56]
             tm,
             ["test_storage"],
         )
-    end
-
-    @testset "Discounting must match the portfolio" begin
-        p, op_days = test_2_zone_portfolio()
-        periods = [
-            (Date(Month(1), Year(2030)), Date(Month(12), Year(2034))),
-            (Date(Month(1), Year(2035)), Date(Month(12), Year(2039))),
-        ]
-        for capital in (
-            DiscountedCashFlow(0.05, Year(2025), periods),
-            DiscountedCashFlow(0.07, Year(2020), periods),
-        )
-            template = InvestmentModelTemplate(
-                capital,
-                PSIN.OperationalRepresentativeDays(op_days, [365, 365]),
-                RepresentativePeriods(Vector{Vector{DateTime}}()),
-                TransportModel(SingleRegionBalanceModel),
-            )
-            container = PSIN.SingleOptimizationContainer(
-                PSIN.Settings(p),
-                JuMP.Model(HiGHS.Optimizer),
-            )
-            @test_throws r"but the portfolio has discount rate 0.07 and base year 2025" PSIN.init_optimization_container!(
-                container,
-                template,
-                p,
-            )
-        end
     end
 end

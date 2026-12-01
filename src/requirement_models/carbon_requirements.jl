@@ -71,7 +71,7 @@ _uses_demands(::Type{<:RequirementFormulation}) = false
 _uses_demands(::Type{RequirementCarbonCapDemandRate}) = true
 
 function construct_requirement!(
-    container::SingleOptimizationContainer,
+    container::OptimizationContainer,
     p::PSIP.Portfolio,
     names::Vector{String},
     ::ArgumentConstructStage,
@@ -102,7 +102,7 @@ function construct_requirement!(
 end
 
 function construct_requirement!(
-    container::SingleOptimizationContainer,
+    container::OptimizationContainer,
     p::PSIP.Portfolio,
     names::Vector{String},
     ::ModelConstructStage,
@@ -126,7 +126,7 @@ function construct_requirement!(
 end
 
 function construct_requirement!(
-    container::SingleOptimizationContainer,
+    container::OptimizationContainer,
     p::PSIP.Portfolio,
     names::Vector{String},
     ::ModelConstructStage,
@@ -136,19 +136,24 @@ function construct_requirement!(
     names_to_model_map::Dict{String, TechnologyModel},
     requirement_model_vector::Vector{X},
 ) where {T <: PSIP.CarbonTax, B <: RequirementCarbonTax, X <: RequirementModel}
-    time_mapping = get_time_mapping(container)
+    time_mapping = IOM.get_time_mapping(container)
     map_to_op = get_investment_map_to_operational_slices(time_mapping)
-    emissions = get_expression(container, WeightedCarbonEmissions(), T, string(B))
     for name in names
         req = PSIP.get_requirement(T, p, name)
         op_indexes = map_to_op[_target_investment_period(time_mapping, req)]
-        cost =
-            PSIP.get_tax_dollars_per_ton(req, u"NU") *
-            _target_period_cost_factor(container, req)
-        add_to_objective_operations_expression!(
+        tax = PSIP.get_tax_dollars_per_ton(req, u"NU")
+        cost = JuMP.AffExpr(0.0)
+        _add_technology_emissions!(
             container,
-            cost * sum(emissions[name, op_ix] for op_ix in op_indexes),
-        )
+            p,
+            req,
+            names_to_model_map,
+            op_indexes,
+        ) do d, _, coefficient, fuel
+            factor = tax * _target_period_cost_factor(container, d, req)
+            JuMP.add_to_expression!(cost, factor * coefficient, fuel)
+        end
+        add_to_objective_operations_expression!(container, cost)
     end
     return
 end
@@ -156,17 +161,14 @@ end
 # Yearly emissions of each policy in each representative period: carbon intensity times
 # fuel consumption of its technologies with fuel curves
 function add_expression!(
-    container::SingleOptimizationContainer,
+    container::OptimizationContainer,
     ::WeightedCarbonEmissions,
     p::PSIP.Portfolio,
     requirements::Vector{T},
     ::B,
     names_to_model_map::Dict{String, TechnologyModel},
 ) where {T <: PSIP.Requirement, B <: RequirementFormulation}
-    time_mapping = get_time_mapping(container)
-    operational_indexes = get_operational_indexes(time_mapping)
-    consecutive_slices = get_consecutive_slices(time_mapping)
-    weights = get_operational_weights(container)
+    operational_indexes = get_operational_indexes(IOM.get_time_mapping(container))
     expression = add_expression_container!(
         container,
         WeightedCarbonEmissions(),
@@ -180,25 +182,47 @@ function add_expression!(
         for op_ix in operational_indexes
             expression[req_name, op_ix] = JuMP.AffExpr(0.0)
         end
-        for d in _emitters(p, req)
-            intensity = _carbon_intensity(d)
-            iszero(intensity) && continue
-            tech_model = _contributor_model(names_to_model_map, req_name, d)
-            fuel = get_expression(
-                container,
-                FuelConsumptionExpression(),
-                get_technology_type(tech_model),
-                string(get_operations_formulation(tech_model)),
-            )
-            for op_ix in operational_indexes, name in get_variable_names(d)
-                for t in consecutive_slices[op_ix]
-                    JuMP.add_to_expression!(
-                        expression[req_name, op_ix],
-                        intensity * weights[op_ix],
-                        fuel[name, t],
-                    )
-                end
-            end
+        _add_technology_emissions!(
+            container,
+            p,
+            req,
+            names_to_model_map,
+            operational_indexes,
+        ) do _, op_ix, coefficient, fuel
+            JuMP.add_to_expression!(expression[req_name, op_ix], coefficient, fuel)
+        end
+    end
+    return
+end
+
+# Calls `add!(technology, op_ix, coefficient, fuel)` for each yearly emission term of the
+# technologies of a policy: carbon intensity times weighted fuel consumption
+function _add_technology_emissions!(
+    add!::Function,
+    container::OptimizationContainer,
+    p::PSIP.Portfolio,
+    requirement::PSIP.Requirement,
+    names_to_model_map::Dict{String, TechnologyModel},
+    op_indexes::Vector{Int},
+)
+    consecutive_slices = get_consecutive_slices(IOM.get_time_mapping(container))
+    weights = get_operational_weights(container)
+    req_name = PSIP.get_name(requirement)
+    for d in _emitters(p, requirement)
+        intensity = _carbon_intensity(d)
+        iszero(intensity) && continue
+        tech_model = _contributor_model(names_to_model_map, req_name, d)
+        fuel = get_expression(
+            container,
+            FuelConsumptionExpression(),
+            get_technology_type(tech_model),
+            string(get_operations_formulation(tech_model)),
+        )
+        for op_ix in op_indexes,
+            name in get_variable_names(d),
+            t in consecutive_slices[op_ix]
+
+            add!(d, op_ix, intensity * weights[op_ix], fuel[name, t])
         end
     end
     return
@@ -207,7 +231,7 @@ end
 # Yearly emission limit of a carbon cap in the operational indexes of its target period
 function _add_carbon_limit!(
     limit::JuMP.AffExpr,
-    ::SingleOptimizationContainer,
+    ::OptimizationContainer,
     ::PSIP.Portfolio,
     requirement::PSIP.CarbonCaps,
     ::RequirementCarbonCapMass,
@@ -220,7 +244,7 @@ end
 
 function _add_carbon_limit!(
     limit::JuMP.AffExpr,
-    container::SingleOptimizationContainer,
+    container::OptimizationContainer,
     p::PSIP.Portfolio,
     requirement::PSIP.CarbonCaps,
     ::RequirementCarbonCapDemandRate,
@@ -245,7 +269,7 @@ end
 
 function _add_carbon_limit!(
     limit::JuMP.AffExpr,
-    container::SingleOptimizationContainer,
+    container::OptimizationContainer,
     p::PSIP.Portfolio,
     requirement::PSIP.CarbonCaps,
     ::RequirementCarbonCapGenerationRate,
@@ -273,7 +297,7 @@ end
 
 # Over the target period: emissions <= limit (see `CarbonCapFormulation`) + slack
 function add_constraints!(
-    container::SingleOptimizationContainer,
+    container::OptimizationContainer,
     ::CarbonCapConstraint,
     p::PSIP.Portfolio,
     requirements::Vector{T},
@@ -281,12 +305,18 @@ function add_constraints!(
     names_to_model_map::Dict{String, TechnologyModel},
     requirement_model_vector::Vector{X},
 ) where {T <: PSIP.CarbonCaps, B <: CarbonCapFormulation, X <: RequirementModel}
-    time_mapping = get_time_mapping(container)
+    time_mapping = IOM.get_time_mapping(container)
     jump_model = get_jump_model(container)
     map_to_op = get_investment_map_to_operational_slices(time_mapping)
     meta = string(B)
     emissions = get_expression(container, WeightedCarbonEmissions(), T, meta)
-    _add_requirement_slacks!(container, requirements, requirement_model_vector; meta=meta)
+    _add_requirement_slacks!(
+        container,
+        p,
+        requirements,
+        requirement_model_vector;
+        meta=meta,
+    )
     slacks = if has_container_key(container, RequirementSlackVariable, T, meta)
         get_variable(container, RequirementSlackVariable(), T, meta)
     else

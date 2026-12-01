@@ -25,7 +25,7 @@ Adds to the cost function cost terms for sum of variables with common factor to 
   - cost_component::PSY.CostCurve{PSY.LinearCurve} : container for cost to be associated with variable
 """
 function _add_cost_to_objective!(
-    container::SingleOptimizationContainer,
+    container::OptimizationContainer,
     ::T,
     technology::PSIP.Technology,
     value_curve::IS.ValueCurve,
@@ -55,7 +55,7 @@ end
 
 #Fixed OM calculated from cumulative capacity
 function _add_cost_to_objective!(
-    container::SingleOptimizationContainer,
+    container::OptimizationContainer,
     ::T,
     technology::PSIP.Technology,
     om_cost::PSY.OperationalCost,
@@ -77,7 +77,7 @@ end
 
 #Variable OM from dispatch
 function _add_cost_to_objective!(
-    container::SingleOptimizationContainer,
+    container::OptimizationContainer,
     ::T,
     technology::PSIP.Technology,
     om_cost::PSY.OperationalCost,
@@ -97,7 +97,7 @@ function _add_cost_to_objective!(
 end
 
 function _add_variable_cost_to_objective!(
-    ::SingleOptimizationContainer,
+    ::OptimizationContainer,
     ::OperationsVariableType,
     ::PSIP.Technology,
     ::PSY.OperationalCost,
@@ -110,7 +110,7 @@ function _add_variable_cost_to_objective!(
 end
 
 function _add_variable_cost_to_objective!(
-    container::SingleOptimizationContainer,
+    container::OptimizationContainer,
     ::T,
     technology::PSIP.Technology,
     om_cost::PSY.OperationalCost,
@@ -134,7 +134,7 @@ function _add_variable_cost_to_objective!(
 end
 
 function _add_variable_cost_to_objective!(
-    container::SingleOptimizationContainer,
+    container::OptimizationContainer,
     ::T,
     technology::PSIP.Technology,
     om_cost::PSY.OperationalCost,
@@ -170,7 +170,7 @@ end
 
 #Storage Charge cost
 function _add_cost_to_objective!(
-    container::SingleOptimizationContainer,
+    container::OptimizationContainer,
     ::T,
     technology::PSIP.Technology,
     om_cost::PSY.OperationalCost,
@@ -194,7 +194,7 @@ end
 
 # A load's variable cost is on what it consumes
 function _add_cost_to_objective!(
-    container::SingleOptimizationContainer,
+    container::OptimizationContainer,
     ::T,
     technology::PSIP.Technology,
     om_cost::PSY.LoadCost,
@@ -215,7 +215,7 @@ end
 
 #Storage Discharge cost
 function _add_cost_to_objective!(
-    container::SingleOptimizationContainer,
+    container::OptimizationContainer,
     ::T,
     technology::PSIP.Technology,
     om_cost::PSY.OperationalCost,
@@ -239,20 +239,21 @@ end
 
 # LinearCurve costs for overnight costs and investment decisions
 function _add_linearcurve_cost!(
-    container::SingleOptimizationContainer,
+    container::OptimizationContainer,
     ::T,
     technology::PSIP.Technology,
     cost::IS.ValueCurve,
     proportional_term::Float64,
     tech_model::String,
 ) where {T <: InvestmentVariableType}
-    amortized_proportional_term, discount_factor, base_year =
+    time_mapping = IOM.get_time_mapping(container)
+    base_year = get_base_year(time_mapping)
+    amortized_proportional_term, discount_factor =
         amortize_overnight_term_to_base_year_dollars(
-            container,
             technology,
             proportional_term,
+            base_year,
         )
-    time_mapping = get_time_mapping(container)
     inv_tuples = get_investment_time_stamps(time_mapping)
     capex_multipliers = get_capex_multipliers(technology, T(), inv_tuples)
 
@@ -279,18 +280,19 @@ end
 # each investment period are converted to a lump sum at the start of the period and then
 # discounted to the base year.
 function _add_linearcurve_cost!(
-    container::SingleOptimizationContainer,
+    container::OptimizationContainer,
     ::T,
     technology::PSIP.Technology,
     om_cost::PSY.OperationalCost,
     proportional_term::Float64,
     tech_model::String,
 ) where {T <: CumulativeInvestmentExpressionType}
-    time_mapping = get_time_mapping(container)
-    base_year = get_base_year(container)
-    discount_rate = get_discount_rate(container)
-    inflation_rate = get_inflation_rate(container)
-    tech_base_year = PSIP.get_technology_base_year(PSIP.get_financial_data(technology))
+    time_mapping = IOM.get_time_mapping(container)
+    base_year = get_base_year(time_mapping)
+    financials = PSIP.get_financial_data(technology)
+    discount_rate = PSIP.get_discount_rate(financials)
+    inflation_rate = PSIP.get_inflation_rate(financials)
+    tech_base_year = PSIP.get_technology_base_year(financials)
 
     discount_factor = 1 / (1 + discount_rate)
     dollars_to_base_year = (1.0 + inflation_rate)^(-(tech_base_year - base_year))
@@ -320,7 +322,7 @@ end
 
 # Committed capacity has the no-load term of its cost or fuel curve
 function _add_cost_to_objective!(
-    container::SingleOptimizationContainer,
+    container::OptimizationContainer,
     ::T,
     technology::PSIP.Technology,
     om_cost::PSY.OperationalCost,
@@ -341,7 +343,7 @@ end
 
 # Capacity that starts up has a start-up cost and consumes the start-up fuel of its fuel curve
 function _add_cost_to_objective!(
-    container::SingleOptimizationContainer,
+    container::OptimizationContainer,
     ::T,
     technology::PSIP.Technology,
     om_cost::PSY.OperationalCost,
@@ -371,7 +373,7 @@ end
 
 # Capacity that shuts down has a shut-down cost
 function _add_cost_to_objective!(
-    container::SingleOptimizationContainer,
+    container::OptimizationContainer,
     ::T,
     technology::PSIP.Technology,
     om_cost::PSY.OperationalCost,
@@ -394,7 +396,7 @@ function _add_cost_to_objective!(
 end
 
 function _add_start_up_cost_to_objective!(
-    container::SingleOptimizationContainer,
+    container::OptimizationContainer,
     ::T,
     technology::PSIP.Technology,
     om_cost::PSY.OperationalCost,
@@ -417,7 +419,7 @@ function _add_start_up_cost_to_objective!(
 end
 
 function _add_start_up_cost_to_objective!(
-    ::SingleOptimizationContainer,
+    ::OptimizationContainer,
     ::StartUpCapacityVariable,
     technology::PSIP.Technology,
     ::PSY.OperationalCost,
@@ -433,7 +435,7 @@ function _add_start_up_cost_to_objective!(
 end
 
 function _add_commitment_curve_cost_to_objective!(
-    container::SingleOptimizationContainer,
+    container::OptimizationContainer,
     ::T,
     technology::PSIP.Technology,
     om_cost::PSY.OperationalCost,
@@ -457,7 +459,7 @@ function _add_commitment_curve_cost_to_objective!(
 end
 
 function _add_commitment_curve_cost_to_objective!(
-    ::SingleOptimizationContainer,
+    ::OptimizationContainer,
     ::OperationsVariableType,
     ::PSIP.Technology,
     ::PSY.OperationalCost,
@@ -470,7 +472,7 @@ end
 
 # The constant term of a cost curve is a cost per hour and MW committed
 function _add_commitment_curve_cost_to_objective!(
-    container::SingleOptimizationContainer,
+    container::OptimizationContainer,
     ::T,
     technology::PSIP.Technology,
     om_cost::PSY.OperationalCost,
@@ -494,20 +496,17 @@ end
 
 # Costs per hour are weighted by the hours of the year a time step stands for. Start-up and
 # shut-down costs are per event, so they are weighted by the occurrences of the period.
+get_cost_weight(container::OptimizationContainer, ::OperationsVariableType, op_ix::Int) =
+    get_time_step_weight(container, op_ix)
 get_cost_weight(
-    container::SingleOptimizationContainer,
-    ::OperationsVariableType,
-    op_ix::Int,
-) = get_time_step_weight(container, op_ix)
-get_cost_weight(
-    container::SingleOptimizationContainer,
+    container::OptimizationContainer,
     ::Union{StartUpCapacityVariable, ShutDownCapacityVariable},
     op_ix::Int,
 ) = get_operational_weights(container)[op_ix]
 
 # Dispatch for scalar proportional terms
 function _add_linearcurve_cost!(
-    container::SingleOptimizationContainer,
+    container::OptimizationContainer,
     ::T,
     technology::PSIP.Technology,
     om_cost::PSY.OperationalCost,
@@ -527,7 +526,7 @@ function _add_linearcurve_cost!(
 end
 
 function _add_linearcurve_cost!(
-    container::SingleOptimizationContainer,
+    container::OptimizationContainer,
     ::T,
     ::S,
     technology::PSIP.Technology,
@@ -536,18 +535,18 @@ function _add_linearcurve_cost!(
     tech_model::String,
 ) where {T <: OperationsVariableType, S <: OperationsExpressionType}
     financials = PSIP.get_financial_data(technology)
-    base_year = get_base_year(container)
-    discount_rate = get_discount_rate(container)
-    inflation_rate = get_inflation_rate(container)
+    discount_rate = PSIP.get_discount_rate(financials)
+    inflation_rate = PSIP.get_inflation_rate(financials)
     tech_base_year = PSIP.get_technology_base_year(financials)
-    time_mapping = get_time_mapping(container)
+    time_mapping = IOM.get_time_mapping(container)
+    base_year = get_base_year(time_mapping)
     consecutive_slices = get_consecutive_slices(time_mapping)
     inverse_invest_mapping = get_inverse_invest_mapping(time_mapping)
     investment_time_stamps = get_investment_time_stamps(time_mapping)
 
     discount_factor = 1.0 / (1.0 + discount_rate)
     dollars_to_base_year = (1.0 + inflation_rate)^(-(tech_base_year - base_year))
-    years = Dates.value.(Dates.Year.(get_time_stamps(time_mapping)))
+    years = Dates.value.(Dates.Year.(get_timestamps(time_mapping)))
 
     for op_ix in get_operational_indexes(time_mapping)
         weight = get_cost_weight(container, T(), op_ix)
@@ -574,7 +573,7 @@ end
 
 # Add proportional terms to objective function and expression
 function _add_linearcurve_variable_term_to_model!(
-    container::SingleOptimizationContainer,
+    container::OptimizationContainer,
     ::T,
     ::S,
     technology::PSIP.Technology,
@@ -596,7 +595,7 @@ end
 
 # Add proportional terms to objective function and expression
 function _add_linearcurve_variable_term_to_model!(
-    container::SingleOptimizationContainer,
+    container::OptimizationContainer,
     ::T,
     ::FixedOperationModelCost,
     technology::PSIP.Technology,
@@ -625,7 +624,7 @@ end
 
 # Add proportional terms to objective function and expression
 function _add_linearcurve_variable_term_to_model!(
-    container::SingleOptimizationContainer,
+    container::OptimizationContainer,
     ::T,
     ::CapitalCost,
     technology::PSIP.Technology,
@@ -653,7 +652,7 @@ function _add_linearcurve_variable_term_to_model!(
 end
 
 function _add_linearcurve_variable_term_to_model!(
-    container::SingleOptimizationContainer,
+    container::OptimizationContainer,
     ::T,
     ::CapitalCost,
     technology::PSIP.Technology,
@@ -681,7 +680,7 @@ function _add_linearcurve_variable_term_to_model!(
 end
 
 function _add_linearcurve_variable_term_to_model!(
-    container::SingleOptimizationContainer,
+    container::OptimizationContainer,
     ::T,
     ::CapitalCost,
     technology::PSIP.Technology,
@@ -709,7 +708,7 @@ function _add_linearcurve_variable_term_to_model!(
 end
 
 function _add_linearcurve_variable_term_to_model!(
-    container::SingleOptimizationContainer,
+    container::OptimizationContainer,
     ::T,
     ::CapitalCost,
     technology::PSIP.Technology,
@@ -737,7 +736,7 @@ function _add_linearcurve_variable_term_to_model!(
 end
 
 function _add_linearcurve_variable_term_to_model!(
-    container::SingleOptimizationContainer,
+    container::OptimizationContainer,
     ::T,
     ::CapitalCost,
     technology::PSIP.Technology,
@@ -765,7 +764,7 @@ function _add_linearcurve_variable_term_to_model!(
 end
 
 function _add_linearcurve_variable_term_to_model!(
-    container::SingleOptimizationContainer,
+    container::OptimizationContainer,
     ::T,
     ::CapitalCost,
     technology::PSIP.Technology,

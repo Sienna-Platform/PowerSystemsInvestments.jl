@@ -10,6 +10,9 @@ function _end_use_financial_data()
         debt_rate=0.04,
         return_on_equity=0.10,
         tax_rate=0.21,
+        discount_rate=0.07,
+        inflation_rate=0.02,
+        interest_rate=0.04,
     )
 end
 
@@ -55,14 +58,14 @@ function _end_use_model(;
     add_component!(sys, load)
     PSY.set_max_active_power!(load, 25.0u"MW")
 
-    portfolio =
-        Portfolio(sys; financial_data=PortfolioFinancialData(2025, 0.07, 0.02, 0.04))
+    portfolio = Portfolio(sys)
     zone = test_zone("zone")
     PSIP.add_topology!(portfolio, zone)
     PSIP.add_technology!(portfolio, _end_use_thermal("cheap", zone, 20.0, 100.0))
     PSIP.add_technology!(portfolio, _end_use_thermal("gas", zone, 80.0, 1000.0))
 
     demand = PSIP.ProjectedDemand{PSY.PowerLoad}(;
+        financial_data=_end_use_financial_data(),
         name="demand",
         available=true,
         region=[zone],
@@ -100,7 +103,6 @@ function _end_use_model(;
 
     template = InvestmentModelTemplate(
         DiscountedCashFlow(
-            0.07,
             Year(2025),
             [(Date(Month(1), Year(2030)), Date(Month(12), Year(2030)))],
         ),
@@ -132,12 +134,11 @@ function _end_use_model(;
         EndUseDispatch,
         BasicDispatchFeasibility,
     )
-    return InvestmentModel(
+    return DecisionModel{SingleInstanceSolve}(
         template,
-        SingleInstanceSolve,
         portfolio;
         optimizer=HiGHS.Optimizer,
-        portfolio_to_file=false,
+        system_to_file=false,
         store_variable_names=true,
     )
 end
@@ -158,7 +159,7 @@ function _end_use_build_status(m)
 end
 
 function _solve_end_use(m)
-    @test _end_use_build_status(m) == IS.Optimization.ModelBuildStatus.BUILT
+    @test _end_use_build_status(m) == IOM.ModelBuildStatus.BUILT
     @test solve!(m) == PSIN.RunStatus.SUCCESSFULLY_FINALIZED
     return m
 end
@@ -254,7 +255,7 @@ end
     m = _fixed_end_use_model(;
         operation_costs=PSY.LoadCost(CostCurve(LinearCurve(5.0)), 0.0),
     )
-    @test _end_use_build_status(m) == IS.Optimization.ModelBuildStatus.BUILT
+    @test _end_use_build_status(m) == IOM.ModelBuildStatus.BUILT
     container = PSIN.get_optimization_container(m)
     objective = JuMP.objective_function(PSIN.get_jump_model(container))
     load = _end_use_variable(m, ActiveInPowerVariable, "EndUseDispatch")["electrolyzer", 1]
@@ -332,7 +333,7 @@ end
         RequirementEnergyShare,
         ((END_USE_THERMAL, "cheap"), (END_USE_TYPE, "electrolyzer")),
     )
-    @test _end_use_build_status(m) == IS.Optimization.ModelBuildStatus.BUILT
+    @test _end_use_build_status(m) == IOM.ModelBuildStatus.BUILT
     share_demand = PSIN.get_expression(
         PSIN.get_optimization_container(m),
         WeightedEnergyShareDemand(),

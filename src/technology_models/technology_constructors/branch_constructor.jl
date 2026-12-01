@@ -1,5 +1,5 @@
 function construct_technologies!(
-    container::SingleOptimizationContainer,
+    container::OptimizationContainer,
     p::PSIP.Portfolio,
     names::Vector{String},
     ::ArgumentConstructStage,
@@ -24,7 +24,7 @@ function construct_technologies!(
 end
 
 function construct_technologies!(
-    container::SingleOptimizationContainer,
+    container::OptimizationContainer,
     p::PSIP.Portfolio,
     names::Vector{String},
     ::ArgumentConstructStage,
@@ -47,7 +47,7 @@ function construct_technologies!(
 end
 
 function construct_technologies!(
-    container::SingleOptimizationContainer,
+    container::OptimizationContainer,
     p::PSIP.Portfolio,
     names::Vector{String},
     ::ArgumentConstructStage,
@@ -79,7 +79,7 @@ function construct_technologies!(
 end
 
 function construct_technologies!(
-    container::SingleOptimizationContainer,
+    container::OptimizationContainer,
     p::PSIP.Portfolio,
     names::Vector{String},
     ::ArgumentConstructStage,
@@ -98,7 +98,7 @@ function construct_technologies!(
 end
 
 function construct_technologies!(
-    container::SingleOptimizationContainer,
+    container::OptimizationContainer,
     p::PSIP.Portfolio,
     names::Vector{String},
     ::ModelConstructStage,
@@ -137,7 +137,7 @@ function construct_technologies!(
 end
 
 function construct_technologies!(
-    container::SingleOptimizationContainer,
+    container::OptimizationContainer,
     p::PSIP.Portfolio,
     names::Vector{String},
     ::ModelConstructStage,
@@ -162,7 +162,7 @@ function construct_technologies!(
 end
 
 function construct_technologies!(
-    container::SingleOptimizationContainer,
+    container::OptimizationContainer,
     p::PSIP.Portfolio,
     names::Vector{String},
     ::ModelConstructStage,
@@ -188,7 +188,7 @@ function construct_technologies!(
 end
 
 function construct_technologies!(
-    container::SingleOptimizationContainer,
+    container::OptimizationContainer,
     p::PSIP.Portfolio,
     names::Vector{String},
     ::ModelConstructStage,
@@ -208,7 +208,7 @@ end
 
 # Under the PTDF model line flows come from the transport model
 function construct_technologies!(
-    ::SingleOptimizationContainer,
+    ::OptimizationContainer,
     ::PSIP.Portfolio,
     ::Vector{String},
     ::ArgumentConstructStage,
@@ -222,7 +222,7 @@ function construct_technologies!(
 end
 
 function construct_technologies!(
-    ::SingleOptimizationContainer,
+    ::OptimizationContainer,
     ::PSIP.Portfolio,
     ::Vector{String},
     ::ModelConstructStage,

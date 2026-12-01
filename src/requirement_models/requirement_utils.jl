@@ -56,7 +56,10 @@ _requirement_area(p::PSIP.Portfolio, requirement::PSIP.Requirement) = Set(
     region in PSIP.get_region(d)
 )
 
-function _target_investment_period(time_mapping::TimeMapping, requirement::PSIP.Requirement)
+function _target_investment_period(
+    time_mapping::InvestmentTimeMapping,
+    requirement::PSIP.Requirement,
+)
     target_year = PSIP.get_target_year(requirement)
     period = findfirst(
         iv -> Dates.year(iv[1]) <= target_year <= Dates.year(iv[2]),
@@ -72,19 +75,53 @@ function _target_investment_period(time_mapping::TimeMapping, requirement::PSIP.
 end
 
 # Present value at the base year of one unit paid in every year of an investment period
-function _period_cost_factor(container::SingleOptimizationContainer, period::Int)
-    inv_tuple = get_investment_time_stamps(get_time_mapping(container))[period]
-    discount_rate = get_discount_rate(container)
+function _period_cost_factor(
+    container::OptimizationContainer,
+    discount_rate::Float64,
+    period::Int,
+)
+    time_mapping = IOM.get_time_mapping(container)
+    inv_tuple = get_investment_time_stamps(time_mapping)[period]
     return investment_period_annuity_factor(discount_rate, inv_tuple) *
-           (1.0 + discount_rate)^(get_base_year(container) - Dates.year(first(inv_tuple)))
+           (
+        1.0 + discount_rate
+    )^(get_base_year(time_mapping) - Dates.year(first(inv_tuple)))
+end
+
+# Discounted at the rate of the technology the cost is incurred by
+_period_cost_factor(
+    container::OptimizationContainer,
+    technology::PSIP.Technology,
+    period::Int,
+) = _period_cost_factor(
+    container,
+    PSIP.get_discount_rate(PSIP.get_financial_data(technology)),
+    period,
+)
+
+# TODO: slack penalties belong to no technology, so they are discounted at the mean rate of
+# the technologies attached to the requirement. Replace with a rate set for the requirement.
+function _slack_discount_rate(p::PSIP.Portfolio, requirement::PSIP.Requirement)
+    rates = [
+        PSIP.get_discount_rate(PSIP.get_financial_data(t)) for
+        t in PSIP.get_contributing_technologies(p, requirement) if
+        PSIP.get_available(t) && !_is_demand(t)
+    ]
+    isempty(rates) && error(
+        "Requirement $(PSIP.get_name(requirement)) has no available technologies to take " *
+        "the discount rate of its slack penalty from.",
+    )
+    return sum(rates) / length(rates)
 end
 
 _target_period_cost_factor(
-    container::SingleOptimizationContainer,
+    container::OptimizationContainer,
+    technology::PSIP.Technology,
     requirement::PSIP.Requirement,
 ) = _period_cost_factor(
     container,
-    _target_investment_period(get_time_mapping(container), requirement),
+    technology,
+    _target_investment_period(IOM.get_time_mapping(container), requirement),
 )
 
 # Warns that attached technologies of a kind do not contribute to a requirement
@@ -101,7 +138,8 @@ end
 # Shortfall variables of the requirements whose model uses slacks. A unit of shortfall in a
 # target period costs the "slack_penalty" in every year of that period.
 function _add_requirement_slacks!(
-    container::SingleOptimizationContainer,
+    container::OptimizationContainer,
+    p::PSIP.Portfolio,
     requirements::Vector{T},
     requirement_model_vector::Vector{<:RequirementModel};
     meta::String=IOM.CONTAINER_KEY_EMPTY_META,
@@ -128,8 +166,11 @@ function _add_requirement_slacks!(
             base_name = store_names ? "RequirementSlackVariable_{$(name)}" : "",
         )
         cost =
-            get_attributes(model)["slack_penalty"] *
-            _target_period_cost_factor(container, req)
+            get_attributes(model)["slack_penalty"] * _period_cost_factor(
+                container,
+                _slack_discount_rate(p, req),
+                _target_investment_period(IOM.get_time_mapping(container), req),
+            )
         add_to_objective_operations_expression!(container, cost * slacks[name])
     end
     return
@@ -138,7 +179,7 @@ end
 # Stores the duals of the constraints listed by the requirement models. The constraints of a
 # requirement type have the formulation as meta when the type has several formulations.
 function _add_requirement_duals!(
-    container::SingleOptimizationContainer,
+    container::OptimizationContainer,
     ::Type{T},
     ::Type{B},
     requirement_model_vector::Vector{<:RequirementModel},
@@ -191,7 +232,7 @@ end
 
 # Weighted energy of a variable over the time steps of a representative period
 function _weighted_energy(
-    container::SingleOptimizationContainer,
+    container::OptimizationContainer,
     variable::T,
     ::Type{D},
     meta::String,
@@ -199,7 +240,7 @@ function _weighted_energy(
     op_ix::Int,
 ) where {T <: VariableType, D <: PSIP.Technology}
     values = get_variable(container, variable, D, meta)
-    slices = get_consecutive_slices(get_time_mapping(container))[op_ix]
+    slices = get_consecutive_slices(IOM.get_time_mapping(container))[op_ix]
     return get_time_step_weight(container, op_ix) * sum(values[name, t] for t in slices)
 end
 
@@ -208,7 +249,7 @@ end
 # only shifts energy.
 function _add_eligible_generation!(
     expression::JuMP.AffExpr,
-    container::SingleOptimizationContainer,
+    container::OptimizationContainer,
     ::Type{D},
     technology::PSIP.SupplyTechnology,
     meta::String,
@@ -223,7 +264,7 @@ end
 
 function _add_eligible_generation!(
     expression::JuMP.AffExpr,
-    container::SingleOptimizationContainer,
+    container::OptimizationContainer,
     ::Type{D},
     technology::PSIP.ColocatedSupplyStorageTechnology,
     meta::String,
@@ -231,19 +272,17 @@ function _add_eligible_generation!(
 ) where {D <: PSIP.ColocatedSupplyStorageTechnology}
     name = PSIP.get_name(technology)
     efficiency = get_inverter_efficiency(technology)
-    for variable in (ActivePowerWindVariable(), ActivePowerSolarVariable())
-        JuMP.add_to_expression!(
-            expression,
-            efficiency,
-            _weighted_energy(container, variable, D, meta, name, op_ix),
-        )
-    end
+    JuMP.add_to_expression!(
+        expression,
+        efficiency,
+        _weighted_energy(container, ActivePowerSupplyVariable(), D, meta, name, op_ix),
+    )
     return
 end
 
 _add_eligible_generation!(
     ::JuMP.AffExpr,
-    ::SingleOptimizationContainer,
+    ::OptimizationContainer,
     ::Type{<:PSIP.StorageTechnology},
     ::PSIP.StorageTechnology,
     ::String,
@@ -253,7 +292,7 @@ _add_eligible_generation!(
 # Losses of contributing storage, added to the demand
 _add_storage_losses!(
     ::JuMP.AffExpr,
-    ::SingleOptimizationContainer,
+    ::OptimizationContainer,
     ::Type{<:PSIP.SupplyTechnology},
     ::PSIP.SupplyTechnology,
     ::String,
@@ -263,7 +302,7 @@ _add_storage_losses!(
 # Energy storage draws from the grid minus the energy it returns
 function _add_storage_losses!(
     expression::JuMP.AffExpr,
-    container::SingleOptimizationContainer,
+    container::OptimizationContainer,
     ::Type{D},
     technology::PSIP.StorageTechnology,
     meta::String,
@@ -284,7 +323,7 @@ end
 # Co-located storage charges and discharges through the inverter
 function _add_storage_losses!(
     expression::JuMP.AffExpr,
-    container::SingleOptimizationContainer,
+    container::OptimizationContainer,
     ::Type{D},
     technology::PSIP.ColocatedSupplyStorageTechnology,
     meta::String,
@@ -308,7 +347,7 @@ end
 # Eligible generation of every contributing resource of a requirement
 function _add_eligible_generation!(
     expression::JuMP.AffExpr,
-    container::SingleOptimizationContainer,
+    container::OptimizationContainer,
     p::PSIP.Portfolio,
     requirement::PSIP.Requirement,
     names_to_model_map::Dict{String, TechnologyModel},
@@ -335,14 +374,14 @@ end
 # where it is served, so shifting losses count.
 function _add_demand_and_storage_losses!(
     expression::JuMP.AffExpr,
-    container::SingleOptimizationContainer,
+    container::OptimizationContainer,
     p::PSIP.Portfolio,
     requirement::PSIP.Requirement,
     names_to_model_map::Dict{String, TechnologyModel},
     op_ix::Int;
     served::Bool=false,
 )
-    time_slices = get_consecutive_slices(get_time_mapping(container))[op_ix]
+    time_slices = get_consecutive_slices(IOM.get_time_mapping(container))[op_ix]
     weight = get_time_step_weight(container, op_ix)
     demand = get_expression(container, DemandExpression(), PSIP.Portfolio)
     for d in _contributing_demands(p, requirement)

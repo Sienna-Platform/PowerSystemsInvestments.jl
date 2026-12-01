@@ -4,7 +4,7 @@ function _multi_region_supply_models()
         (Date(Month(1), Year(2030)), Date(Month(12), Year(2034))),
         (Date(Month(1), Year(2035)), Date(Month(12), Year(2039))),
     ]
-    capital = DiscountedCashFlow(0.07, Year(2025), periods)
+    capital = DiscountedCashFlow(Year(2025), periods)
     feasibility = RepresentativePeriods(Vector{Vector{Dates}}())
     return capital, weights, feasibility
 end
@@ -39,11 +39,11 @@ end
 
 # Each region must receive the dispatch of its own variable and nothing from the others, and
 # the capacity limit must apply to the total built over all regions.
-function _test_multi_region_wind(model::InvestmentModel, region_names::Vector{String})
+function _test_multi_region_wind(model::DecisionModel, region_names::Vector{String})
     wind_type = PSIP.SupplyTechnology{PSY.RenewableDispatch}
     wind_names = ["wind" * PSIN.TECHNOLOGY_REGION_DELIMITER * r for r in region_names]
     container = PSIN.get_optimization_container(model)
-    time_mapping = PSIN.get_time_mapping(container)
+    time_mapping = IOM.get_time_mapping(container)
 
     build = PSIN.get_variable(
         container,
@@ -108,16 +108,14 @@ end
         BasicDispatchFeasibility,
     )
 
-    m = InvestmentModel(
+    m = DecisionModel{SingleInstanceSolve}(
         template,
-        SingleInstanceSolve,
         p_5bus;
         optimizer=HiGHS.Optimizer,
-        portfolio_to_file=false,
+        system_to_file=false,
         store_variable_names=true,
     )
-    @test build!(m; output_dir=mktempdir(; cleanup=true)) ==
-          IS.Optimization.ModelBuildStatus.BUILT
+    @test build!(m; output_dir=mktempdir(; cleanup=true)) == IOM.ModelBuildStatus.BUILT
     _test_multi_region_wind(m, zone_names)
     @test solve!(m) == PSIN.RunStatus.SUCCESSFULLY_FINALIZED
 
@@ -171,6 +169,9 @@ end
             debt_rate=0.04,
             return_on_equity=0.10,
             tax_rate=0.21,
+            discount_rate=0.07,
+            inflation_rate=0.02,
+            interest_rate=0.04,
         ),
     )
     PSIP.add_technology!(p_5bus, line)
@@ -191,16 +192,14 @@ end
         BasicDispatchFeasibility,
     )
 
-    m = InvestmentModel(
+    m = DecisionModel{SingleInstanceSolve}(
         template,
-        SingleInstanceSolve,
         p_5bus;
         optimizer=HiGHS.Optimizer,
-        portfolio_to_file=false,
+        system_to_file=false,
         store_variable_names=true,
     )
-    @test build!(m; output_dir=mktempdir(; cleanup=true)) ==
-          IS.Optimization.ModelBuildStatus.BUILT
+    @test build!(m; output_dir=mktempdir(; cleanup=true)) == IOM.ModelBuildStatus.BUILT
     _test_multi_region_wind(m, node_names)
     @test solve!(m) == PSIN.RunStatus.SUCCESSFULLY_FINALIZED
 end

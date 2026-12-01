@@ -1,9 +1,9 @@
 function add_constraints!(
-    container::SingleOptimizationContainer,
+    container::OptimizationContainer,
     ::Type{T},
     port::U,
 ) where {T <: MultiRegionBalanceConstraint, U <: PSIP.Portfolio}
-    time_mapping = get_time_mapping(container)
+    time_mapping = IOM.get_time_mapping(container)
     time_steps = get_time_steps(time_mapping)
     regions = PSY.get_name.(PSIP.get_model_topologies(port, PSIP.get_zone_type(port)))
     expressions = get_expression(container, EnergyBalance(), U)
@@ -17,11 +17,11 @@ function add_constraints!(
 end
 
 function add_constraints!(
-    container::SingleOptimizationContainer,
+    container::OptimizationContainer,
     ::Type{T},
     port::U,
 ) where {T <: MultiRegionBalanceFeasibilityConstraint, U <: PSIP.Portfolio}
-    time_mapping = get_time_mapping(container)
+    time_mapping = IOM.get_time_mapping(container)
     time_steps = get_time_steps(time_mapping)
     regions = PSY.get_name.(PSIP.get_model_topologies(port, PSIP.get_zone_type(port)))
     expressions = get_expression(container, FeasibilitySurplus(), U)

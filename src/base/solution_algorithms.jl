@@ -1,7 +1,7 @@
-abstract type SolutionAlgorithm end
+abstract type AbstractInvestmentProblem <: IOM.AbstractOptimizationProblem end
 
 # Implementation of the build and solve algorithm is done in the respective folders.
-struct SingleInstanceSolve <: SolutionAlgorithm end
+struct SingleInstanceSolve <: AbstractInvestmentProblem end
 
 """
 Solves a model with the `NodalPTDFModel` transport model, monitoring only the corridors that
@@ -16,4 +16,4 @@ corridors are overloaded, also add those loaded above this share; default 1.0). 
 `"screening_mip_gap"` (default none) uses a looser relative gap until no corridor is added, then
 solves again with the solver's gap.
 """
-struct IterativeMonitoring <: SolutionAlgorithm end
+struct IterativeMonitoring <: AbstractInvestmentProblem end

@@ -1,5 +1,5 @@
 function construct_technologies!(
-    container::SingleOptimizationContainer,
+    container::OptimizationContainer,
     p::PSIP.Portfolio,
     names::Vector{String},
     ::ArgumentConstructStage,
@@ -22,7 +22,7 @@ function construct_technologies!(
 end
 
 function construct_technologies!(
-    container::SingleOptimizationContainer,
+    container::OptimizationContainer,
     p::PSIP.Portfolio,
     names::Vector{String},
     ::ArgumentConstructStage,
@@ -55,7 +55,7 @@ end
 
 # Consumption is controllable, so end-use technologies are left out of the feasibility check
 function construct_technologies!(
-    container::SingleOptimizationContainer,
+    container::OptimizationContainer,
     p::PSIP.Portfolio,
     names::Vector{String},
     ::ArgumentConstructStage,
@@ -73,7 +73,7 @@ function construct_technologies!(
 end
 
 function construct_technologies!(
-    container::SingleOptimizationContainer,
+    container::OptimizationContainer,
     p::PSIP.Portfolio,
     names::Vector{String},
     ::ModelConstructStage,
@@ -111,7 +111,7 @@ function construct_technologies!(
 end
 
 function construct_technologies!(
-    container::SingleOptimizationContainer,
+    container::OptimizationContainer,
     p::PSIP.Portfolio,
     names::Vector{String},
     ::ModelConstructStage,
@@ -147,7 +147,7 @@ function construct_technologies!(
 end
 
 function construct_technologies!(
-    container::SingleOptimizationContainer,
+    container::OptimizationContainer,
     p::PSIP.Portfolio,
     names::Vector{String},
     ::ModelConstructStage,

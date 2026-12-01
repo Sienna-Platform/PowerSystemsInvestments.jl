@@ -28,6 +28,9 @@ function _retrofit_thermal(name, zone, cost, limits; capex=0.0)
             debt_rate=0.04,
             return_on_equity=0.10,
             tax_rate=0.21,
+            discount_rate=0.07,
+            inflation_rate=0.02,
+            interest_rate=0.04,
         ),
     )
 end
@@ -56,8 +59,7 @@ function _retrofit_model(;
         PSY.set_active_power_limits!(unit, (min=0.0u"MW", max=capacity * u"MW"))
     end
 
-    portfolio =
-        Portfolio(sys; financial_data=PortfolioFinancialData(2025, 0.07, 0.02, 0.04))
+    portfolio = Portfolio(sys)
     zone = test_zone("zone")
     PSIP.add_topology!(portfolio, zone)
     coal = _retrofit_thermal("coal", zone, 60.0, source_limits; capex=source_capex)
@@ -96,6 +98,17 @@ function _retrofit_model(;
         end
     end
     demand = PSIP.ProjectedDemand{PSY.PowerLoad}(;
+        financial_data=TechnologyFinancialData(;
+            capital_recovery_period=30,
+            technology_base_year=2025,
+            debt_fraction=0.6,
+            debt_rate=0.04,
+            return_on_equity=0.10,
+            tax_rate=0.21,
+            discount_rate=0.07,
+            inflation_rate=0.02,
+            interest_rate=0.04,
+        ),
         name="demand",
         available=true,
         region=[zone],
@@ -116,7 +129,6 @@ function _retrofit_model(;
 
     template = InvestmentModelTemplate(
         DiscountedCashFlow(
-            0.07,
             Year(2025),
             [
                 (Date(Month(1), Year(2030)), Date(Month(12), Year(2034))),
@@ -151,19 +163,18 @@ function _retrofit_model(;
         BasicDispatch,
         BasicDispatchFeasibility,
     )
-    return InvestmentModel(
+    return DecisionModel{SingleInstanceSolve}(
         template,
-        SingleInstanceSolve,
         portfolio;
         optimizer=HiGHS.Optimizer,
-        portfolio_to_file=false,
+        system_to_file=false,
     )
 end
 
 _retrofit_build_status(m) =
     build!(m; output_dir=mktempdir(; cleanup=true), console_level=Logging.AboveMaxLevel)
 
-const RETROFIT_BUILT = IS.Optimization.ModelBuildStatus.BUILT
+const RETROFIT_BUILT = IOM.ModelBuildStatus.BUILT
 
 function _solve_retrofit(m)
     @test _retrofit_build_status(m) == RETROFIT_BUILT
@@ -290,7 +301,7 @@ end
 @testset "Invalid retrofits fail at build" begin
     # Runs the linking step on a model whose build failed in it
     function link_error(m)
-        @test _retrofit_build_status(m) == IS.Optimization.ModelBuildStatus.FAILED
+        @test _retrofit_build_status(m) == IOM.ModelBuildStatus.FAILED
         template = PSIN.get_template(m)
         return PSIN.link_retrofits!(
             PSIN.get_optimization_container(m),

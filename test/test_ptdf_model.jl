@@ -16,6 +16,9 @@ const TEST_FINANCIAL_DATA = PSIP.TechnologyFinancialData(;
     debt_rate=0.04,
     return_on_equity=0.10,
     tax_rate=0.21,
+    discount_rate=0.07,
+    inflation_rate=0.02,
+    interest_rate=0.04,
 )
 
 function _ptdf_line(
@@ -74,7 +77,7 @@ function _nodal_test_model(
         (Date(Month(1), Year(2035)), Date(Month(12), Year(2039))),
     ]
     template = InvestmentModelTemplate(
-        DiscountedCashFlow(0.07, Year(2025), periods),
+        DiscountedCashFlow(Year(2025), periods),
         OperationalRepresentativeDays(op_days, [365, 365]),
         RepresentativePeriods(Vector{Vector{Dates}}()),
         TransportModel(transport; attributes=attributes),
@@ -195,12 +198,11 @@ function _nodal_test_model(
         )
     end
 
-    return InvestmentModel(
+    return DecisionModel{algorithm}(
         template,
-        algorithm,
         p_5bus;
         optimizer=HiGHS.Optimizer,
-        portfolio_to_file=false,
+        system_to_file=false,
         store_variable_names=true,
     )
 end
@@ -223,8 +225,7 @@ function _two_node_model(transport; kwargs...)
         lines=[("nodal_line", "Node_1", "Node_2", 0.1, "1")],
         kwargs...,
     )
-    @test build!(m; output_dir=mktempdir(; cleanup=true)) ==
-          IS.Optimization.ModelBuildStatus.BUILT
+    @test build!(m; output_dir=mktempdir(; cleanup=true)) == IOM.ModelBuildStatus.BUILT
     return m
 end
 
@@ -296,7 +297,6 @@ function _ptdf_network_data(lines; tol=0.0)
     end
     template = InvestmentModelTemplate(
         DiscountedCashFlow(
-            0.07,
             Year(2025),
             [
                 (Date(Month(1), Year(2030)), Date(Month(12), Year(2034))),
@@ -479,8 +479,7 @@ function _triangle_model(
         attributes=attributes,
         algorithm=algorithm,
     )
-    @test build!(m; output_dir=mktempdir(; cleanup=true)) ==
-          IS.Optimization.ModelBuildStatus.BUILT
+    @test build!(m; output_dir=mktempdir(; cleanup=true)) == IOM.ModelBuildStatus.BUILT
     return m
 end
 
@@ -581,8 +580,7 @@ function _ring_model(
         attributes=attributes,
         algorithm=algorithm,
     )
-    @test build!(m; output_dir=mktempdir(; cleanup=true)) ==
-          IS.Optimization.ModelBuildStatus.BUILT
+    @test build!(m; output_dir=mktempdir(; cleanup=true)) == IOM.ModelBuildStatus.BUILT
     return m
 end
 
@@ -617,7 +615,7 @@ function _test_dc_power_flow(container, branches, in_service; candidates=String[
     else
         JuMP.value.(PSIN.get_variable(container, BranchBuiltVariable(), PSIP.Portfolio))
     end
-    time_mapping = PSIN.get_time_mapping(container)
+    time_mapping = IOM.get_time_mapping(container)
     investment_period = Dict(
         t => PSIN.get_inverse_invest_mapping(time_mapping)[op_ix] for
         (op_ix, slices) in pairs(PSIN.get_consecutive_slices(time_mapping)) for
@@ -738,8 +736,7 @@ end
         candidate_cost=1.0,
         discrete_lines=discrete_lines,
     )
-    @test build!(m; output_dir=mktempdir(; cleanup=true)) ==
-          IS.Optimization.ModelBuildStatus.BUILT
+    @test build!(m; output_dir=mktempdir(; cleanup=true)) == IOM.ModelBuildStatus.BUILT
     _solved_objective(m)
     container = PSIN.get_optimization_container(m)
     built = JuMP.value.(PSIN.get_variable(container, BranchBuiltVariable(), PSIP.Portfolio))
@@ -830,8 +827,7 @@ end
         candidate_cost=1.0,
         discrete_lines=discrete_lines,
     )
-    @test build!(m; output_dir=mktempdir(; cleanup=true)) ==
-          IS.Optimization.ModelBuildStatus.BUILT
+    @test build!(m; output_dir=mktempdir(; cleanup=true)) == IOM.ModelBuildStatus.BUILT
     _solved_objective(m)
     container = PSIN.get_optimization_container(m)
     built = JuMP.value.(PSIN.get_variable(container, BranchBuiltVariable(), PSIP.Portfolio))
@@ -952,7 +948,7 @@ end
         transport;
         output_dir=mktempdir(; cleanup=true),
         console_level=Logging.AboveMaxLevel,
-    ) == IS.Optimization.ModelBuildStatus.FAILED
+    ) == IOM.ModelBuildStatus.FAILED
 end
 
 @testset "Iterative monitoring of a MIP" begin
@@ -1038,7 +1034,7 @@ end
         unknown;
         output_dir=mktempdir(; cleanup=true),
         console_level=Logging.AboveMaxLevel,
-    ) == IS.Optimization.ModelBuildStatus.FAILED
+    ) == IOM.ModelBuildStatus.FAILED
 end
 
 # A congested corridor with an existing line, a continuous candidate running the other way
@@ -1065,8 +1061,7 @@ end
         candidate_cost=1.0,
         discrete_lines=discrete_lines,
     )
-    @test build!(m; output_dir=mktempdir(; cleanup=true)) ==
-          IS.Optimization.ModelBuildStatus.BUILT
+    @test build!(m; output_dir=mktempdir(; cleanup=true)) == IOM.ModelBuildStatus.BUILT
     _solved_objective(m)
     container = PSIN.get_optimization_container(m)
     line_flow = PSIN.get_aux_variables(container)[PSIN.AuxVarKey(LineFlow, PSIP.Portfolio)]
@@ -1082,7 +1077,7 @@ end
             ),
         )
     @test capacity["expansion", 1] > 1.0
-    time_mapping = PSIN.get_time_mapping(container)
+    time_mapping = IOM.get_time_mapping(container)
     period = Dict(
         t => PSIN.get_inverse_invest_mapping(time_mapping)[op_ix] for
         (op_ix, slices) in enumerate(PSIN.get_consecutive_slices(time_mapping)) for
@@ -1149,8 +1144,7 @@ end
         PSIP.CapacityReserveMargin,
         RequirementCapacityReserveMargin,
     )
-    @test build!(m; output_dir=mktempdir(; cleanup=true)) ==
-          IS.Optimization.ModelBuildStatus.BUILT
+    @test build!(m; output_dir=mktempdir(; cleanup=true)) == IOM.ModelBuildStatus.BUILT
     # The corridors entering the area are monitored so that their flows are in the model
     network = PSIN.get_network_data(PSIN.get_transport_model(PSIN.get_template(m)))
     @test network.monitored == Set(["n1_n3", "n2_n3"])

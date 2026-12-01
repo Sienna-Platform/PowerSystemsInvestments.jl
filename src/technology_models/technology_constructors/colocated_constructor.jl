@@ -1,6 +1,6 @@
-## For Co-located Technologies: Solar + Wind + Storage ##
+## For Co-located Technologies: Supply + Storage ##
 function construct_technologies!(
-    container::SingleOptimizationContainer,
+    container::OptimizationContainer,
     p::PSIP.Portfolio,
     names::Vector{String},
     ::ArgumentConstructStage,
@@ -19,8 +19,7 @@ function construct_technologies!(
     # BuildCapacity variables
     add_variable!(container, BuildEnergyCapacity(), devices, B())
     add_variable!(container, BuildPowerCapacity(), devices, B())
-    add_variable!(container, BuildWindCapacity(), devices, B())
-    add_variable!(container, BuildSolarCapacity(), devices, B())
+    add_variable!(container, BuildSupplyCapacity(), devices, B())
     add_variable!(container, BuildInverterCapacity(), devices, B())
 
     # CumulativeCapacity expressions
@@ -43,16 +42,8 @@ function construct_technologies!(
     add_expression!(
         container,
         p,
-        CumulativeWindCapacity(),
-        BuildWindCapacity(),
-        devices,
-        B(),
-    )
-    add_expression!(
-        container,
-        p,
-        CumulativeSolarCapacity(),
-        BuildSolarCapacity(),
+        CumulativeSupplyCapacity(),
+        BuildSupplyCapacity(),
         devices,
         B(),
     )
@@ -68,7 +59,7 @@ function construct_technologies!(
 end
 
 function construct_technologies!(
-    container::SingleOptimizationContainer,
+    container::OptimizationContainer,
     p::PSIP.Portfolio,
     names::Vector{String},
     ::ArgumentConstructStage,
@@ -89,8 +80,7 @@ function construct_technologies!(
     add_variable!(container, ActiveOutPowerVariable(), devices, C())
     add_variable!(container, ActivePowerChargeVariable(), devices, C())
     add_variable!(container, ActivePowerDischargeVariable(), devices, C())
-    add_variable!(container, ActivePowerWindVariable(), devices, C())
-    add_variable!(container, ActivePowerSolarVariable(), devices, C())
+    add_variable!(container, ActivePowerSupplyVariable(), devices, C())
 
     # StateOfChargeVariable
     add_variable!(container, StateOfChargeVariable(), devices, C())
@@ -120,7 +110,7 @@ function construct_technologies!(
 end
 
 function construct_technologies!(
-    container::SingleOptimizationContainer,
+    container::OptimizationContainer,
     p::PSIP.Portfolio,
     names::Vector{String},
     ::ArgumentConstructStage,
@@ -142,7 +132,7 @@ function construct_technologies!(
 end
 
 function construct_technologies!(
-    container::SingleOptimizationContainer,
+    container::OptimizationContainer,
     p::PSIP.Portfolio,
     names::Vector{String},
     ::ModelConstructStage,
@@ -180,16 +170,8 @@ function construct_technologies!(
 
     add_constraints!(
         container,
-        CumulativeWindCapacityLimit(),
-        CumulativeWindCapacity(),
-        devices,
-        B(),
-    )
-
-    add_constraints!(
-        container,
-        CumulativeSolarCapacityLimit(),
-        CumulativeSolarCapacity(),
+        CumulativeSupplyCapacityLimit(),
+        CumulativeSupplyCapacity(),
         devices,
         B(),
     )
@@ -207,7 +189,7 @@ function construct_technologies!(
 end
 
 function construct_technologies!(
-    container::SingleOptimizationContainer,
+    container::OptimizationContainer,
     p::PSIP.Portfolio,
     names::Vector{String},
     ::ModelConstructStage,
@@ -291,22 +273,12 @@ function construct_technologies!(
         C(),
     )
 
-    ##### Solar #####
+    ##### Supply #####
     add_constraints!(
         container,
-        ActivePowerSolarVariableLimitsConstraint(),
-        ActivePowerSolarVariable(),
-        CumulativeSolarCapacity(),
-        devices,
-        C(),
-        tech_model_vector,
-    )
-    ##### Wind #####
-    add_constraints!(
-        container,
-        ActivePowerWindVariableLimitsConstraint(),
-        ActivePowerWindVariable(),
-        CumulativeWindCapacity(),
+        ActivePowerSupplyVariableLimitsConstraint(),
+        ActivePowerSupplyVariable(),
+        CumulativeSupplyCapacity(),
         devices,
         C(),
         tech_model_vector,
@@ -317,7 +289,7 @@ function construct_technologies!(
 end
 
 function construct_technologies!(
-    container::SingleOptimizationContainer,
+    container::OptimizationContainer,
     p::PSIP.Portfolio,
     names::Vector{String},
     ::ModelConstructStage,

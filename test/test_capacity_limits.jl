@@ -6,7 +6,6 @@ const LIMIT_THERMAL = PSIP.SupplyTechnology{PSY.ThermalStandard}
 # Runs the capital stages of one technology type of the two-zone test portfolio
 function _limit_container(p, op_days, tech_type, names)
     capital = DiscountedCashFlow(
-        0.07,
         Year(2025),
         [
             (Date(Month(1), Year(2030)), Date(Month(12), Year(2034))),
@@ -19,8 +18,9 @@ function _limit_container(p, op_days, tech_type, names)
         RepresentativePeriods(Vector{Vector{Dates}}()),
         TransportModel(SingleRegionBalanceModel),
     )
-    container = PSIN.SingleOptimizationContainer(PSIN.Settings(p), JuMP.Model())
-    PSIN.init_optimization_container!(container, template, p)
+    container = PSIN.OptimizationContainer(IOM.Settings(p), JuMP.Model())
+    IOM.init_optimization_container!(container, template, p)
+    IOM.set_time_mapping!(container, PSIN.InvestmentTimeMapping(template))
     transport_model = PSIN.get_transport_model(template)
     PSIN.initialize_system_expressions!(container, transport_model, p)
     models = [
@@ -142,8 +142,7 @@ function _limit_model(limits; existing=false)
     add_component!(sys, generator)
     PSY.set_active_power_limits!(generator, (min=0.0u"MW", max=200.0u"MW"))
 
-    portfolio =
-        Portfolio(sys; financial_data=PortfolioFinancialData(2025, 0.07, 0.02, 0.04))
+    portfolio = Portfolio(sys)
     zone = test_zone("zone")
     PSIP.add_topology!(portfolio, zone)
     gas = LIMIT_THERMAL(;
@@ -169,6 +168,9 @@ function _limit_model(limits; existing=false)
             debt_rate=0.04,
             return_on_equity=0.10,
             tax_rate=0.21,
+            discount_rate=0.07,
+            inflation_rate=0.02,
+            interest_rate=0.04,
         ),
     )
     PSIP.add_technology!(portfolio, gas)
@@ -180,6 +182,17 @@ function _limit_model(limits; existing=false)
         )
     end
     demand = PSIP.ProjectedDemand{PSY.PowerLoad}(;
+        financial_data=TechnologyFinancialData(;
+            capital_recovery_period=30,
+            technology_base_year=2025,
+            debt_fraction=0.6,
+            debt_rate=0.04,
+            return_on_equity=0.10,
+            tax_rate=0.21,
+            discount_rate=0.07,
+            inflation_rate=0.02,
+            interest_rate=0.04,
+        ),
         name="demand",
         available=true,
         region=[zone],
@@ -200,7 +213,6 @@ function _limit_model(limits; existing=false)
 
     template = InvestmentModelTemplate(
         DiscountedCashFlow(
-            0.07,
             Year(2025),
             [
                 (Date(Month(1), Year(2030)), Date(Month(12), Year(2034))),
@@ -227,12 +239,11 @@ function _limit_model(limits; existing=false)
         BasicDispatch,
         BasicDispatchFeasibility,
     )
-    return InvestmentModel(
+    return DecisionModel{SingleInstanceSolve}(
         template,
-        SingleInstanceSolve,
         portfolio;
         optimizer=HiGHS.Optimizer,
-        portfolio_to_file=false,
+        system_to_file=false,
     )
 end
 
@@ -242,7 +253,7 @@ function _solved_builds(m)
         m;
         output_dir=mktempdir(; cleanup=true),
         console_level=Logging.AboveMaxLevel,
-    ) == IS.Optimization.ModelBuildStatus.BUILT
+    ) == IOM.ModelBuildStatus.BUILT
     @test solve!(m) == PSIN.RunStatus.SUCCESSFULLY_FINALIZED
     build = PSIN.get_variable(
         PSIN.get_optimization_container(m),

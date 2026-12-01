@@ -48,7 +48,7 @@ end
 
 # Existing capacity plus the capacity built up to each investment period
 function add_expression!(
-    container::SingleOptimizationContainer,
+    container::OptimizationContainer,
     portfolio::PSIP.Portfolio,
     expression_type::T,
     devices::U,
@@ -59,7 +59,7 @@ function add_expression!(
     V <: InvestmentTechnologyFormulation,
 } where {D <: PSIP.DemandSideTechnology}
     IS.@assert_op length(devices) > 0
-    time_steps = get_investment_time_steps(get_time_mapping(container))
+    time_steps = get_investment_time_steps(IOM.get_time_mapping(container))
     tech_model = string(V)
     build = get_variable(container, BuildCapacity(), D, tech_model)
     expression = add_expression_container!(
@@ -84,7 +84,7 @@ end
 
 # Containers of the variable cost and the product revenue of each technology, for results
 function add_expression!(
-    container::SingleOptimizationContainer,
+    container::OptimizationContainer,
     expression_type::T,
     devices::U,
     formulation::V,
@@ -98,7 +98,7 @@ function add_expression!(
         expression_type,
         D,
         PSIP.get_name.(devices),
-        get_time_steps(get_time_mapping(container)),
+        get_time_steps(IOM.get_time_mapping(container)),
         meta=string(V),
     )
     return
@@ -106,7 +106,7 @@ end
 
 # Consumption is withdrawn from the energy balance of its region
 function add_to_expression!(
-    container::SingleOptimizationContainer,
+    container::OptimizationContainer,
     expression_type::T,
     ::V,
     devices::U,
@@ -121,7 +121,7 @@ function add_to_expression!(
     IS.@assert_op length(devices) > 0
     expression = get_expression(container, T(), PSIP.Portfolio)
     consumption = get_variable(container, V(), D, string(S))
-    for d in devices, t in get_operational_time_steps(get_time_mapping(container))
+    for d in devices, t in get_operational_time_steps(IOM.get_time_mapping(container))
         JuMP.add_to_expression!(
             expression[_balance_region(transport_model, d), t],
             get_expression_multiplier(T(), V(), d, formulation),
@@ -135,7 +135,7 @@ end
 # expression `expression_at(t)`
 function _add_end_use_consumption!(
     expression_at::Function,
-    container::SingleOptimizationContainer,
+    container::OptimizationContainer,
     d::PSIP.DemandSideTechnology,
     formulation::OperationsTechnologyFormulation,
     time_steps,
@@ -161,7 +161,7 @@ end
 
 # Consumption is between min_power and all of the capacity installed in the period
 function add_constraints!(
-    container::SingleOptimizationContainer,
+    container::OptimizationContainer,
     ::T,
     ::V,
     devices::U,
@@ -174,7 +174,7 @@ function add_constraints!(
     U <: Vector{D},
     X <: TechnologyModel,
 } where {D <: PSIP.DemandSideTechnology}
-    time_mapping = get_time_mapping(container)
+    time_mapping = IOM.get_time_mapping(container)
     time_steps = get_operational_time_steps(time_mapping)
     tech_model = string(S)
     names = PSIP.get_name.(devices)
@@ -216,7 +216,7 @@ end
 
 # Consumption changes by at most the ramp limits (fraction of capacity per hour) between steps
 function add_constraints!(
-    container::SingleOptimizationContainer,
+    container::OptimizationContainer,
     ::T,
     ::V,
     devices::U,
@@ -229,7 +229,7 @@ function add_constraints!(
     U <: Vector{D},
     X <: TechnologyModel,
 } where {D <: PSIP.DemandSideTechnology}
-    time_mapping = get_time_mapping(container)
+    time_mapping = IOM.get_time_mapping(container)
     time_steps = get_operational_time_steps(time_mapping)
     tech_model = string(S)
     names = PSIP.get_name.(devices)
@@ -280,7 +280,7 @@ end
 ############### Objective Function ###############
 
 function objective_function!(
-    container::SingleOptimizationContainer,
+    container::OptimizationContainer,
     devices::Vector{T},
     formulation::B,
 ) where {T <: PSIP.DemandSideTechnology, B <: InvestmentTechnologyFormulation}
@@ -291,7 +291,7 @@ function objective_function!(
 end
 
 function objective_function!(
-    container::SingleOptimizationContainer,
+    container::OptimizationContainer,
     devices::Vector{T},
     formulation::C,
 ) where {T <: PSIP.DemandSideTechnology, C <: EndUseDispatch}
@@ -308,7 +308,7 @@ function objective_function!(
 end
 
 function add_variable_cost!(
-    container::SingleOptimizationContainer,
+    container::OptimizationContainer,
     ::U,
     devices::Vector{T},
     ::V,
@@ -330,7 +330,7 @@ end
 # Value of the product, price / technology_efficiency per MWh consumed, weighted and
 # discounted as the variable cost
 function add_product_revenue!(
-    container::SingleOptimizationContainer,
+    container::OptimizationContainer,
     ::U,
     devices::Vector{T},
     ::V,
