@@ -637,7 +637,7 @@ function _corridor_loading(container::SingleOptimizationContainer, network::PTDF
 
     for corridor in network.merged_corridors
         ratio, excess = 0.0, -Inf
-        for op_ix in get_operational_indexes(time_mapping)
+        for op_ix in get_all_indexes(time_mapping)
             period = inverse_invest_mapping[op_ix]
             limit =
                 corridor.fixed_capacity + sum(
@@ -698,7 +698,7 @@ function calculate_network_values!(
             _arc(_technology(portfolio, line)) == corridor.arc ? 1.0 : -1.0 for
             line in lines
         ]
-        for op_ix in get_operational_indexes(time_mapping)
+        for op_ix in get_all_indexes(time_mapping)
             period = inverse_invest_mapping[op_ix]
             shares = [
                 [_capacity_value(capacities, l, period) for l in corridor.expandable_lines]

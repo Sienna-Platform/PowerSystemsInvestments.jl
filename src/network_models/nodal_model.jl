@@ -4,7 +4,6 @@ function _add_balance_slacks!(
     nodes::Vector{String},
 ) where {U <: PSIP.Portfolio}
     time_mapping = get_time_mapping(container)
-    time_steps = get_time_steps(time_mapping)
     expressions = get_expression(container, EnergyBalance(), U)
     jump_model = get_jump_model(container)
     # Weighted like a variable cost
@@ -26,9 +25,12 @@ function _add_balance_slacks!(
         end
     end
     store_names = get_store_variable_names(get_settings(container))
-    slack_up = add_variable_container!(container, BalanceSlackUp(), U, nodes, time_steps)
-    slack_dn = add_variable_container!(container, BalanceSlackDown(), U, nodes, time_steps)
-    for t in time_steps, n in nodes
+    operational_steps = get_operational_time_steps(time_mapping)
+    slack_up =
+        add_variable_container!(container, BalanceSlackUp(), U, nodes, operational_steps)
+    slack_dn =
+        add_variable_container!(container, BalanceSlackDown(), U, nodes, operational_steps)
+    for t in operational_steps, n in nodes
         up_name = ""
         dn_name = ""
         if store_names
@@ -41,10 +43,7 @@ function _add_balance_slacks!(
         slack_dn[n, t] = dn
         JuMP.add_to_expression!(expressions[n, t], up)
         JuMP.add_to_expression!(expressions[n, t], -1.0, dn)
-        add_to_objective_operations_expression!(
-            container,
-            (up + dn) * get(penalty, t, BALANCE_SLACK_PENALTY),
-        )
+        add_to_objective_operations_expression!(container, (up + dn) * penalty[t])
     end
     return
 end
@@ -64,15 +63,5 @@ function add_constraints!(
     for t in time_steps, n in nodes
         constraint[n, t] = JuMP.@constraint(jump_model, expressions[n, t] == 0)
     end
-    return
-end
-
-function add_constraints!(
-    container::SingleOptimizationContainer,
-    ::Type{T},
-    port::U,
-) where {T <: NodalBalanceFeasibilityConstraint, U <: PSIP.Portfolio}
-    nodes = PSIP.get_name.(PSIP.get_regions(PSIP.Node, port))
-    _add_feasibility_constraints!(container, T, U, nodes)
     return
 end

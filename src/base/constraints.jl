@@ -65,12 +65,6 @@ struct ColocatedInternalBalanceConstraint <: ISOPT.ConstraintType end
 
 struct EnergyBalanceConstraint <: ISOPT.ConstraintType end
 
-struct SingleRegionBalanceFeasibilityConstraint <: ISOPT.ConstraintType end
-
-struct MultiRegionBalanceFeasibilityConstraint <: ISOPT.ConstraintType end
-
-struct CommittedCapacityLimitConstraint <: OperationVariableLimitsConstraintType end
-
 struct MinimumUpTimeConstraint <: OperationVariableLimitsConstraintType end
 
 struct MinimumDownTimeConstraint <: OperationVariableLimitsConstraintType end
@@ -78,8 +72,6 @@ struct MinimumDownTimeConstraint <: OperationVariableLimitsConstraintType end
 struct RampRateConstraint <: OperationVariableLimitsConstraintType end
 
 struct CommittedCapacityTrackingConstraint <: OperationVariableLimitsConstraintType end
-
-struct NodalBalanceFeasibilityConstraint <: ISOPT.ConstraintType end
 
 ### Requirement Constraints ###
 

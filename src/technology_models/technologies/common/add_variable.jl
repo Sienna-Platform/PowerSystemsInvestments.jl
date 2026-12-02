@@ -55,7 +55,7 @@ function add_variable!(
     )
     store_names = get_store_variable_names(get_settings(container))
 
-    for t in time_steps, d in devices, name in get_variable_names(d)
+    for d in devices, name in get_variable_names(d), t in time_steps
         base_name = ""
         if store_names
             base_name = "$(T)_$(D)_{$(name), $(t)}"
@@ -103,7 +103,7 @@ function add_variable!(
     )
     store_names = get_store_variable_names(get_settings(container))
 
-    for t in time_steps, d in devices, name in get_variable_names(d)
+    for d in devices, name in get_variable_names(d), t in time_steps
         base_name = ""
         if store_names
             base_name = "$(T)_$(D)_{$(name), $(t)}"
@@ -146,7 +146,7 @@ function add_variable!(
     )
     store_names = get_store_variable_names(get_settings(container))
 
-    for t in time_steps, d in devices, name in get_variable_names(d)
+    for d in devices, name in get_variable_names(d), t in time_steps
         base_name = ""
         if store_names
             base_name = "$(T)_$(D)_{$(name), $(t)}"
@@ -189,7 +189,7 @@ function add_variable!(
     )
     store_names = get_store_variable_names(get_settings(container))
 
-    for t in time_steps, d in devices, name in get_variable_names(d)
+    for d in devices, name in get_variable_names(d), t in time_steps
         base_name = ""
         if store_names
             base_name = "$(T)_$(D)_{$(name), $(t)}"
