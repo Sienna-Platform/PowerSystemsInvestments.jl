@@ -42,6 +42,18 @@ end
         PSIN.ContinuousThermalCommitment,
         PSIN.BasicDispatchFeasibility,
     ) isa PSIN.TechnologyModel
+    @test_throws ArgumentError PSIN.TechnologyModel(
+        PSIP.SupplyTechnology{PSY.ThermalStandard},
+        PSIN.ContinuousInvestment,
+        PSIN.BasicDispatchWithBudget,
+        PSIN.BasicDispatchFeasibility,
+    )
+    @test PSIN.TechnologyModel(
+        PSIP.SupplyTechnology{PSY.HydroDispatch},
+        PSIN.ContinuousInvestment,
+        PSIN.BasicDispatchWithBudget,
+        PSIN.BasicDispatchFeasibility,
+    ) isa PSIN.TechnologyModel
 end
 
 @testset "Operational weights check" begin

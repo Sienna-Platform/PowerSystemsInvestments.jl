@@ -58,6 +58,9 @@ should_write_resulting_value(::Type{WeightedEnergyDemand}) = true
 should_write_resulting_value(::Type{WeightedEnergyShareGeneration}) = true
 should_write_resulting_value(::Type{WeightedEnergyShareDemand}) = true
 
+should_write_resulting_value(::Type{CapitalCostExpression}) = true
+should_write_resulting_value(::Type{FixedOperationModelCost}) = true
+should_write_resulting_value(::Type{VariableOMCost}) = true
 should_write_resulting_value(::Type{FuelConsumptionExpression}) = true
 should_write_resulting_value(::Type{FuelCost}) = true
 should_write_resulting_value(::Type{StartUpCost}) = true

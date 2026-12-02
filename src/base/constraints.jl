@@ -58,8 +58,6 @@ struct ColocatedInternalBalanceConstraint <: ISOPT.ConstraintType end
 
 struct EnergyBalanceConstraint <: ISOPT.ConstraintType end
 
-struct CommittedCapacityLimitConstraint <: OperationVariableLimitsConstraintType end
-
 struct MinimumUpTimeConstraint <: OperationVariableLimitsConstraintType end
 
 struct MinimumDownTimeConstraint <: OperationVariableLimitsConstraintType end

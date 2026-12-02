@@ -133,6 +133,13 @@
         @test Set(keys(values_getter(res))) == expected_keys
         @test Set(names_getter(res)) == Set(names_getter(m))
     end
+    for expression_type in
+        (PSIN.CapitalCostExpression, PSIN.FixedOperationModelCost, PSIN.VariableOMCost)
+        @test any(
+            k -> IS.Optimization.get_entry_type(k) == expression_type,
+            list_expression_keys(res),
+        )
+    end
     @test isempty(get_parameter_values(res))
     @test isempty(list_parameter_keys(res))
     @test isempty(list_parameter_names(res))

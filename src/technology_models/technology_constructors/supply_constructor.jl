@@ -205,15 +205,6 @@ function construct_technologies!(
 
     add_constraints!(
         container,
-        CommittedCapacityLimitConstraint(),
-        CommittedCapacityVariable(),
-        devices,
-        C(),
-        tech_model_vector,
-    )
-
-    add_constraints!(
-        container,
         MinimumUpTimeConstraint(),
         CommittedCapacityVariable(),
         devices,
