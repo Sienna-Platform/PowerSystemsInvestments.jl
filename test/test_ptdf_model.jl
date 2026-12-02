@@ -1044,6 +1044,12 @@ end
 
         @test coefficient ≈ ptdf[branch, node]
     end
+    for relative_tol in (-0.1, 1.0)
+        @test_throws ArgumentError _ptdf_network_data(
+            [("ab", "A", "B", ContinuousInvestment, (;))];
+            relative_tol=relative_tol,
+        )
+    end
 end
 
 @testset "Iterative monitoring" begin

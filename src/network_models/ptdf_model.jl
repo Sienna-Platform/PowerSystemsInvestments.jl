@@ -50,13 +50,12 @@ function _add_flow_variable!(
     max_flow,
 )
     jump_model = get_jump_model(container)
-    store_names = get_store_variable_names(get_settings(container))
     for t in get_time_steps(get_time_mapping(container))
         variable[name, t] = JuMP.@variable(
             jump_model,
             lower_bound = -max_flow,
             upper_bound = max_flow,
-            base_name = store_names ? "FlowActivePower_{$(name), $(t)}" : ""
+            base_name = "FlowActivePower_{$(name), $(t)}"
         )
     end
     return
@@ -106,12 +105,11 @@ function add_variable!(
     names = first.(_virtual_branches(network))
     variable = add_variable_container!(container, T(), U, names, time_steps)
     jump_model = get_jump_model(container)
-    store_names = get_store_variable_names(get_settings(container))
     for name in names, t in time_steps
         variable[name, t] = JuMP.@variable(
             jump_model,
             binary = true,
-            base_name = store_names ? "BranchBuilt_{$(name), $(t)}" : ""
+            base_name = "BranchBuilt_{$(name), $(t)}"
         )
     end
     return
@@ -127,12 +125,9 @@ function add_variable!(
     names = first.(_virtual_branches(network))
     variable = add_variable_container!(container, T(), U, names, time_steps)
     jump_model = get_jump_model(container)
-    store_names = get_store_variable_names(get_settings(container))
     for name in names, t in time_steps
-        variable[name, t] = JuMP.@variable(
-            jump_model,
-            base_name = store_names ? "VirtualTransaction_{$(name), $(t)}" : ""
-        )
+        variable[name, t] =
+            JuMP.@variable(jump_model, base_name = "VirtualTransaction_{$(name), $(t)}")
     end
     return
 end

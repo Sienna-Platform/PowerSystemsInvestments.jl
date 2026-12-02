@@ -1597,3 +1597,20 @@ end
         @test JuMP.coefficient(objective, dispatch["cheap_thermal", t]) ≈ expected
     end
 end
+
+@testset "Technology and line models need unique names" begin
+    m = thermal_test_model(BasicDispatch)
+    set_technology_model!(
+        PSIN.get_template(m),
+        ["cheap_thermal"],
+        PSIP.AggregateTransportTechnology{PSY.ACBranch},
+        ContinuousInvestment,
+        BasicDispatch,
+        BasicDispatchFeasibility,
+    )
+    build_log = build_expecting_failure(m)
+    @test occursin(
+        "Names used by more than one technology or line model: cheap_thermal",
+        build_log,
+    )
+end

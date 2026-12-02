@@ -150,8 +150,6 @@ function _add_corridors!(
         return
     end
     variables = JuMP.all_variables(jump_model)
-    constraints =
-        JuMP.all_constraints(jump_model; include_variable_in_set_constraints=false)
     basis = nothing
     if is_milp(container)
         values = JuMP.value.(variables)
@@ -163,6 +161,8 @@ function _add_corridors!(
                 1
         end
     else
+        constraints =
+            JuMP.all_constraints(jump_model; include_variable_in_set_constraints=false)
         try
             basis = (
                 Dict(
