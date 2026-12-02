@@ -231,7 +231,7 @@ function add_to_expression!(
     S <: Union{BasicDispatch, BasicDispatchWithBudget},
     T <: EnergyBalance,
     U <: Vector{D},
-    V <: MultiRegionBalanceModel,
+    V <: Union{MultiRegionBalanceModel, NodalBalanceModel},
 } where {D <: PSIP.SupplyTechnology}
     IS.@assert_op length(devices) > 0
     time_mapping = get_time_mapping(container)
@@ -244,40 +244,6 @@ function add_to_expression!(
     for d in devices, (name, region) in get_variable_names_and_regions(d), t in time_steps
         _add_to_jump_expression!(
             expression[region, t],
-            variable[name, t],
-            get_variable_multiplier(W(), D, S()),
-        )
-    end
-
-    return
-end
-
-function add_to_expression!(
-    container::SingleOptimizationContainer,
-    expression_type::T,
-    devices::U,
-    formulation::S,
-    transport_model::TransportModel{V},
-) where {
-    S <: Union{BasicDispatch, BasicDispatchWithBudget},
-    T <: EnergyBalance,
-    U <: Vector{D},
-    V <: NodalBalanceModel,
-} where {D <: PSIP.SupplyTechnology}
-    IS.@assert_op length(devices) > 0
-    time_mapping = get_time_mapping(container)
-    time_steps = get_time_steps(time_mapping)
-    tech_model = string(S)
-
-    W = ActivePowerVariable
-    variable = get_variable(container, W(), D, tech_model)
-    expression = get_expression(container, T(), PSIP.Portfolio)
-    for d in devices,
-        (name, node_name) in get_variable_names_and_regions(d),
-        t in time_steps
-
-        _add_to_jump_expression!(
-            expression[node_name, t],
             variable[name, t],
             get_variable_multiplier(W(), D, S()),
         )
@@ -416,17 +382,19 @@ function add_constraints!(
         tech_model = tech_model_vector[ix]
         inv_model = string(get_investment_formulation(tech_model))
         installed_cap = get_expression(container, CumulativeCapacity(), D, inv_model)
-        for name in get_variable_names(d), op_ix in operational_indexes
+        for op_ix in operational_indexes
             time_slices = consecutive_slices[op_ix]
             time_series = retrieve_ops_time_series(d, op_ix, time_mapping)
             ts_data = TimeSeries.values(time_series.data)
             time_step_inv = inverse_invest_mapping[op_ix]
-            for (ix, t) in enumerate(time_slices)
-                con_ub[name, t] = JuMP.@constraint(
-                    get_jump_model(container),
-                    active_power[name, t] <=
-                    ts_data[ix] * installed_cap[name, time_step_inv]
-                )
+            for name in get_variable_names(d)
+                for (ix, t) in enumerate(time_slices)
+                    con_ub[name, t] = JuMP.@constraint(
+                        get_jump_model(container),
+                        active_power[name, t] <=
+                        ts_data[ix] * installed_cap[name, time_step_inv]
+                    )
+                end
             end
         end
     end
@@ -691,17 +659,19 @@ function add_constraints!(
         tech_model_d = tech_model_vector[ix]
         inv_model = string(get_investment_formulation(tech_model_d))
         installed_cap = get_expression(container, CumulativeCapacity(), D, inv_model)
-        for name in get_variable_names(d), op_ix in operational_indexes
+        for op_ix in operational_indexes
             time_slices = consecutive_slices[op_ix]
             time_step_inv = inverse_invest_mapping[op_ix]
             budget_ts = retrieve_ops_time_series(d, op_ix, time_mapping, "ops_hydro_budget")
             budget_vals = TimeSeries.values(budget_ts.data)
             total_budget_fraction = sum(budget_vals)
-            con_budget[name, op_ix] = JuMP.@constraint(
-                get_jump_model(container),
-                sum(active_power[name, t] for t in time_slices) <=
-                installed_cap[name, time_step_inv] * total_budget_fraction
-            )
+            for name in get_variable_names(d)
+                con_budget[name, op_ix] = JuMP.@constraint(
+                    get_jump_model(container),
+                    sum(active_power[name, t] for t in time_slices) <=
+                    installed_cap[name, time_step_inv] * total_budget_fraction
+                )
+            end
         end
     end
     return
