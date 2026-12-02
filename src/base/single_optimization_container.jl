@@ -1011,33 +1011,6 @@ function get_all_variable_keys(container::SingleOptimizationContainer)
     return var_index
 end
 
-function check_duplicate_names(
-    names::Vector{String},
-    container::SingleOptimizationContainer,
-    variable_type::T,
-    tech_type::Type{D},
-    meta=IS.Optimization.CONTAINER_KEY_EMPTY_META,
-) where {T <: ISOPT.VariableType, D <: PSIP.Technology}
-    duplicate = false
-    n = ""
-    try
-        variable = get_variable(container, variable_type, tech_type)
-        ax = axes(variable)
-        for name in names
-            if (name * meta in ax[1])
-                duplicate = true
-                n = name
-            end
-        end
-    catch
-        true
-    end
-
-    if duplicate
-        throw(ArgumentError("$n is already being used with another technology model"))
-    end
-end
-
 function serialize_metadata!(container::SingleOptimizationContainer, output_dir::String)
     for key in Iterators.flatten((
         keys(container.constraints),
