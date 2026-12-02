@@ -108,6 +108,8 @@ function PTDFNetworkData(
     min_voltage::Float64=0.0,
     monitor_iteratively::Bool=false,
 )
+    0.0 <= relative_tol < 1.0 ||
+        throw(ArgumentError("\"relative_tol\" = $relative_tol must be in [0, 1)"))
     corridors = CorridorLines()
     transport_lines = Set{String}()
     for (model, names) in get_branch_models(template)
