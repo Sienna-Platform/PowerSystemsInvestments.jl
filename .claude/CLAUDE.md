@@ -50,6 +50,7 @@ The investment formulations a technology accepts are listed by `_supported_inves
 ## Conventions / gotchas
 
 - Investment models run in **natural units** — `get_problem_base_power` returns `1.0`; there is no per-unit base power.
+- Feasibility periods (`RepresentativePeriods`) are stress days dispatched like operational days with zero weight: every operational constraint, including demand in `EnergyBalance`, loops over `get_all_indexes` / `get_time_steps`, while costs and weighted (annual) expressions use `get_operational_indexes`. Demand must be served on them, so balance slacks only exist at operational time steps. The feasibility formulations and the `FeasibilityModel` construct stage are kept for future use but add nothing.
 - Build inputs are a `PSIP.Portfolio`, not a PSY `System`.
 - Template model dicts are keyed by the model object (`Dict{TechnologyModel, Vector{String}}`, `Dict{RequirementModel, Vector{String}}`); models are compared by identity, so use the name maps above instead of looking a model up by value.
 - Operational weights (`OperationalRepresentativeDays`) are per-year: the weighted duration of each investment period's slices adds up to one year (e.g. `365` for a single representative day). The period length comes from the capital model and is applied when costs are discounted; `check_operational_weights` warns at build time otherwise.

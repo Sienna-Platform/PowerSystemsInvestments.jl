@@ -88,7 +88,7 @@ function _expected_capital_coefficients(container, tech, proportional_term)
     crp = PSIP.get_capital_recovery_period(fin)
     tech_base_year = PSIP.get_technology_base_year(fin)
 
-    capital_recovery_factor = wacc / (1 - (1 + wacc)^(-(crp)))
+    capital_recovery_factor = iszero(wacc) ? 1 / crp : wacc / (1 - (1 + wacc)^(-(crp)))
     lump_amortized_payments = (1 - (1 + discount_rate)^(-(crp))) / discount_rate
     dollars_to_base_year = (1.0 + inflation_rate)^(-(tech_base_year - base_year))
     amortized_proportional_term =
@@ -358,5 +358,41 @@ end
         for (c, e) in zip(ic_coef, ic_expected)
             @test c ≈ e
         end
+    end
+
+    @testset "Zero WACC recovers the capital cost evenly over the recovery period" begin
+        p, op_days = test_2_zone_portfolio()
+        template, capital = _capital_cost_template(op_days)
+        tm = PSIN.TechnologyModel(
+            tech_type,
+            PSIN.ContinuousInvestment,
+            PSIN.BasicDispatch,
+            PSIN.BasicDispatchFeasibility,
+        )
+        cheap = PSIP.get_technology(tech_type, p, "cheap_thermal")
+        fin = PSIP.get_financial_data(cheap)
+        PSIP.set_financial_data!(
+            cheap,
+            PSIP.TechnologyFinancialData(;
+                capital_recovery_period=PSIP.get_capital_recovery_period(fin),
+                technology_base_year=PSIP.get_technology_base_year(fin),
+                debt_fraction=PSIP.get_debt_fraction(fin),
+                debt_rate=0.0,
+                return_on_equity=0.0,
+                tax_rate=PSIP.get_tax_rate(fin),
+            ),
+        )
+        @test PSIP.get_wacc(PSIP.get_financial_data(cheap)) == 0.0
+        container =
+            _build_capital_container(p, template, capital, tech_type, tm, ["cheap_thermal"])
+        coef = _capital_coefficients(
+            container,
+            PSIN.BuildCapacity(),
+            tech_type,
+            "cheap_thermal",
+        )
+        slope = _curve_slope(PSIP.get_capital_cost(PSIP.get_capital_costs(cheap)))
+        @test all(isfinite, coef)
+        @test coef ≈ _expected_capital_coefficients(container, cheap, slope)
     end
 end

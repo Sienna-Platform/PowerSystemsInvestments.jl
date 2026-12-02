@@ -60,15 +60,6 @@ function construct_technologies!(
     D <: FeasibilityTechnologyFormulation,
     X <: TechnologyModel,
 }
-    devices = [PSIP.get_technology(T, p, n) for n in names]
-    add_to_expression!(
-        container,
-        FeasibilityImportCapacity(),
-        devices,
-        D(),
-        transport_model,
-        tech_model_vector,
-    )
     return
 end
 
