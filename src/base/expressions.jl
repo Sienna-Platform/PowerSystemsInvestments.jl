@@ -27,12 +27,20 @@ struct CumulativeWindCapacity <: CumulativeInvestmentExpressionType end
 struct CumulativeSolarCapacity <: CumulativeInvestmentExpressionType end
 struct CumulativeInverterCapacity <: CumulativeInvestmentExpressionType end
 
-struct CapitalCost <: InvestmentExpressionType end
+struct CapitalCostExpression <: InvestmentExpressionType end
 struct FixedOperationModelCost <: InvestmentExpressionType end
 
 struct TotalCapitalCost <: ISOPT.ExpressionType end
 
 struct VariableOMCost <: OperationsExpressionType end
+
+struct FuelConsumptionExpression <: OperationsExpressionType end
+
+struct FuelCost <: OperationsExpressionType end
+
+struct StartUpCost <: OperationsExpressionType end
+
+struct ShutDownCost <: OperationsExpressionType end
 
 should_write_resulting_value(::Type{CapacityAdditions}) = true
 should_write_resulting_value(::Type{PowerCapacityAdditions}) = true
@@ -49,6 +57,14 @@ should_write_resulting_value(::Type{WeightedEnergyGeneration}) = true
 should_write_resulting_value(::Type{WeightedEnergyDemand}) = true
 should_write_resulting_value(::Type{WeightedEnergyShareGeneration}) = true
 should_write_resulting_value(::Type{WeightedEnergyShareDemand}) = true
+
+should_write_resulting_value(::Type{CapitalCostExpression}) = true
+should_write_resulting_value(::Type{FixedOperationModelCost}) = true
+should_write_resulting_value(::Type{VariableOMCost}) = true
+should_write_resulting_value(::Type{FuelConsumptionExpression}) = true
+should_write_resulting_value(::Type{FuelCost}) = true
+should_write_resulting_value(::Type{StartUpCost}) = true
+should_write_resulting_value(::Type{ShutDownCost}) = true
 
 is_operation_entry(::Type{<:OperationsExpressionType}) = true
 is_operation_entry(::Type{<:InvestmentExpressionType}) = false

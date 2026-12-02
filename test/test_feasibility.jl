@@ -40,6 +40,7 @@ function _feasibility_model(
     demand_names,
     branches;
     storage=false,
+    thermal_formulation=BasicDispatch,
 )
     periods = [
         (Date(Month(1), Year(2030)), Date(Month(12), Year(2034))),
@@ -64,7 +65,7 @@ function _feasibility_model(
         ["cheap_thermal", "expensive_thermal"],
         PSIP.SupplyTechnology{PSY.ThermalStandard},
         ContinuousInvestment,
-        BasicDispatch,
+        thermal_formulation,
         BasicDispatchFeasibility,
     )
     set_technology_model!(
@@ -197,6 +198,48 @@ end
     )
     # Wind is limited by the feasibility day's capacity factor
     @test JuMP.normalized_coefficient(wind_limit["wind", t], wind_build["wind", 1]) == -0.3
+    @test solve!(m) == PSIN.RunStatus.SUCCESSFULLY_FINALIZED
+end
+
+@testset "Feasibility periods with thermal commitment" begin
+    p, op_days = _feasibility_portfolio()
+    m = _feasibility_model(
+        p,
+        op_days,
+        TransportModel(SingleRegionBalanceModel, use_slacks=false),
+        ["demand1"],
+        [];
+        thermal_formulation=ContinuousThermalCommitment,
+    )
+    container = PSIN.get_optimization_container(m)
+    t = _first_feasibility_step(container)
+    thermal_type = PSIP.SupplyTechnology{PSY.ThermalStandard}
+    meta = string(ContinuousThermalCommitment)
+    committed =
+        PSIN.get_variable(container, PSIN.CommittedCapacityVariable(), thermal_type, meta)
+    build = PSIN.get_variable(
+        container,
+        PSIN.BuildCapacity(),
+        thermal_type,
+        "ContinuousInvestment",
+    )
+    min_down =
+        PSIN.get_constraint(container, PSIN.MinimumDownTimeConstraint(), thermal_type, meta)
+    @test JuMP.normalized_coefficient(
+        min_down["cheap_thermal", t],
+        build["cheap_thermal", 1],
+    ) < 0.0
+    tracking = PSIN.get_constraint(
+        container,
+        PSIN.CommittedCapacityTrackingConstraint(),
+        thermal_type,
+        meta,
+    )
+    # The feasibility day is cyclic like the operational days
+    @test JuMP.normalized_coefficient(
+        tracking["cheap_thermal", t],
+        committed["cheap_thermal", t + length(FEASIBILITY_DAY) - 1],
+    ) == -1.0
     @test solve!(m) == PSIN.RunStatus.SUCCESSFULLY_FINALIZED
 end
 
