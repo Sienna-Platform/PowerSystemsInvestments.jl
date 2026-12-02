@@ -276,6 +276,23 @@ end
     )
     @test JuMP.normalized_rhs(balance["Node_2", t]) == FEASIBILITY_DEMAND
     @test JuMP.normalized_coefficient(balance["Node_2", t], flow["line", t]) == 1.0
+    line_build = PSIN.get_variable(
+        container,
+        PSIN.BuildCapacity(),
+        branch_type,
+        "ContinuousInvestment",
+    )[
+        "line",
+        1,
+    ]
+    for (constraint_type, coefficient) in (
+        (PSIN.FlowActivePowerLowerBoundConstraint(), 1.0),
+        (PSIN.FlowActivePowerUpperBoundConstraint(), -1.0),
+    )
+        limit =
+            PSIN.get_constraint(container, constraint_type, branch_type, "BasicDispatch")
+        @test JuMP.normalized_coefficient(limit["line", t], line_build) == coefficient
+    end
     @test solve!(m) == PSIN.RunStatus.SUCCESSFULLY_FINALIZED
     line_capacity = filter(
         r -> r.name == "line" && r.time_index == 1,

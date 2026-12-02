@@ -383,17 +383,15 @@ function add_constraints!(
     tech_model = string(S)
     device_names = PSIP.get_name.(devices)
 
-    con_ub = add_constraints_container!(
+    con_lb = add_constraints_container!(
         container,
-        T(),
+        FlowActivePowerLowerBoundConstraint(),
         D,
         device_names,
         time_steps,
         meta=tech_model,
     )
-
-    # Create second constraint container for upper bounds using different constraint type
-    con_ub_upper = add_constraints_container!(
+    con_ub = add_constraints_container!(
         container,
         FlowActivePowerUpperBoundConstraint(),
         D,
@@ -416,13 +414,11 @@ function add_constraints!(
             time_slices = consecutive_slices[op_ix]
             time_step_inv = inverse_invest_mapping[op_ix]
             for t in time_slices
-                # Lower bound: flow >= -capacity
-                con_ub[name, t] = JuMP.@constraint(
+                con_lb[name, t] = JuMP.@constraint(
                     get_jump_model(container),
                     variable[name, t] >= -installed_cap_inv[name, time_step_inv]
                 )
-                # Upper bound: flow <= capacity
-                con_ub_upper[name, t] = JuMP.@constraint(
+                con_ub[name, t] = JuMP.@constraint(
                     get_jump_model(container),
                     variable[name, t] <= installed_cap_inv[name, time_step_inv]
                 )

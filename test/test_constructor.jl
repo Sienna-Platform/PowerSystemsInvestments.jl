@@ -56,8 +56,8 @@ end
 end
 
 @testset "Time series checks" begin
-    # Every operational time series, including the hydro budget, must have one value per time
-    # step of its representative period, starting at its first time stamp.
+    # Every operational time series, including the hydro budget, must have the time stamps of
+    # its representative period.
     p, op_days = test_hydro_portfolio()
     hydro = PSIP.get_technology(PSIP.SupplyTechnology{PSY.HydroDispatch}, p, "hydro")
     demand = PSIP.get_technology(PSIP.DemandRequirement{PSY.PowerLoad}, p, "demand")
@@ -74,19 +74,20 @@ end
 
     later_day =
         PSIN.TimeMapping(periods, [op_days[1] .+ Hour(1), op_days[2]], no_feasibility)
-    @test_throws "starts at" PSIN.retrieve_ops_time_series(
-        hydro,
-        1,
-        later_day,
-        "ops_hydro_budget",
-    )
     shorter_day = PSIN.TimeMapping(periods, [op_days[1][1:12], op_days[2]], no_feasibility)
-    @test_throws "has 24 values but representative period 1 has 12 time steps" PSIN.retrieve_ops_time_series(
-        hydro,
-        1,
-        shorter_day,
-        "ops_hydro_budget",
+    half_hourly_day = PSIN.TimeMapping(
+        periods,
+        [collect(range(first(op_days[1]); step=Minute(30), length=24)), op_days[2]],
+        no_feasibility,
     )
+    for time_mapping in (later_day, shorter_day, half_hourly_day)
+        @test_throws IS.DataFormatError PSIN.retrieve_ops_time_series(
+            hydro,
+            1,
+            time_mapping,
+            "ops_hydro_budget",
+        )
+    end
 end
 
 @testset "Constructor" begin
