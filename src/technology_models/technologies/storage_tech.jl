@@ -16,8 +16,6 @@ get_expression_multiplier(::EnergyBalance, ::ActiveOutPowerVariable, ::PSIP.Stor
 get_expression_multiplier(::EnergyBalance, ::ActiveInPowerVariable, ::PSIP.StorageTechnology, ::OperationsTechnologyFormulation) = -1.0
 get_expression_multiplier(::WeightedEnergyGeneration, ::ActiveOutPowerVariable, ::PSIP.StorageTechnology, ::OperationsTechnologyFormulation) = 1.0
 get_expression_multiplier(::WeightedEnergyGeneration, ::ActiveInPowerVariable, ::PSIP.StorageTechnology, ::OperationsTechnologyFormulation) = -1.0
-get_expression_multiplier(::FeasibilitySurplus, ::ActiveOutPowerVariable, ::PSIP.StorageTechnology, ::FeasibilityTechnologyFormulation) = 1.0
-get_expression_multiplier(::FeasibilitySurplus, ::ActiveInPowerVariable, ::PSIP.StorageTechnology, ::FeasibilityTechnologyFormulation) = -1.0
 
 # TODO: Defaulting to using discharge values for symmetric storage, but we need to be careful if we implement asymmetric storage investments
 get_max_cap(d::PSIP.StorageTechnology, ::CumulativePowerCapacity) = PSIP.get_capacity_limits_discharge(d).max
@@ -354,109 +352,6 @@ function add_to_expression!(
     return
 end
 
-function add_to_expression!(
-    container::SingleOptimizationContainer,
-    expression_type::T,
-    var::V,
-    devices::U,
-    formulation::S,
-    transport_model::TransportModel{W},
-) where {
-    S <: BasicDispatchFeasibility,
-    T <: FeasibilitySurplus,
-    U <: Vector{D},
-    V <: Union{ActiveOutPowerVariable, ActiveInPowerVariable},
-    W <: SingleRegionBalanceModel,
-} where {D <: PSIP.StorageTechnology}
-    IS.@assert_op length(devices) > 0
-    time_mapping = get_time_mapping(container)
-    time_steps = get_feasibility_time_steps(time_mapping)
-    tech_model = string(S)
-
-    variable = get_variable(container, V(), D, tech_model)
-    expression = get_expression(container, T(), PSIP.Portfolio)
-
-    for d in devices, t in time_steps
-        name = PSIP.get_name(d)
-        _add_to_jump_expression!(
-            expression[SINGLE_REGION, t],
-            variable[name, t],
-            get_expression_multiplier(T(), V(), d, S()),
-        )
-    end
-    return
-end
-
-function add_to_expression!(
-    container::SingleOptimizationContainer,
-    expression_type::T,
-    var::V,
-    devices::U,
-    formulation::S,
-    transport_model::TransportModel{W},
-) where {
-    S <: BasicDispatchFeasibility,
-    T <: FeasibilitySurplus,
-    U <: Vector{D},
-    V <: Union{ActiveOutPowerVariable, ActiveInPowerVariable},
-    W <: MultiRegionBalanceModel,
-} where {D <: PSIP.StorageTechnology}
-    IS.@assert_op length(devices) > 0
-    time_mapping = get_time_mapping(container)
-    time_steps = get_feasibility_time_steps(time_mapping)
-    tech_model = string(S)
-
-    variable = get_variable(container, V(), D, tech_model)
-    expression = get_expression(container, T(), PSIP.Portfolio)
-
-    for d in devices, t in time_steps
-        name = PSIP.get_name(d)
-        # Only 1 region supported
-        region = PSIP.get_name(only(PSIP.get_region(d)))
-        _add_to_jump_expression!(
-            expression[region, t],
-            variable[name, t],
-            get_expression_multiplier(T(), V(), d, S()),
-        )
-    end
-    return
-end
-
-function add_to_expression!(
-    container::SingleOptimizationContainer,
-    expression_type::T,
-    var::V,
-    devices::U,
-    formulation::S,
-    transport_model::TransportModel{W},
-) where {
-    S <: BasicDispatchFeasibility,
-    T <: FeasibilitySurplus,
-    U <: Vector{D},
-    V <: Union{ActiveOutPowerVariable, ActiveInPowerVariable},
-    W <: NodalBalanceModel,
-} where {D <: PSIP.StorageTechnology}
-    IS.@assert_op length(devices) > 0
-    time_mapping = get_time_mapping(container)
-    time_steps = get_feasibility_time_steps(time_mapping)
-    tech_model = string(S)
-
-    variable = get_variable(container, V(), D, tech_model)
-    expression = get_expression(container, T(), PSIP.Portfolio)
-
-    for d in devices, t in time_steps
-        name = PSIP.get_name(d)
-        # Only 1 region (node) supported
-        region = PSIP.get_name(only(PSIP.get_region(d)))
-        _add_to_jump_expression!(
-            expression[region, t],
-            variable[name, t],
-            get_expression_multiplier(T(), V(), d, S()),
-        )
-    end
-    return
-end
-
 ################### Constraints ##################
 
 function add_constraints!(
@@ -491,7 +386,7 @@ function add_constraints!(
     )
 
     active_power = get_variable(container, V(), D, tech_model)
-    operational_indexes = get_operational_indexes(time_mapping)
+    operational_indexes = get_all_indexes(time_mapping)
     consecutive_slices = get_consecutive_slices(time_mapping)
     inverse_invest_mapping = get_inverse_invest_mapping(time_mapping)
 
@@ -542,7 +437,7 @@ function add_constraints!(
     )
 
     energy_var = get_variable(container, V(), D, tech_model)
-    operational_indexes = get_operational_indexes(time_mapping)
+    operational_indexes = get_all_indexes(time_mapping)
     consecutive_slices = get_consecutive_slices(time_mapping)
     inverse_invest_mapping = get_inverse_invest_mapping(time_mapping)
 

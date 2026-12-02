@@ -614,8 +614,6 @@ function _make_system_expressions!(
     container.expressions = Dict(
         ExpressionKey(EnergyBalance, PSIP.Portfolio) =>
             _make_container_array([SINGLE_REGION], time_steps),
-        ExpressionKey(FeasibilitySurplus, PSIP.Portfolio) =>
-            _make_container_array([SINGLE_REGION], time_steps),
         ExpressionKey(WeightedEnergyDemand, PSIP.Portfolio) =>
             _make_container_array([SINGLE_REGION], operational_indexes),
     )
@@ -634,10 +632,6 @@ function _make_system_expressions!(
     container.expressions = Dict(
         ExpressionKey(EnergyBalance, PSIP.Portfolio) =>
             _make_container_array(regions, time_steps),
-        ExpressionKey(FeasibilitySurplus, PSIP.Portfolio) =>
-            _make_container_array(regions, time_steps),
-        ExpressionKey(FeasibilityImportCapacity, PSIP.Portfolio) =>
-            _make_container_array(regions, time_steps),
         ExpressionKey(WeightedEnergyDemand, PSIP.Portfolio) =>
             _make_container_array(regions, operational_indexes),
     )
@@ -655,10 +649,6 @@ function _make_system_expressions!(
     operational_indexes = get_operational_indexes(time_mapping)
     container.expressions = Dict(
         ExpressionKey(EnergyBalance, PSIP.Portfolio) =>
-            _make_container_array(nodes, time_steps),
-        ExpressionKey(FeasibilitySurplus, PSIP.Portfolio) =>
-            _make_container_array(nodes, time_steps),
-        ExpressionKey(FeasibilityImportCapacity, PSIP.Portfolio) =>
             _make_container_array(nodes, time_steps),
         ExpressionKey(WeightedEnergyDemand, PSIP.Portfolio) =>
             _make_container_array(nodes, operational_indexes),
@@ -899,6 +889,9 @@ end
 Default solve method for OptimizationContainer
 """
 function solve_model!(container::SingleOptimizationContainer, port::PSIP.Portfolio)
+    conflict = container.infeasibility_conflict
+    empty!(conflict)
+
     optimizer_stats = get_optimizer_stats(container)
 
     jump_model = get_jump_model(container)
@@ -944,7 +937,6 @@ function compute_conflict!(container::SingleOptimizationContainer)
     JuMP.unset_silent(jump_model)
     jump_model.is_model_dirty = false
     conflict = container.infeasibility_conflict
-    empty!(conflict)
     try
         JuMP.compute_conflict!(jump_model)
         conflict_status = MOI.get(jump_model, MOI.ConflictStatus())

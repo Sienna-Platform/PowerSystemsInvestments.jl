@@ -176,9 +176,9 @@ end
         [demand_model],
     )
 
-    # System expressions: EnergyBalance, FeasibilitySurplus, WeightedEnergyDemand.
+    # System expressions: EnergyBalance, WeightedEnergyDemand.
     # The demand argument stage only populates these existing containers.
-    @test length(container.expressions) == 3
+    @test length(container.expressions) == 2
     @test length(container.variables) == 0
 
     #SupplyTechnology{RenewableDispatch}
@@ -206,7 +206,7 @@ end
     )
 
     # + CapacityAdditions, CumulativeCapacity and WeightedEnergyGeneration for wind.
-    @test length(container.expressions) == 6
+    @test length(container.expressions) == 5
     @test length(container.variables) == 2
 
     v = PSIN.get_variable(
@@ -259,7 +259,7 @@ end
     )
 
     # + CapacityAdditions, CumulativeCapacity and WeightedEnergyGeneration for thermal.
-    @test length(container.expressions) == 9
+    @test length(container.expressions) == 8
     @test length(container.variables) == 4
 
     v = PSIN.get_variable(

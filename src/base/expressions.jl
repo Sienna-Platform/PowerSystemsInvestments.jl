@@ -1,6 +1,5 @@
 abstract type InvestmentExpressionType <: ISOPT.ExpressionType end
 abstract type OperationsExpressionType <: ISOPT.ExpressionType end
-abstract type FeasibilityExpressionType <: ISOPT.ExpressionType end
 
 abstract type CumulativeInvestmentExpressionType <: InvestmentExpressionType end
 
@@ -34,11 +33,6 @@ struct FixedOperationModelCost <: InvestmentExpressionType end
 struct TotalCapitalCost <: ISOPT.ExpressionType end
 
 struct VariableOMCost <: OperationsExpressionType end
-
-struct FeasibilitySurplus <: FeasibilityExpressionType end
-
-# Capacity of the branches connected to a region, which can import over them
-struct FeasibilityImportCapacity <: FeasibilityExpressionType end
 
 should_write_resulting_value(::Type{CapacityAdditions}) = true
 should_write_resulting_value(::Type{PowerCapacityAdditions}) = true

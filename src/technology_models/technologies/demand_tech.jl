@@ -39,7 +39,7 @@ function add_to_expression!(
 } where {D <: PSIP.DemandRequirement}
     IS.@assert_op length(devices) > 0
     time_mapping = get_time_mapping(container)
-    operational_indexes = get_operational_indexes(time_mapping)
+    operational_indexes = get_all_indexes(time_mapping)
     consecutive_slices = get_consecutive_slices(time_mapping)
     expression = get_expression(container, T(), PSIP.Portfolio)
     multiplier = get_variable_multiplier(ActivePowerVariable(), D)
@@ -75,7 +75,7 @@ function add_to_expression!(
 } where {D <: PSIP.DemandRequirement}
     IS.@assert_op length(devices) > 0
     time_mapping = get_time_mapping(container)
-    operational_indexes = get_operational_indexes(time_mapping)
+    operational_indexes = get_all_indexes(time_mapping)
     consecutive_slices = get_consecutive_slices(time_mapping)
     expression = get_expression(container, T(), PSIP.Portfolio)
     multiplier = get_variable_multiplier(ActivePowerVariable(), D)
@@ -109,7 +109,7 @@ function add_to_expression!(
 } where {D <: PSIP.DemandRequirement}
     IS.@assert_op length(devices) > 0
     time_mapping = get_time_mapping(container)
-    operational_indexes = get_operational_indexes(time_mapping)
+    operational_indexes = get_all_indexes(time_mapping)
     consecutive_slices = get_consecutive_slices(time_mapping)
     expression = get_expression(container, T(), PSIP.Portfolio)
     multiplier = get_variable_multiplier(ActivePowerVariable(), D)
@@ -230,76 +230,6 @@ function add_to_expression!(
             # Load Data is in MW
             ts_data = TimeSeries.values(time_series.data)
             _add_to_jump_expression!(expression[region, op_ix], weight * sum(ts_data))
-        end
-    end
-    return
-end
-
-function add_to_expression!(
-    container::SingleOptimizationContainer,
-    expression_type::T,
-    devices::U,
-    formulation::BasicDispatchFeasibility,
-    transport_model::TransportModel{V},
-) where {
-    T <: FeasibilitySurplus,
-    U <: Vector{D},
-    V <: SingleRegionBalanceModel,
-} where {D <: PSIP.DemandRequirement}
-    IS.@assert_op length(devices) > 0
-    time_mapping = get_time_mapping(container)
-    feasibility_indexes = get_feasibility_indexes(time_mapping)
-    consecutive_slices = get_consecutive_slices(time_mapping)
-    expression = get_expression(container, T(), PSIP.Portfolio)
-    multiplier = get_variable_multiplier(ActivePowerVariable(), D)
-
-    for d in devices
-        for op_ix in feasibility_indexes
-            time_slices = consecutive_slices[op_ix]
-            time_series = retrieve_ops_time_series(d, op_ix, time_mapping)
-            # Load Data is in MW
-            ts_data = TimeSeries.values(time_series.data)
-            for (ix, t) in enumerate(time_slices)
-                _add_to_jump_expression!(
-                    expression[SINGLE_REGION, t],
-                    multiplier * ts_data[ix],
-                )
-            end
-        end
-    end
-
-    return
-end
-
-function add_to_expression!(
-    container::SingleOptimizationContainer,
-    expression_type::T,
-    devices::U,
-    formulation::BasicDispatchFeasibility,
-    transport_model::TransportModel{V},
-) where {
-    T <: FeasibilitySurplus,
-    U <: Vector{D},
-    V <: Union{MultiRegionBalanceModel, NodalBalanceModel},
-} where {D <: PSIP.DemandRequirement}
-    IS.@assert_op length(devices) > 0
-    time_mapping = get_time_mapping(container)
-    feasibility_indexes = get_feasibility_indexes(time_mapping)
-    consecutive_slices = get_consecutive_slices(time_mapping)
-    expression = get_expression(container, T(), PSIP.Portfolio)
-    multiplier = get_variable_multiplier(ActivePowerVariable(), D)
-
-    for d in devices
-        # Only one region supported
-        region = PSIP.get_name(only(PSIP.get_region(d)))
-        for op_ix in feasibility_indexes
-            time_slices = consecutive_slices[op_ix]
-            time_series = retrieve_ops_time_series(d, op_ix, time_mapping)
-            # Load Data is in MW
-            ts_data = TimeSeries.values(time_series.data)
-            for (ix, t) in enumerate(time_slices)
-                _add_to_jump_expression!(expression[region, t], multiplier * ts_data[ix])
-            end
         end
     end
     return
