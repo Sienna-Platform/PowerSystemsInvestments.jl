@@ -133,8 +133,8 @@ get_constraints(container::SingleOptimizationContainer) = container.constraints
 function is_milp(container::SingleOptimizationContainer)::Bool
     !supports_milp(container) && return false
     jump_model = get_jump_model(container)
-    return !isempty(JuMP.all_constraints(jump_model, JuMP.VariableRef, JuMP.MOI.ZeroOne)) ||
-           !isempty(JuMP.all_constraints(jump_model, JuMP.VariableRef, JuMP.MOI.Integer))
+    return JuMP.num_constraints(jump_model, JuMP.VariableRef, JuMP.MOI.ZeroOne) > 0 ||
+           JuMP.num_constraints(jump_model, JuMP.VariableRef, JuMP.MOI.Integer) > 0
 end
 
 function supports_milp(container::SingleOptimizationContainer)
@@ -743,7 +743,13 @@ function build_model!(
     # Check for duplicate technologies
     flattened_list = collect(Iterators.flatten(tech_names))
     if !allunique(flattened_list)
-        error("Multiple technology models defined for the same technology")
+        duplicates = unique(filter(n -> count(==(n), flattened_list) > 1, flattened_list))
+        throw(
+            IS.ConflictingInputsError(
+                "Names used by more than one technology or line model: " *
+                join(duplicates, ", "),
+            ),
+        )
     end
 
     # Technology Maps #
