@@ -21,6 +21,9 @@ function solve_impl!(model::InvestmentModel{IterativeMonitoring})
     max_iterations = get(attributes, "max_iterations", 20)
     tolerance = get(attributes, "overload_tolerance", 1e-4)
     jump_model = get_jump_model(container)
+
+    # A MIP is left with its discrete variables fixed after its duals are computed
+    unfix_discrete_variables!(container)
     milp = is_milp(container)
 
     undo_relax = nothing
@@ -64,56 +67,84 @@ function solve_impl!(model::InvestmentModel{IterativeMonitoring})
         loading = Dict{String, Tuple{Float64, Float64}}()
         rounds = 0
         capped = false
-        for iteration in Iterators.countfrom(0)
-            stage = if !isnothing(undo_relax)
-                "relaxed"
-            elseif gap_pending
-                "screening gap"
-            else
-                "final"
-            end
-            status = solve_model!(container, portfolio)
-            set_run_status!(model, status)
-            status == RunStatus.SUCCESSFULLY_FINALIZED || _solve_failed(model)
-            calculate_network_values!(container, transport_model, portfolio)
-            loading = _corridor_loading(container, network)
-            overloaded = [name for (name, (ratio, _)) in loading if ratio > 1 + tolerance]
-            new_overloads = setdiff(overloaded, network.monitored)
-            added = capped ? String[] : sort!(new_overloads)
-            push!(
-                log,
-                (
-                    stage,
-                    iteration,
-                    length(network.monitored),
-                    rounds < max_iterations ? length(added) : 0,
-                    JuMP.objective_value(jump_model),
-                    get_optimizer_stats(container).timed_solve_time,
-                    maximum(first, values(loading); init=0.0),
-                    length(overloaded),
-                ),
-            )
-            @info "Monitoring iteration $iteration" last(log)
-            if capped
-                isempty(new_overloads) ||
+        iteration = 0
+        while true
+            while true
+                stage = if !isnothing(undo_relax)
+                    "relaxed"
+                elseif gap_pending
+                    "screening gap"
+                else
+                    "final"
+                end
+                status = solve_model!(container, portfolio; duals=false)
+                set_run_status!(model, status)
+                status == RunStatus.SUCCESSFULLY_FINALIZED || _solve_failed(model)
+                calculate_network_values!(container, transport_model, portfolio)
+                loading = _corridor_loading(container, network)
+                overloaded =
+                    [name for (name, (ratio, _)) in loading if ratio > 1 + tolerance]
+                new_overloads = setdiff(overloaded, network.monitored)
+                added = capped ? String[] : sort!(new_overloads)
+                push!(
+                    log,
+                    (
+                        stage,
+                        iteration,
+                        length(network.monitored),
+                        rounds < max_iterations ? length(added) : 0,
+                        JuMP.objective_value(jump_model),
+                        get_optimizer_stats(container).timed_solve_time,
+                        maximum(first, values(loading); init=0.0),
+                        length(overloaded),
+                    ),
+                )
+                @info "Monitoring iteration $iteration" last(log)
+                iteration += 1
+                if capped
+                    isempty(new_overloads) ||
+                        @warn "Stopped after $max_iterations rounds with corridors overloaded" corridors =
+                            sort!(new_overloads)
+                    break
+                end
+                if isempty(added)
+                    next_stage!() || break
+                    continue
+                end
+                if rounds == max_iterations
+                    capped = true
+                    while next_stage!()
+                    end
+                    stage == "final" || continue
                     @warn "Stopped after $max_iterations rounds with corridors overloaded" corridors =
                         sort!(new_overloads)
-                break
-            end
-            if isempty(added)
-                next_stage!() || break
-                continue
-            end
-            if rounds == max_iterations
-                capped = true
-                while next_stage!()
+                    break
                 end
-                stage == "final" || continue
+                _add_corridors!(container, transport_model, portfolio, added)
+                rounds += 1
+            end
+
+            # Duals of a MIP re-solve it with its discrete variables fixed, which can change
+            # the flows; corridors this overloads are added and monitoring goes on
+            isempty(get_duals(container)) && break
+            status, get_optimizer_stats(container).timed_calculate_dual_variables =
+                @timed calculate_dual_variables!(container, portfolio, milp)
+            set_run_status!(model, status)
+            status == RunStatus.SUCCESSFULLY_FINALIZED || _solve_failed(model)
+            milp || break
+            calculate_network_values!(container, transport_model, portfolio)
+            loading = _corridor_loading(container, network)
+            new_overloads = sort!([
+                name for (name, (ratio, _)) in loading if
+                ratio > 1 + tolerance && !(name in network.monitored)
+            ])
+            isempty(new_overloads) && break
+            if capped || rounds == max_iterations
                 @warn "Stopped after $max_iterations rounds with corridors overloaded" corridors =
-                    sort!(new_overloads)
+                    new_overloads
                 break
             end
-            _add_corridors!(container, transport_model, portfolio, added)
+            _add_corridors!(container, transport_model, portfolio, new_overloads)
             rounds += 1
         end
 
