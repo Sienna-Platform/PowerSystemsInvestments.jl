@@ -6,7 +6,6 @@ abstract type CumulativeInvestmentExpressionType <: InvestmentExpressionType end
 struct SupplyTotal <: OperationsExpressionType end
 struct DemandTotal <: OperationsExpressionType end
 struct EnergyBalance <: OperationsExpressionType end
-# Demand of each ProjectedDemand (MW) at each time step, a constant
 struct DemandExpression <: OperationsExpressionType end
 struct PTDFBranchFlow <: OperationsExpressionType end
 

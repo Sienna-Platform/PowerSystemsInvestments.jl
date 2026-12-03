@@ -74,6 +74,7 @@ function _demand_test_model(
     gas_investment=ContinuousInvestment,
     formulation=BasicDispatch,
     base_loads=[],
+    days=DEMAND_TEST_DAYS,
 )
     zone = Zone(; name="Zone_1", id=1)
     portfolio = Portfolio(
@@ -112,7 +113,7 @@ function _demand_test_model(
             )
         end
         isnothing(shape) && continue
-        for (rep_day, time_stamps) in enumerate(DEMAND_TEST_DAYS)
+        for (rep_day, time_stamps) in enumerate(days)
             PSIP.add_time_series!(
                 portfolio,
                 demand,
@@ -125,7 +126,7 @@ function _demand_test_model(
 
     template = InvestmentModelTemplate(
         DiscountedCashFlow(0.07, Year(2025), DEMAND_TEST_PERIODS),
-        OperationalRepresentativeDays(DEMAND_TEST_DAYS, [365, 365]),
+        OperationalRepresentativeDays(days, [365, 365]),
         RepresentativePeriods(Vector{Vector{DateTime}}()),
         TransportModel(SingleRegionBalanceModel),
     )
@@ -240,6 +241,24 @@ const BUILD_FAILED = IS.Optimization.ModelBuildStatusModule.ModelBuildStatus.FAI
     new_conforming = _demand_values(demand, "new_conforming")
     @test new_conforming[day_2030] ≈ shape .* 40.0
     @test new_conforming[day_2035] ≈ shape .* 40.0 * 1.01^5
+end
+
+@testset "New demands start in the year of each time step" begin
+    days = [
+        collect(DateTime(2031, 12, 31, 12):Hour(1):DateTime(2032, 1, 1, 11)),
+        DEMAND_TEST_DAYS[2],
+    ]
+    new_demand = _demand(
+        "new";
+        conformity=PSY.LoadConformity.NON_CONFORMING,
+        peak_demand_mw=30.0,
+        construction_year=2032,
+    )
+    m = _demand_test_model([(new_demand, ones(24), nothing)]; days=days)
+    @test _build_status(m) == BUILT
+    demand = _demand_values(_initialize_demands(m), "new")
+    @test all(iszero, demand[1:12])
+    @test demand[13:48] ≈ fill(30.0, 36)
 end
 
 @testset "Invalid demands fail at build" begin

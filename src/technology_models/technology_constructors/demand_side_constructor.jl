@@ -18,6 +18,8 @@ function construct_technologies!(
     add_variable!(container, BuildCapacity(), devices, B())
 
     add_expression!(container, p, CumulativeCapacity(), devices, B())
+    add_expression!(container, CapitalCostExpression(), devices, B())
+    add_expression!(container, FixedOperationModelCost(), devices, B())
     return
 end
 

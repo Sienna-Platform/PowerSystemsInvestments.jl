@@ -119,12 +119,10 @@ function _add_requirement_slack!(
     cost::Float64,
     index...,
 )
-    store_names = get_store_variable_names(get_settings(container))
     slack = JuMP.@variable(
         get_jump_model(container),
         lower_bound = 0.0,
-        base_name =
-            store_names ? "RequirementSlackVariable_{$(join(index, ", "))}" : "",
+        base_name = "RequirementSlackVariable_{$(join(index, ", "))}",
     )
     slacks[index...] = slack
     JuMP.add_to_expression!(expression, slack)

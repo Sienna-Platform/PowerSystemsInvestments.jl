@@ -1,15 +1,11 @@
 # Demand of each ProjectedDemand in MW (DemandExpression): its normalized "ops_demand" shape
-# times its peak in the year of each representative period
+# times its peak in the year of each time step
 function initialize_demands!(container::SingleOptimizationContainer, p::PSIP.Portfolio)
     demands = collect(PSIP.get_technologies(PSIP.get_available, PSIP.ProjectedDemand, p))
     time_mapping = get_time_mapping(container)
     consecutive_slices = get_consecutive_slices(time_mapping)
     time_stamps = get_time_stamps(time_mapping)
-    years = Dict(
-        op_ix => Dates.year(time_stamps[first(consecutive_slices[op_ix])]) for
-        op_ix in get_all_indexes(time_mapping)
-    )
-    last_year = maximum(values(years))
+    last_year = Dates.year(maximum(time_stamps))
     series_name = get_default_time_series_names(PSIP.ProjectedDemand)
     expression = add_expression_container!(
         container,
@@ -60,15 +56,18 @@ function initialize_demands!(container::SingleOptimizationContainer, p::PSIP.Por
         reference_year =
             PSIP.is_new(d) ? PSIP.get_construction_year(d) : get_base_year(container)
         exceeds_peak = false
-        for (op_ix, year) in years
+        for op_ix in get_all_indexes(time_mapping)
             time_slices = consecutive_slices[op_ix]
             time_series = retrieve_ops_time_series(d, op_ix, time_mapping)
             shape = TimeSeries.values(time_series.data)
             exceeds_peak |= maximum(shape) > 1.0
-            year < reference_year && PSIP.is_new(d) && continue
-            peak = base_peak * (1.0 + growth)^(year - reference_year)
             for (t, value) in zip(time_slices, shape)
-                JuMP.add_to_expression!(expression[name, t], value * peak)
+                year = Dates.year(time_stamps[t])
+                year < reference_year && PSIP.is_new(d) && continue
+                JuMP.add_to_expression!(
+                    expression[name, t],
+                    value * base_peak * (1.0 + growth)^(year - reference_year),
+                )
             end
         end
         if exceeds_peak

@@ -1,6 +1,8 @@
 const END_USE_TYPE = PSIP.DemandSideTechnology{PSY.PowerLoad}
 const END_USE_THERMAL = PSIP.SupplyTechnology{PSY.ThermalStandard}
 const END_USE_DAY = collect(DateTime(2030, 1, 1, 0):Hour(1):DateTime(2030, 1, 1, 23))
+const END_USE_FEASIBILITY_DAY =
+    collect(DateTime(2030, 7, 15, 0):Hour(1):DateTime(2030, 7, 15, 23))
 
 function _end_use_financial_data()
     return TechnologyFinancialData(;
@@ -44,6 +46,7 @@ function _end_use_model(;
     price=2.0,
     with_demand=true,
     demand_available=true,
+    feasibility_day=false,
     kwargs...,
 )
     sys = PSY.System(100.0)
@@ -86,6 +89,16 @@ function _end_use_model(;
             year="2030",
             rep_day=1,
         )
+        feasibility_day && PSIP.add_time_series!(
+            portfolio,
+            demand,
+            SingleTimeSeries(;
+                name="ops_demand",
+                data=TimeArray(END_USE_FEASIBILITY_DAY, demand_shape),
+            );
+            year="2030",
+            rep_day=2,
+        )
     end
 
     electrolyzer = END_USE_TYPE(;
@@ -115,7 +128,9 @@ function _end_use_model(;
             [(Date(Month(1), Year(2030)), Date(Month(12), Year(2030)))],
         ),
         OperationalRepresentativeDays([END_USE_DAY], [365]),
-        RepresentativePeriods(Vector{Vector{DateTime}}()),
+        RepresentativePeriods(
+            feasibility_day ? [END_USE_FEASIBILITY_DAY] : Vector{Vector{DateTime}}(),
+        ),
         TransportModel(SingleRegionBalanceModel),
     )
     set_technology_model!(
@@ -251,6 +266,30 @@ end
     )
     @test built(m) ≈ 15.0
     @test all(≈(40.0), consumption(m))
+    container = PSIN.get_optimization_container(m)
+    for expression_type in (PSIN.CapitalCostExpression, PSIN.FixedOperationModelCost)
+        expression = PSIN.get_expression(
+            container,
+            expression_type(),
+            END_USE_TYPE,
+            "ContinuousInvestment",
+        )
+        @test axes(expression, 1) == ["electrolyzer"]
+    end
+end
+
+@testset "End-use dispatch on feasibility days" begin
+    m = _fixed_end_use_model(; price=0.5, min_power=0.5, feasibility_day=true)
+    _solve_end_use(m)
+    container = PSIN.get_optimization_container(m)
+    t = first(PSIN.get_feasibility_time_steps(PSIN.get_time_mapping(container)))
+    load = _end_use_variable(m, ActiveInPowerVariable, "EndUseDispatch")["electrolyzer", t]
+    @test JuMP.value(load) ≈ 15.0
+    balance =
+        PSIN.get_constraint(container, PSIN.SingleRegionBalanceConstraint(), PSIP.Portfolio)
+    @test JuMP.normalized_coefficient(balance[t], load) == -1.0
+    objective = JuMP.objective_function(PSIN.get_jump_model(container))
+    @test JuMP.coefficient(objective, load) == 0.0
 end
 
 @testset "End-use costs and revenue in the objective" begin
