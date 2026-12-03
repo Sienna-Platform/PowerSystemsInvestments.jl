@@ -19,13 +19,13 @@ struct RequirementCarbonCapDemandRate <: CarbonCapFormulation end
 struct RequirementCarbonCapGenerationRate <: CarbonCapFormulation end
 
 """
-Capacity reserve margin as in GenX: in every time step of the policy's target period, the
+Capacity reserve margin: in every time step of the policy's target period, the
 capacity its technologies can provide must cover its demand times `1 + capacity_reserve_fraction`.
 """
 struct RequirementCapacityReserveMargin <: RequirementFormulation end
 
 """
-Capacity requirements as in GenX: in the policy's target period, the capacity of its
+Capacity requirements: in the policy's target period, the capacity of its
 resources (supply capacity, storage power capacity, co-located wind and solar capacity) is at
 least `min_capacity_mw` (`RequirementMinimumCapacity`) or at most `max_capacity_mw`
 (`RequirementMaximumCapacity`).
@@ -34,7 +34,7 @@ struct RequirementMinimumCapacity <: RequirementFormulation end
 struct RequirementMaximumCapacity <: RequirementFormulation end
 
 """
-Hourly matching as in GenX: in every operational time step of every period, the output of
+Hourly matching: in every operational time step of every period, the output of
 the policy's resources (net of storage charging) covers the demand of its demand
 technologies.
 """

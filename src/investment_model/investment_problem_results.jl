@@ -142,15 +142,34 @@ function get_timestamps(
         WeightedEnergyDemand,
         WeightedEnergyShareGeneration,
         WeightedEnergyShareDemand,
+        WeightedCarbonEmissions,
     }
         mapping = get_time_mapping(results)
         slices = get_consecutive_slices(mapping)[get_operational_indexes(mapping)]
         return get_timestamps(results)[first.(slices)]
+    elseif entry_type <: RequirementSlackVariable
+        return _slack_timestamps(results, ISOPT.get_component_type(key))
     elseif is_operation_entry(entry_type)
         return get_timestamps(results)
     end
     throw(ArgumentError("No result time axis is defined for $entry_type."))
 end
+
+_slack_timestamps(results::InvestmentProblemResults, ::Type{<:PSIP.Requirement}) =
+    get_timestamps(results)
+_slack_timestamps(results::InvestmentProblemResults, ::Type{PSIP.HourlyMatching}) =
+    get_timestamps(results)[get_operational_time_steps(get_time_mapping(results))]
+_slack_timestamps(
+    results::InvestmentProblemResults,
+    ::Type{
+        <:Union{
+            PSIP.EnergyShareRequirements,
+            PSIP.CarbonCaps,
+            PSIP.MinimumCapacityRequirements,
+            PSIP.MaximumCapacityRequirements,
+        },
+    },
+) = Dates.DateTime.(first.(get_investment_time_stamps(results)))
 
 get_model_base_power(results::InvestmentProblemResults) =
     get_model_base_power(results.results)

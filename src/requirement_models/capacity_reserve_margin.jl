@@ -257,15 +257,32 @@ function construct_requirement!(
 }
     for name in names
         req = PSIP.get_requirement(T, p, name)
-        _check_contributors(p, req, names_to_model_map; demands=true)
+        _check_contributors(
+            p,
+            req,
+            names_to_model_map;
+            demands=true,
+            require_resources=false,
+        )
         area = _reserve_area(p, req, transport_model)
         lines = _boundary_lines(p, req, area; warn=true)
         for (line, _) in lines
             _contributor_model(names_to_model_map, name, line)
         end
+        resources = _contributing_resources(p, req)
+        if isempty(lines) &&
+           all(resource -> isempty(_names_in_area(resource, area)), resources)
+            throw(
+                IS.ConflictingInputsError(
+                    "Capacity reserve margin '$name' has no attached resource in its area " *
+                    "(the regions of its demand technologies) and no attached line " *
+                    "crossing its boundary",
+                ),
+            )
+        end
         _monitor_boundary_corridors!(transport_model, lines)
         outside = [
-            name for resource in _contributing_resources(p, req) for name in
+            name for resource in resources for name in
             setdiff(get_variable_names(resource), _names_in_area(resource, area))
         ]
         isempty(outside) ||
@@ -303,7 +320,8 @@ function construct_requirement!(
     return
 end
 
-# In each step of the target period: contributions + slack >= (1 + fraction) * demand
+# In each step of the target period, feasibility periods included:
+# contributions + slack >= (1 + fraction) * demand
 function add_constraints!(
     container::SingleOptimizationContainer,
     ::CapacityReserveMarginConstraint,
@@ -318,6 +336,7 @@ function add_constraints!(
     time_steps = get_time_steps(time_mapping)
     consecutive_slices = get_consecutive_slices(time_mapping)
     map_to_op = get_investment_map_to_operational_slices(time_mapping)
+    map_to_feasibility = get_investment_map_to_feasibility_slices(time_mapping)
     jump_model = get_jump_model(container)
     con = add_constraints_container!(
         container,
@@ -333,13 +352,22 @@ function add_constraints!(
         req_name = PSIP.get_name(req)
         period = _target_investment_period(time_mapping, req)
         op_indexes = map_to_op[period]
+        indexes = [op_indexes; map_to_feasibility[period]]
+        if isempty(indexes)
+            throw(
+                IS.ConflictingInputsError(
+                    "Capacity reserve margin '$req_name' has target year " *
+                    "$(PSIP.get_target_year(req)), but its investment period has no " *
+                    "representative periods",
+                ),
+            )
+        end
         reserve = Dict(
-            t => JuMP.AffExpr(0.0) for op_ix in op_indexes for
-            t in consecutive_slices[op_ix]
+            t => JuMP.AffExpr(0.0) for op_ix in indexes for t in consecutive_slices[op_ix]
         )
         area = _reserve_area(p, req, transport_model)
         lines = _boundary_lines(p, req, area)
-        for op_ix in op_indexes
+        for op_ix in indexes
             _add_boundary_inflows!(
                 reserve,
                 container,
@@ -355,7 +383,7 @@ function add_constraints!(
             names_in_area = _names_in_area(resource, area)
             isempty(names_in_area) && continue
             tech_model = _contributor_model(names_to_model_map, req_name, resource)
-            for op_ix in op_indexes
+            for op_ix in indexes
                 _add_reserve_contribution!(
                     reserve,
                     container,
@@ -374,15 +402,17 @@ function add_constraints!(
                 cost = cost_factor * get_time_step_weight(container, op_ix)
                 _add_requirement_slack!(reserve[t], container, slacks, cost, req_name, t)
             end
-            # Time steps outside the target period have no constraint
-            for t in setdiff(time_steps, keys(reserve))
-                slacks[req_name, t] = JuMP.@variable(jump_model)
-                JuMP.fix(slacks[req_name, t], 0.0)
-            end
+            # No constraint outside the target period, and no slack at feasibility steps
+            _fix_unused_slacks!(
+                container,
+                slacks,
+                req_name,
+                [t for op_ix in op_indexes for t in consecutive_slices[op_ix]],
+            )
         end
 
         margin = 1.0 + PSIP.get_capacity_reserve_fraction(req)
-        for op_ix in op_indexes
+        for op_ix in indexes
             demand = _requirement_demand(p, req, time_mapping, op_ix)
             for (ix, t) in enumerate(consecutive_slices[op_ix])
                 con[req_name, t] =
