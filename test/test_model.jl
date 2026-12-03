@@ -133,6 +133,13 @@
         @test Set(keys(values_getter(res))) == expected_keys
         @test Set(names_getter(res)) == Set(names_getter(m))
     end
+    for expression_type in
+        (PSIN.CapitalCostExpression, PSIN.FixedOperationModelCost, PSIN.VariableOMCost)
+        @test any(
+            k -> IS.Optimization.get_entry_type(k) == expression_type,
+            list_expression_keys(res),
+        )
+    end
     @test isempty(get_parameter_values(res))
     @test isempty(list_parameter_keys(res))
     @test isempty(list_parameter_names(res))
@@ -1589,4 +1596,21 @@ end
     for t in (1, 12, 24)
         @test JuMP.coefficient(objective, dispatch["cheap_thermal", t]) ≈ expected
     end
+end
+
+@testset "Technology and line models need unique names" begin
+    m = thermal_test_model(BasicDispatch)
+    set_technology_model!(
+        PSIN.get_template(m),
+        ["cheap_thermal"],
+        PSIP.AggregateTransportTechnology{PSY.ACBranch},
+        ContinuousInvestment,
+        BasicDispatch,
+        BasicDispatchFeasibility,
+    )
+    build_log = build_expecting_failure(m)
+    @test occursin(
+        "Names used by more than one technology or line model: cheap_thermal",
+        build_log,
+    )
 end
