@@ -243,6 +243,10 @@ end
     )
     @test JuMP.value(dispatch["coal", 1]) ≈ 150.0
     @test JuMP.value(dispatch["coal", 25]) ≈ 0.0 atol = 1e-6
+    results = InvestmentProblemResults(m)
+    keys = list_variable_keys(results)
+    @test !any(key -> PSIN.get_entry_type(key) == RetrofitAllocationVariable, keys)
+    @test length(IS.Optimization.read_variables(results, keys)) == length(keys)
 end
 
 @testset "Several retrofit options share their source" begin
@@ -295,7 +299,12 @@ end
     )
     @test _retrofit_build_status(m) == RETROFIT_BUILT
     container = PSIN.get_optimization_container(m)
-    surplus = PSIN.get_expression(container, PSIN.FeasibilitySurplus(), PSIP.Portfolio)
+    limits = PSIN.get_constraint(
+        container,
+        PSIN.ActivePowerLimitsConstraint(),
+        RETROFIT_THERMAL,
+        "BasicDispatch",
+    )
     build = PSIN.get_variable(
         container,
         BuildCapacity(),
@@ -303,8 +312,8 @@ end
         "RetrofitInvestment",
     )
     t = first(PSIN.get_feasibility_time_steps(PSIN.get_time_mapping(container)))
-    @test JuMP.coefficient(surplus[PSIN.SINGLE_REGION, t], build["coal_ccs", 1]) ≈
-          1 - 1 / 0.8
+    @test JuMP.normalized_coefficient(limits["coal", t], build["coal_ccs", 1]) ≈ 1 / 0.8
+    @test JuMP.normalized_coefficient(limits["coal_ccs", t], build["coal_ccs", 1]) ≈ -1.0
 end
 
 @testset "Retrofitted capacity counts toward the source's maximum" begin

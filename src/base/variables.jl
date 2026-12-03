@@ -163,6 +163,8 @@ is_investment_entry(::Type{<:ISOPT.VariableType}) = error()
 is_investment_entry(::Type{<:OperationsVariableType}) = false
 is_investment_entry(::Type{<:InvestmentVariableType}) = true
 
+should_write_resulting_value(::Type{RetrofitAllocationVariable}) = false
+
 """
 Shortfall of a requirement (MWh per year for energy requirements), priced in the objective
 when its `RequirementModel` uses slacks
