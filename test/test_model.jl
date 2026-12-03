@@ -1538,7 +1538,18 @@ end
     # Its annual operation costs are valued at the start of 2028 and discounted from there.
     p_5bus, op_days = test_2_zone_portfolio()
     thermal_type = PSIP.SupplyTechnology{PSY.ThermalStandard}
+    wind_type = PSIP.SupplyTechnology{PSY.RenewableDispatch}
+    wind = PSIP.get_technology(wind_type, p_5bus, "wind")
+    curtailment_price = 11.0
+    PSIP.set_operation_costs!(
+        wind,
+        RenewableGenerationCost(;
+            variable=CostCurve(LinearCurve(0.0)),
+            curtailment_cost=CostCurve(LinearCurve(curtailment_price)),
+        ),
+    )
     # The capex time series have no value for 2028
+    PSIP.remove_time_series!(p_5bus, IS.SingleTimeSeries, wind, "inv_capex")
     for name in ("cheap_thermal", "expensive_thermal")
         technology = PSIP.get_technology(thermal_type, p_5bus, name)
         PSIP.remove_time_series!(p_5bus, IS.SingleTimeSeries, technology, "inv_capex")
@@ -1569,6 +1580,14 @@ end
         BasicDispatch,
         BasicDispatchFeasibility,
     )
+    set_technology_model!(
+        template,
+        ["wind"],
+        wind_type,
+        ContinuousInvestment,
+        BasicDispatch,
+        BasicDispatchFeasibility,
+    )
     m = InvestmentModel(
         template,
         SingleInstanceSolve,
@@ -1592,8 +1611,8 @@ end
         (1.0 + PSIN.get_inflation_rate(container))^(-(tech_base_year - base_year))
     # Seven annual payments, 2028 to 2034, valued at the start of 2028
     annuity = sum((1.0 + r)^(-k) for k in 0:6)
-    expected =
-        cost_per_mwh * dollars_to_base_year * 365 * annuity / (1.0 + r)^(2028 - base_year)
+    period_weight = 365 * annuity / (1.0 + r)^(2028 - base_year)
+    expected = cost_per_mwh * dollars_to_base_year * period_weight
 
     dispatch = PSIN.get_variable(
         container,
@@ -1605,6 +1624,13 @@ end
     for t in (1, 12, 24)
         @test JuMP.coefficient(objective, dispatch["cheap_thermal", t]) ≈ expected
     end
+
+    wind_dispatch =
+        PSIN.get_variable(container, PSIN.ActivePowerVariable(), wind_type, "BasicDispatch")
+    curtailment =
+        PSIN.get_expression(container, PSIN.CurtailmentCost(), wind_type, "BasicDispatch")
+    @test JuMP.coefficient(curtailment["wind", 1], wind_dispatch["wind", 1]) ≈
+          -curtailment_price * period_weight
 end
 
 @testset "Technology and line models need unique names" begin
