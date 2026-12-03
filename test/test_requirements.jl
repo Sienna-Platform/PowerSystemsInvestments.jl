@@ -177,8 +177,13 @@ end
 @testset "Energy share duals" begin
     m, demand2 = _energy_share_model(1.5; duals=[EnergyShareRequirementConstraint])
     @test solve!(m) == PSIN.RunStatus.SUCCESSFULLY_FINALIZED
-    dual = only(read_dual(m, ESR_KEY).value)
+    duals = read_dual(m, ESR_KEY)
+    dual = only(duals.value[duals.time_index .== 1])
     @test dual > 0.0
+    @test isnan(only(duals.value[duals.time_index .== 2]))
+    saved = sort(read_dual(InvestmentProblemResults(m), ESR_KEY), :DateTime)
+    @test saved.DateTime == DateTime.([2030, 2035])
+    @test first(saved.value) ≈ dual
     step = 1e-3
     tighter, _ = _energy_share_model(1.5 + step)
     @test solve!(tighter) == PSIN.RunStatus.SUCCESSFULLY_FINALIZED
@@ -191,7 +196,8 @@ end
         thermal_investment=IntegerInvestment,
     )
     @test solve!(mip) == PSIN.RunStatus.SUCCESSFULLY_FINALIZED
-    @test only(read_dual(mip, ESR_KEY).value) > 0.0
+    duals = read_dual(mip, ESR_KEY)
+    @test only(duals.value[duals.time_index .== 1]) > 0.0
     container = PSIN.get_optimization_container(mip)
     @test !PSIN.is_milp(container)
     PSIN.unfix_discrete_variables!(container)
@@ -254,8 +260,8 @@ end
         PSIN.VariableKey(RequirementSlackVariable, PSIP.EnergyShareRequirements),
     )
     duals = read_dual(m, ESR_KEY)
-    @test sort(duals.name) == ["thermal_share", "wind_share"]
-    @test all(==(1), duals.time_index)
+    @test sort(unique(duals.name)) == ["thermal_share", "wind_share"]
+    @test all(==(1), duals.time_index[.!isnan.(duals.value)])
     @test sort(unique(slacks.name)) == ["thermal_share", "wind_share"]
     for row in eachrow(slacks)
         @test row.value ≈ JuMP.value(slack[row.name, row.time_index]) atol = 1e-6
@@ -574,7 +580,7 @@ end
         @test JuMP.coefficient(emissions["carbon_cap", 1], dispatch["cheap_thermal", 5]) ≈
               CARBON_INTENSITY * 10.0 * 365
         dual = read_dual(m, PSIN.ConstraintKey(CarbonCapConstraint, PSIP.CarbonCaps, meta))
-        @test only(dual.value) < 0.0
+        @test only(dual.value[dual.time_index .== 1]) < 0.0
     end
 
     m = _policy_model(
@@ -799,6 +805,76 @@ end
     @test !JuMP.is_fixed(slack["reserve_margin", 1])
 end
 
+@testset "Capacity reserve margin credits budgeted hydro with its dispatch" begin
+    hydro_type = PSIP.SupplyTechnology{PSY.HydroDispatch}
+    demand_type = PSIP.DemandRequirement{PSY.PowerLoad}
+    p, op_days = test_hydro_portfolio()
+    requirement = _capacity_reserve_margin(0.0)
+    PSIP.add_requirement!(p, requirement)
+    for (type, name) in ((hydro_type, "hydro"), (demand_type, "demand"))
+        PSIP.set_requirements!(PSIP.get_technology(type, p, name), [requirement])
+    end
+    template = InvestmentModelTemplate(
+        DiscountedCashFlow(0.07, Year(2025), ESR_PERIODS),
+        OperationalRepresentativeDays(op_days, [365, 365]),
+        RepresentativePeriods(Vector{Vector{DateTime}}()),
+        TransportModel(SingleRegionBalanceModel, use_slacks=false),
+    )
+    set_technology_model!(
+        template,
+        ["demand"],
+        demand_type,
+        StaticLoadInvestment,
+        BasicDispatch,
+        BasicDispatchFeasibility,
+    )
+    set_technology_model!(
+        template,
+        ["hydro"],
+        hydro_type,
+        ContinuousInvestment,
+        BasicDispatchWithBudget,
+        BasicDispatchFeasibility,
+    )
+    set_requirement_model!(
+        template,
+        ["reserve_margin"],
+        PSIP.CapacityReserveMargin,
+        RequirementCapacityReserveMargin,
+    )
+    m = InvestmentModel(
+        template,
+        SingleInstanceSolve,
+        p;
+        optimizer=HiGHS.Optimizer,
+        portfolio_to_file=false,
+    )
+    @test build!(m; output_dir=mktempdir(; cleanup=true)) ==
+          IS.Optimization.ModelBuildStatusModule.ModelBuildStatus.BUILT
+    container = PSIN.get_optimization_container(m)
+    reserve =
+        JuMP.constraint_object(
+            PSIN.get_constraint(
+                container,
+                CapacityReserveMarginConstraint(),
+                PSIP.CapacityReserveMargin,
+            )[
+                "reserve_margin",
+                1,
+            ],
+        ).func
+    dispatch = PSIN.get_variable(
+        container,
+        ActivePowerVariable(),
+        hydro_type,
+        "BasicDispatchWithBudget",
+    )
+    build =
+        PSIN.get_variable(container, BuildCapacity(), hydro_type, "ContinuousInvestment")
+    @test JuMP.coefficient(reserve, dispatch["hydro", 1]) ≈ 1.0
+    @test JuMP.coefficient(reserve, build["hydro", 1]) == 0.0
+end
+
 _constraint_surplus(constraint) =
     JuMP.value(JuMP.constraint_object(constraint).func) -
     MOI.constant(JuMP.constraint_object(constraint).set)
@@ -1015,10 +1091,8 @@ end
             duals=[CapacityRequirementConstraint],
         )
         @test _counted_capacity(m) ≈ limit rtol = 1e-6
-        dual = only(
-            read_dual(m, PSIN.ConstraintKey(CapacityRequirementConstraint, type)).value,
-        )
-        @test abs(dual) > 0.0
+        duals = read_dual(m, PSIN.ConstraintKey(CapacityRequirementConstraint, type))
+        @test abs(only(duals.value[duals.time_index .== 1])) > 0.0
     end
 
     m = _policy_model(
@@ -1111,6 +1185,14 @@ end
     @test length(duals) == 48
     @test all(>=(-1e-6), duals)
     @test maximum(duals) > 0.0
+
+    m = matched(; duals=[HourlyMatchingConstraint], feasibility_day=true)
+    results = InvestmentProblemResults(m)
+    saved = read_dual(
+        results,
+        PSIN.ConstraintKey(HourlyMatchingConstraint, PSIP.HourlyMatching),
+    )
+    @test sort(saved.DateTime) == PSIN.get_timestamps(results)[1:48]
 
     m = matched(; use_slacks=true, attributes=Dict{String, Any}("slack_penalty" => 1.0))
     slack =

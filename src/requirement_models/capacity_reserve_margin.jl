@@ -62,6 +62,23 @@ function _add_reserve_contribution!(
     return
 end
 
+# Energy-limited hydro contributes its dispatch, which its budget limits
+function _add_reserve_contribution!(
+    reserve::Dict{Int, JuMP.AffExpr},
+    container::SingleOptimizationContainer,
+    ::PSIP.SupplyTechnology,
+    names::Vector{String},
+    ::TechnologyModel{D, <:InvestmentTechnologyFormulation, BasicDispatchWithBudget},
+    op_ix::Int,
+) where {D <: PSIP.SupplyTechnology}
+    output =
+        get_variable(container, ActivePowerVariable(), D, string(BasicDispatchWithBudget))
+    for t in get_consecutive_slices(get_time_mapping(container))[op_ix], name in names
+        JuMP.add_to_expression!(reserve[t], output[name, t])
+    end
+    return
+end
+
 function _add_reserve_contribution!(
     reserve::Dict{Int, JuMP.AffExpr},
     container::SingleOptimizationContainer,

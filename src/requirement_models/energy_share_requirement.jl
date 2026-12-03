@@ -164,6 +164,7 @@ function add_constraints!(
         EnergyShareRequirementConstraint(),
         T,
         PSIP.get_name.(requirements),
+        get_investment_time_steps(time_mapping),
     )
     for (req, model) in zip(requirements, requirement_model_vector)
         req_name = PSIP.get_name(req)
@@ -183,7 +184,7 @@ function add_constraints!(
         rhs =
             PSIP.get_generation_fraction_requirement(req) *
             sum(share_demand[req_name, op_ix] for op_ix in op_indexes)
-        con[req_name] = JuMP.@constraint(jump_model, lhs >= rhs)
+        con[req_name, period] = JuMP.@constraint(jump_model, lhs >= rhs)
     end
     return
 end

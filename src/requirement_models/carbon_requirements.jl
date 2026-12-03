@@ -281,7 +281,8 @@ function add_constraints!(
         container,
         CarbonCapConstraint(),
         T,
-        PSIP.get_name.(requirements);
+        PSIP.get_name.(requirements),
+        get_investment_time_steps(time_mapping);
         meta=meta,
     )
     for (req, model) in zip(requirements, requirement_model_vector)
@@ -305,7 +306,7 @@ function add_constraints!(
             _add_requirement_slack!(limit, container, slacks, cost, req_name, period)
             _fix_unused_slacks!(container, slacks, req_name, [period])
         end
-        con[req_name] = JuMP.@constraint(
+        con[req_name, period] = JuMP.@constraint(
             jump_model,
             sum(emissions[req_name, op_ix] for op_ix in op_indexes) <= limit
         )
