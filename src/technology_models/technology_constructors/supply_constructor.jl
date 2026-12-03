@@ -107,17 +107,6 @@ function construct_technologies!(
     D <: FeasibilityTechnologyFormulation,
     X <: TechnologyModel,
 }
-    devices = [PSIP.get_technology(T, p, n) for n in names]
-
-    # Feasibility Surplus
-    add_to_expression!(
-        container,
-        FeasibilitySurplus(),
-        devices,
-        D(),
-        transport_model,
-        tech_model_vector,
-    )
     return
 end
 
@@ -217,15 +206,6 @@ function construct_technologies!(
         container,
         ActivePowerLimitsConstraint(),
         ActivePowerVariable(),
-        devices,
-        C(),
-        tech_model_vector,
-    )
-
-    add_constraints!(
-        container,
-        CommittedCapacityLimitConstraint(),
-        CommittedCapacityVariable(),
         devices,
         C(),
         tech_model_vector,

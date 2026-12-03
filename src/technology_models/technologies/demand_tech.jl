@@ -118,7 +118,6 @@ function add_variable!(
         meta=string(S),
     )
     jump_model = get_jump_model(container)
-    store_names = get_store_variable_names(get_settings(container))
     demand = get_expression(container, DemandExpression(), PSIP.Portfolio)
     for d in devices
         demand_tiers = tiers[PSIP.get_name(d)]
@@ -140,7 +139,7 @@ function add_variable!(
                 jump_model,
                 lower_bound = 0.0,
                 upper_bound = share * JuMP.constant(demand[PSIP.get_name(d), t]),
-                base_name = store_names ? "$(T)_$(D)_{$(name), $(t)}" : "",
+                base_name = "$(T)_$(D)_{$(name), $(t)}",
             )
         end
     end
@@ -296,13 +295,12 @@ function add_variable!(
         variable_type,
         D,
         PSIP.get_name.(devices),
-        get_operational_time_steps(time_mapping),
+        get_time_steps(time_mapping),
         meta=string(S),
     )
     jump_model = get_jump_model(container)
-    store_names = get_store_variable_names(get_settings(container))
     demand = get_expression(container, DemandExpression(), PSIP.Portfolio)
-    for d in devices, op_ix in get_operational_indexes(time_mapping)
+    for d in devices, op_ix in get_all_indexes(time_mapping)
         name = PSIP.get_name(d)
         time_slices = consecutive_slices[op_ix]
         peak = maximum(JuMP.constant(demand[name, t]) for t in time_slices)
@@ -312,7 +310,7 @@ function add_variable!(
                 jump_model,
                 lower_bound = 0.0,
                 upper_bound = PSIP.get_flexible_fraction(d) * limit,
-                base_name = store_names ? "$(T)_$(D)_{$(name), $(t)}" : "",
+                base_name = "$(T)_$(D)_{$(name), $(t)}",
             )
         end
     end
@@ -330,7 +328,7 @@ function add_variable!(
     U <: Vector{D},
 } where {D <: PSIP.ProjectedDemand}
     IS.@assert_op length(devices) > 0
-    time_steps = get_operational_time_steps(get_time_mapping(container))
+    time_steps = get_time_steps(get_time_mapping(container))
     variable = add_variable_container!(
         container,
         variable_type,
@@ -340,13 +338,10 @@ function add_variable!(
         meta=string(S),
     )
     jump_model = get_jump_model(container)
-    store_names = get_store_variable_names(get_settings(container))
     for d in devices, t in time_steps
         name = PSIP.get_name(d)
-        variable[name, t] = JuMP.@variable(
-            jump_model,
-            base_name = store_names ? "$(T)_$(D)_{$(name), $(t)}" : "",
-        )
+        variable[name, t] =
+            JuMP.@variable(jump_model, base_name = "$(T)_$(D)_{$(name), $(t)}")
     end
     return
 end
@@ -371,14 +366,14 @@ function add_constraints!(
         T(),
         D,
         PSIP.get_name.(devices),
-        get_operational_time_steps(time_mapping),
+        get_time_steps(time_mapping),
         meta=tech_model,
     )
     deferred = get_variable(container, DemandDeferredVariable(), D, tech_model)
     recovered = get_variable(container, DemandRecoveredVariable(), D, tech_model)
     backlog = get_variable(container, DemandBacklogVariable(), D, tech_model)
     jump_model = get_jump_model(container)
-    for d in devices, op_ix in get_operational_indexes(time_mapping)
+    for d in devices, op_ix in get_all_indexes(time_mapping)
         name = PSIP.get_name(d)
         efficiency = PSIP.get_shift_efficiency(d)
         hours = get_time_step_length(time_mapping, op_ix)
@@ -415,13 +410,13 @@ function add_constraints!(
         T(),
         D,
         PSIP.get_name.(devices),
-        get_operational_time_steps(time_mapping),
+        get_time_steps(time_mapping),
         meta=tech_model,
     )
     recovered = get_variable(container, DemandRecoveredVariable(), D, tech_model)
     backlog = get_variable(container, DemandBacklogVariable(), D, tech_model)
     jump_model = get_jump_model(container)
-    for d in devices, op_ix in get_operational_indexes(time_mapping)
+    for d in devices, op_ix in get_all_indexes(time_mapping)
         name = PSIP.get_name(d)
         energy = PSIP.get_shift_efficiency(d) * get_time_step_length(time_mapping, op_ix)
         window = _shift_window(time_mapping, op_ix, PSIP.get_max_demand_delay(d))
@@ -456,13 +451,13 @@ function add_constraints!(
         T(),
         D,
         PSIP.get_name.(devices),
-        get_operational_time_steps(time_mapping),
+        get_time_steps(time_mapping),
         meta=tech_model,
     )
     deferred = get_variable(container, DemandDeferredVariable(), D, tech_model)
     backlog = get_variable(container, DemandBacklogVariable(), D, tech_model)
     jump_model = get_jump_model(container)
-    for d in devices, op_ix in get_operational_indexes(time_mapping)
+    for d in devices, op_ix in get_all_indexes(time_mapping)
         name = PSIP.get_name(d)
         hours = get_time_step_length(time_mapping, op_ix)
         window = _shift_window(time_mapping, op_ix, PSIP.get_max_demand_advance(d))
@@ -590,7 +585,7 @@ function add_to_expression!(
     IS.@assert_op length(devices) > 0
     time_mapping = get_time_mapping(container)
     expression = get_expression(container, T(), PSIP.Portfolio)
-    time_steps = get_operational_time_steps(time_mapping)
+    time_steps = get_time_steps(time_mapping)
     demand = get_expression(container, DemandExpression(), PSIP.Portfolio)
     for d in devices
         region = _balance_region(transport_model, d)
@@ -646,7 +641,7 @@ function add_to_expression!(
     IS.@assert_op length(devices) > 0
     expression = get_expression(container, T(), PSIP.Portfolio)
     variable = get_variable(container, V(), D, string(S))
-    for d in devices, t in get_operational_time_steps(get_time_mapping(container))
+    for d in devices, t in get_time_steps(get_time_mapping(container))
         name = PSIP.get_name(d)
         JuMP.add_to_expression!(
             expression[_balance_region(transport_model, d), t],
@@ -676,31 +671,6 @@ function add_to_expression!(
             JuMP.add_to_expression!(
                 expression[region, op_ix],
                 get_time_step_weight(container, op_ix),
-                demand[PSIP.get_name(d), t],
-            )
-        end
-    end
-    return
-end
-
-function add_to_expression!(
-    container::SingleOptimizationContainer,
-    expression_type::T,
-    devices::U,
-    formulation::BasicDispatchFeasibility,
-    transport_model::TransportModel,
-) where {T <: FeasibilitySurplus, U <: Vector{D}} where {D <: PSIP.ProjectedDemand}
-    IS.@assert_op length(devices) > 0
-    time_mapping = get_time_mapping(container)
-    consecutive_slices = get_consecutive_slices(time_mapping)
-    expression = get_expression(container, T(), PSIP.Portfolio)
-    demand = get_expression(container, DemandExpression(), PSIP.Portfolio)
-    for d in devices
-        region = _balance_region(transport_model, d)
-        for op_ix in get_feasibility_indexes(time_mapping), t in consecutive_slices[op_ix]
-            JuMP.add_to_expression!(
-                expression[region, t],
-                -1.0,
                 demand[PSIP.get_name(d), t],
             )
         end

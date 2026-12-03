@@ -1,7 +1,8 @@
 #! format: off
 _supported_investment_formulations(::Type{<:PSIP.SupplyTechnology}) = (ContinuousInvestment, IntegerInvestment, BinaryInvestment, RetrofitInvestment)
-_supported_operation_formulations(::Type{<:PSIP.SupplyTechnology}) = (BasicDispatch, BasicDispatchWithBudget)
-_supported_operation_formulations(::Type{<:PSIP.SupplyTechnology{PSY.ThermalStandard}}) = (BasicDispatch, BasicDispatchWithBudget, ContinuousThermalCommitment)
+_supported_operation_formulations(::Type{<:PSIP.SupplyTechnology}) = (BasicDispatch,)
+_supported_operation_formulations(::Type{<:PSIP.SupplyTechnology{PSY.HydroDispatch}}) = (BasicDispatch, BasicDispatchWithBudget)
+_supported_operation_formulations(::Type{<:PSIP.SupplyTechnology{PSY.ThermalStandard}}) = (BasicDispatch, ContinuousThermalCommitment)
 
 get_variable_lower_bound(::VariableType, d::PSIP.SupplyTechnology, ::AbstractTechnologyFormulation) = 0.0
 get_variable_upper_bound(::VariableType, d::PSIP.SupplyTechnology, ::AbstractTechnologyFormulation) = nothing
@@ -218,7 +219,8 @@ function add_expression!(
     )
 
     for d in fuel_devices
-        heat_rate = get_heat_rate(PSY.get_variable(PSIP.get_operation_costs(d)))
+        fuel_curve = _check_natural_units(d, PSY.get_variable(PSIP.get_operation_costs(d)))
+        heat_rate = get_heat_rate(fuel_curve)
         for op_ix in get_all_indexes(time_mapping)
             fuel_per_mw = heat_rate * get_time_step_length(time_mapping, op_ix)
             for name in get_variable_names(d), t in consecutive_slices[op_ix]
@@ -253,7 +255,7 @@ function add_to_expression!(
     committed_cap = get_variable(container, CommittedCapacityVariable(), D, tech_model)
     expression = get_expression(container, expression_type, D, tech_model)
     for d in fuel_devices
-        fuel_curve = PSY.get_variable(PSIP.get_operation_costs(d))
+        fuel_curve = _check_natural_units(d, PSY.get_variable(PSIP.get_operation_costs(d)))
         start_up_fuel = get_commitment_fuel(StartUpCapacityVariable(), fuel_curve)
         no_load_fuel = get_commitment_fuel(CommittedCapacityVariable(), fuel_curve)
         for op_ix in get_all_indexes(time_mapping)
@@ -317,7 +319,7 @@ function add_to_expression!(
     S <: Union{BasicDispatch, BasicDispatchWithBudget, ThermalCommitmentFormulation},
     T <: EnergyBalance,
     U <: Vector{D},
-    V <: MultiRegionBalanceModel,
+    V <: Union{MultiRegionBalanceModel, AbstractNodalTransportAggregation},
 } where {D <: PSIP.SupplyTechnology}
     IS.@assert_op length(devices) > 0
     time_mapping = get_time_mapping(container)
@@ -337,125 +339,6 @@ function add_to_expression!(
 
     return
 end
-
-function add_to_expression!(
-    container::SingleOptimizationContainer,
-    expression_type::T,
-    devices::U,
-    formulation::S,
-    transport_model::TransportModel{V},
-) where {
-    S <: Union{BasicDispatch, BasicDispatchWithBudget, ThermalCommitmentFormulation},
-    T <: EnergyBalance,
-    U <: Vector{D},
-    V <: AbstractNodalTransportAggregation,
-} where {D <: PSIP.SupplyTechnology}
-    IS.@assert_op length(devices) > 0
-    time_mapping = get_time_mapping(container)
-    time_steps = get_time_steps(time_mapping)
-    tech_model = string(S)
-
-    W = ActivePowerVariable
-    variable = get_variable(container, W(), D, tech_model)
-    expression = get_expression(container, T(), PSIP.Portfolio)
-    for d in devices,
-        (name, node_name) in get_variable_names_and_regions(d),
-        t in time_steps
-
-        _add_to_jump_expression!(
-            expression[node_name, t],
-            variable[name, t],
-            get_variable_multiplier(W(), D, S()),
-        )
-    end
-
-    return
-end
-
-function add_to_expression!(
-    container::SingleOptimizationContainer,
-    expression_type::T,
-    devices::U,
-    formulation::S,
-    transport_model::TransportModel{V},
-    tech_model_vector::Vector{X},
-) where {
-    S <: BasicDispatchFeasibility,
-    T <: FeasibilitySurplus,
-    U <: Vector{D},
-    V <: SingleRegionBalanceModel,
-    X <: TechnologyModel,
-} where {D <: PSIP.SupplyTechnology}
-    IS.@assert_op length(devices) > 0
-    time_mapping = get_time_mapping(container)
-
-    W = CumulativeCapacity
-    expression = get_expression(container, T(), PSIP.Portfolio)
-
-    feasibility_indexes = get_feasibility_indexes(time_mapping)
-    consecutive_slices = get_consecutive_slices(time_mapping)
-    inverse_invest_mapping = get_inverse_invest_mapping(time_mapping)
-    for (ix, d) in enumerate(devices), name in get_variable_names(d)
-        inv_model = string(get_investment_formulation(tech_model_vector[ix]))
-        installed_cap = get_expression(container, W(), D, inv_model)
-        for op_ix in feasibility_indexes
-            time_slices = consecutive_slices[op_ix]
-            time_step_inv = inverse_invest_mapping[op_ix]
-            for t in time_slices
-                _add_to_jump_expression!(
-                    expression[SINGLE_REGION, t],
-                    installed_cap[name, time_step_inv],
-                    get_expression_multiplier(W(), D, S()),
-                )
-            end
-        end
-    end
-
-    return
-end
-
-function add_to_expression!(
-    container::SingleOptimizationContainer,
-    expression_type::T,
-    devices::U,
-    formulation::S,
-    transport_model::TransportModel{V},
-    tech_model_vector::Vector{X},
-) where {
-    S <: BasicDispatchFeasibility,
-    T <: FeasibilitySurplus,
-    U <: Vector{D},
-    V <: Union{MultiRegionBalanceModel, AbstractNodalTransportAggregation},
-    X <: TechnologyModel,
-} where {D <: PSIP.SupplyTechnology}
-    IS.@assert_op length(devices) > 0
-    time_mapping = get_time_mapping(container)
-
-    W = CumulativeCapacity
-    expression = get_expression(container, T(), PSIP.Portfolio)
-
-    feasibility_indexes = get_feasibility_indexes(time_mapping)
-    consecutive_slices = get_consecutive_slices(time_mapping)
-    inverse_invest_mapping = get_inverse_invest_mapping(time_mapping)
-    for (ix, d) in enumerate(devices), (name, region) in get_variable_names_and_regions(d)
-        inv_model = string(get_investment_formulation(tech_model_vector[ix]))
-        installed_cap = get_expression(container, W(), D, inv_model)
-        for op_ix in feasibility_indexes
-            time_slices = consecutive_slices[op_ix]
-            time_step_inv = inverse_invest_mapping[op_ix]
-            for t in time_slices
-                _add_to_jump_expression!(
-                    expression[region, t],
-                    installed_cap[name, time_step_inv],
-                    get_expression_multiplier(W(), D, S()),
-                )
-            end
-        end
-    end
-
-    return
-end
-
 ################### Constraints ##################
 
 function add_constraints!(
@@ -500,17 +383,19 @@ function add_constraints!(
         inv_model = string(get_investment_formulation(tech_model))
         installed_cap = get_expression(container, CumulativeCapacity(), D, inv_model)
         availability = get_availability(d)
-        for name in get_variable_names(d), op_ix in operational_indexes
+        for op_ix in operational_indexes
             time_slices = consecutive_slices[op_ix]
             time_series = retrieve_ops_time_series(d, op_ix, time_mapping)
             ts_data = TimeSeries.values(time_series.data)
             time_step_inv = inverse_invest_mapping[op_ix]
-            for (ix, t) in enumerate(time_slices)
-                con_ub[name, t] = JuMP.@constraint(
-                    get_jump_model(container),
-                    active_power[name, t] <=
-                    availability * ts_data[ix] * installed_cap[name, time_step_inv]
-                )
+            for name in get_variable_names(d)
+                for (ix, t) in enumerate(time_slices)
+                    con_ub[name, t] = JuMP.@constraint(
+                        get_jump_model(container),
+                        active_power[name, t] <=
+                        availability * ts_data[ix] * installed_cap[name, time_step_inv]
+                    )
+                end
             end
         end
     end
@@ -698,53 +583,6 @@ function add_constraints!(
                 get_jump_model(container),
                 active_power[name, t] >= min_generation * committed_cap[name, t]
             )
-        end
-    end
-    return
-end
-
-function add_constraints!(
-    container::SingleOptimizationContainer,
-    ::T,
-    ::V,
-    devices::U,
-    formulation::S,
-    tech_model_vector::Vector{X},
-) where {
-    T <: CommittedCapacityLimitConstraint,
-    U <: Vector{D},
-    V <: CommittedCapacityVariable,
-    S <: ContinuousThermalCommitment,
-    X <: TechnologyModel,
-} where {D <: PSIP.SupplyTechnology{PSY.ThermalStandard}}
-    time_mapping = get_time_mapping(container)
-    time_steps = get_time_steps(time_mapping)
-    tech_model = string(S)
-    con_ub = add_constraints_container!(
-        container,
-        T(),
-        D,
-        get_variable_names(devices),
-        time_steps,
-        meta=tech_model,
-    )
-    committed_cap = get_variable(container, V(), D, tech_model)
-    consecutive_slices = get_consecutive_slices(time_mapping)
-    inverse_invest_mapping = get_inverse_invest_mapping(time_mapping)
-
-    for (ix, d) in enumerate(devices)
-        availability = get_availability(d)
-        inv_model = string(get_investment_formulation(tech_model_vector[ix]))
-        installed_cap = get_expression(container, CumulativeCapacity(), D, inv_model)
-        for name in get_variable_names(d), op_ix in get_all_indexes(time_mapping)
-            time_step_inv = inverse_invest_mapping[op_ix]
-            for t in consecutive_slices[op_ix]
-                con_ub[name, t] = JuMP.@constraint(
-                    get_jump_model(container),
-                    committed_cap[name, t] <=
-                    availability * installed_cap[name, time_step_inv]
-                )
-            end
         end
     end
     return
@@ -1167,17 +1005,19 @@ function add_constraints!(
         tech_model_d = tech_model_vector[ix]
         inv_model = string(get_investment_formulation(tech_model_d))
         installed_cap = get_expression(container, CumulativeCapacity(), D, inv_model)
-        for name in get_variable_names(d), op_ix in operational_indexes
+        for op_ix in operational_indexes
             time_slices = consecutive_slices[op_ix]
             time_step_inv = inverse_invest_mapping[op_ix]
             budget_ts = retrieve_ops_time_series(d, op_ix, time_mapping, "ops_hydro_budget")
             budget_vals = TimeSeries.values(budget_ts.data)
             total_budget_fraction = sum(budget_vals)
-            con_budget[name, op_ix] = JuMP.@constraint(
-                get_jump_model(container),
-                sum(active_power[name, t] for t in time_slices) <=
-                installed_cap[name, time_step_inv] * total_budget_fraction
-            )
+            for name in get_variable_names(d)
+                con_budget[name, op_ix] = JuMP.@constraint(
+                    get_jump_model(container),
+                    sum(active_power[name, t] for t in time_slices) <=
+                    installed_cap[name, time_step_inv] * total_budget_fraction
+                )
+            end
         end
     end
     return

@@ -108,7 +108,7 @@ function add_to_expression!(
     IS.@assert_op length(devices) > 0
     expression = get_expression(container, T(), PSIP.Portfolio)
     consumption = get_variable(container, V(), D, string(S))
-    for d in devices, t in get_operational_time_steps(get_time_mapping(container))
+    for d in devices, t in get_time_steps(get_time_mapping(container))
         JuMP.add_to_expression!(
             expression[_balance_region(transport_model, d), t],
             get_expression_multiplier(T(), V(), d, formulation),
@@ -159,7 +159,7 @@ function add_constraints!(
     X <: TechnologyModel,
 } where {D <: PSIP.DemandSideTechnology}
     time_mapping = get_time_mapping(container)
-    time_steps = get_operational_time_steps(time_mapping)
+    time_steps = get_time_steps(time_mapping)
     tech_model = string(S)
     names = PSIP.get_name.(devices)
     con_ub = add_constraints_container!(
@@ -187,7 +187,7 @@ function add_constraints!(
         inv_model = string(get_investment_formulation(model))
         capacity = get_expression(container, CumulativeCapacity(), D, inv_model)
         min_power = PSIP.get_min_power(d)
-        for op_ix in get_operational_indexes(time_mapping), t in consecutive_slices[op_ix]
+        for op_ix in get_all_indexes(time_mapping), t in consecutive_slices[op_ix]
             installed = capacity[name, inverse_invest_mapping[op_ix]]
             con_ub[name, t] =
                 JuMP.@constraint(jump_model, consumption[name, t] <= installed)
@@ -214,7 +214,7 @@ function add_constraints!(
     X <: TechnologyModel,
 } where {D <: PSIP.DemandSideTechnology}
     time_mapping = get_time_mapping(container)
-    time_steps = get_operational_time_steps(time_mapping)
+    time_steps = get_time_steps(time_mapping)
     tech_model = string(S)
     names = PSIP.get_name.(devices)
     con_up = add_constraints_container!(
@@ -242,7 +242,7 @@ function add_constraints!(
         inv_model = string(get_investment_formulation(model))
         capacity = get_expression(container, CumulativeCapacity(), D, inv_model)
         ramp_limits = PSIP.get_ramp_limits(d)
-        for op_ix in get_operational_indexes(time_mapping)
+        for op_ix in get_all_indexes(time_mapping)
             hours = get_time_step_length(time_mapping, op_ix)
             ramp_up = min(1.0, ramp_limits.up * hours)
             ramp_down = min(1.0, ramp_limits.down * hours)

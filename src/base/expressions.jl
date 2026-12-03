@@ -1,13 +1,11 @@
 abstract type InvestmentExpressionType <: ISOPT.ExpressionType end
 abstract type OperationsExpressionType <: ISOPT.ExpressionType end
-abstract type FeasibilityExpressionType <: ISOPT.ExpressionType end
 
 abstract type CumulativeInvestmentExpressionType <: InvestmentExpressionType end
 
 struct SupplyTotal <: OperationsExpressionType end
 struct DemandTotal <: OperationsExpressionType end
 struct EnergyBalance <: OperationsExpressionType end
-# Demand of each ProjectedDemand (MW) at each time step, a constant
 struct DemandExpression <: OperationsExpressionType end
 struct PTDFBranchFlow <: OperationsExpressionType end
 
@@ -51,11 +49,6 @@ struct StartUpCost <: OperationsExpressionType end
 
 struct ShutDownCost <: OperationsExpressionType end
 
-struct FeasibilitySurplus <: FeasibilityExpressionType end
-
-# Capacity of the branches connected to a region, which can import over them
-struct FeasibilityImportCapacity <: FeasibilityExpressionType end
-
 should_write_resulting_value(::Type{CapacityAdditions}) = true
 should_write_resulting_value(::Type{PowerCapacityAdditions}) = true
 should_write_resulting_value(::Type{EnergyCapacityAdditions}) = true
@@ -73,6 +66,9 @@ should_write_resulting_value(::Type{WeightedEnergyShareGeneration}) = true
 should_write_resulting_value(::Type{WeightedEnergyShareDemand}) = true
 should_write_resulting_value(::Type{WeightedCarbonEmissions}) = true
 
+should_write_resulting_value(::Type{CapitalCostExpression}) = true
+should_write_resulting_value(::Type{FixedOperationModelCost}) = true
+should_write_resulting_value(::Type{VariableOMCost}) = true
 should_write_resulting_value(::Type{FuelConsumptionExpression}) = true
 should_write_resulting_value(::Type{FuelCost}) = true
 should_write_resulting_value(::Type{StartUpCost}) = true

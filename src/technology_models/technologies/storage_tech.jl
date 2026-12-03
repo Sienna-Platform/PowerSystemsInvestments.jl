@@ -351,46 +351,6 @@ function add_to_expression!(
     return
 end
 
-# Storage counts at its installed discharge capacity, as supply counts at its installed capacity
-function add_to_expression!(
-    container::SingleOptimizationContainer,
-    ::T,
-    devices::U,
-    ::S,
-    transport_model::TransportModel,
-    tech_model_vector::Vector{X},
-) where {
-    S <: BasicDispatchFeasibility,
-    T <: FeasibilitySurplus,
-    U <: Vector{D},
-    X <: TechnologyModel,
-} where {D <: PSIP.StorageTechnology}
-    IS.@assert_op length(devices) > 0
-    time_mapping = get_time_mapping(container)
-    consecutive_slices = get_consecutive_slices(time_mapping)
-    inverse_invest_mapping = get_inverse_invest_mapping(time_mapping)
-    expression = get_expression(container, T(), PSIP.Portfolio)
-    for (ix, d) in enumerate(devices)
-        name = PSIP.get_name(d)
-        region = _feasibility_region(d, transport_model)
-        inv_model = string(get_investment_formulation(tech_model_vector[ix]))
-        capacity = get_expression(container, CumulativePowerCapacity(), D, inv_model)
-        for op_ix in get_feasibility_indexes(time_mapping), t in consecutive_slices[op_ix]
-            _add_to_jump_expression!(
-                expression[region, t],
-                capacity[name, inverse_invest_mapping[op_ix]],
-                1.0,
-            )
-        end
-    end
-    return
-end
-
-_feasibility_region(::PSIP.Technology, ::TransportModel{SingleRegionBalanceModel}) =
-    SINGLE_REGION
-_feasibility_region(d::PSIP.Technology, ::TransportModel) =
-    PSIP.get_name(only(PSIP.get_region(d)))
-
 ################### Constraints ##################
 
 function add_constraints!(
@@ -425,7 +385,7 @@ function add_constraints!(
     )
 
     active_power = get_variable(container, V(), D, tech_model)
-    operational_indexes = get_operational_indexes(time_mapping)
+    operational_indexes = get_all_indexes(time_mapping)
     consecutive_slices = get_consecutive_slices(time_mapping)
     inverse_invest_mapping = get_inverse_invest_mapping(time_mapping)
 
@@ -476,7 +436,7 @@ function add_constraints!(
     )
 
     energy_var = get_variable(container, V(), D, tech_model)
-    operational_indexes = get_operational_indexes(time_mapping)
+    operational_indexes = get_all_indexes(time_mapping)
     consecutive_slices = get_consecutive_slices(time_mapping)
     inverse_invest_mapping = get_inverse_invest_mapping(time_mapping)
 
@@ -530,7 +490,6 @@ function add_constraints!(
 
     investment_to_operational_ixs = get_investment_map_to_operational_slices(time_mapping)
     consecutive_slices = get_consecutive_slices(time_mapping)
-    time_stamps = get_time_stamps(time_mapping)
 
     for d in devices
         name = PSIP.get_name(d)
@@ -606,7 +565,6 @@ function add_constraints!(
 
     operational_indexes = get_all_indexes(time_mapping)
     consecutive_slices = get_consecutive_slices(time_mapping)
-    time_stamps = get_time_stamps(time_mapping)
 
     for d in devices
         name = PSIP.get_name(d)

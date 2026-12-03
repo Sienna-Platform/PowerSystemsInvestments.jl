@@ -136,8 +136,8 @@ get_constraints(container::SingleOptimizationContainer) = container.constraints
 function is_milp(container::SingleOptimizationContainer)::Bool
     !supports_milp(container) && return false
     jump_model = get_jump_model(container)
-    return !isempty(JuMP.all_constraints(jump_model, JuMP.VariableRef, JuMP.MOI.ZeroOne)) ||
-           !isempty(JuMP.all_constraints(jump_model, JuMP.VariableRef, JuMP.MOI.Integer))
+    return JuMP.num_constraints(jump_model, JuMP.VariableRef, JuMP.MOI.ZeroOne) > 0 ||
+           JuMP.num_constraints(jump_model, JuMP.VariableRef, JuMP.MOI.Integer) > 0
 end
 
 function supports_milp(container::SingleOptimizationContainer)
@@ -624,8 +624,6 @@ function _make_system_expressions!(
     container.expressions = Dict(
         ExpressionKey(EnergyBalance, PSIP.Portfolio) =>
             _make_container_array([SINGLE_REGION], time_steps),
-        ExpressionKey(FeasibilitySurplus, PSIP.Portfolio) =>
-            _make_container_array([SINGLE_REGION], time_steps),
         ExpressionKey(WeightedEnergyDemand, PSIP.Portfolio) =>
             _make_container_array([SINGLE_REGION], operational_indexes),
     )
@@ -644,10 +642,6 @@ function _make_system_expressions!(
     container.expressions = Dict(
         ExpressionKey(EnergyBalance, PSIP.Portfolio) =>
             _make_container_array(regions, time_steps),
-        ExpressionKey(FeasibilitySurplus, PSIP.Portfolio) =>
-            _make_container_array(regions, time_steps),
-        ExpressionKey(FeasibilityImportCapacity, PSIP.Portfolio) =>
-            _make_container_array(regions, time_steps),
         ExpressionKey(WeightedEnergyDemand, PSIP.Portfolio) =>
             _make_container_array(regions, operational_indexes),
     )
@@ -665,10 +659,6 @@ function _make_system_expressions!(
     operational_indexes = get_operational_indexes(time_mapping)
     container.expressions = Dict(
         ExpressionKey(EnergyBalance, PSIP.Portfolio) =>
-            _make_container_array(nodes, time_steps),
-        ExpressionKey(FeasibilitySurplus, PSIP.Portfolio) =>
-            _make_container_array(nodes, time_steps),
-        ExpressionKey(FeasibilityImportCapacity, PSIP.Portfolio) =>
             _make_container_array(nodes, time_steps),
         ExpressionKey(WeightedEnergyDemand, PSIP.Portfolio) =>
             _make_container_array(nodes, operational_indexes),
@@ -808,7 +798,13 @@ function build_model!(
     # Check for duplicate technologies
     flattened_list = collect(Iterators.flatten(tech_names))
     if !allunique(flattened_list)
-        error("Multiple technology models defined for the same technology")
+        duplicates = unique(filter(n -> count(==(n), flattened_list) > 1, flattened_list))
+        throw(
+            IS.ConflictingInputsError(
+                "Names used by more than one technology or line model: " *
+                join(duplicates, ", "),
+            ),
+        )
     end
 
     # Technology Maps #
@@ -974,6 +970,9 @@ function solve_model!(
     port::PSIP.Portfolio;
     duals::Bool=true,
 )
+    conflict = container.infeasibility_conflict
+    empty!(conflict)
+
     optimizer_stats = get_optimizer_stats(container)
 
     jump_model = get_jump_model(container)
@@ -1019,7 +1018,6 @@ function compute_conflict!(container::SingleOptimizationContainer)
     get_optimizer_solve_log_print(settings) && JuMP.unset_silent(jump_model)
     jump_model.is_model_dirty = false
     conflict = container.infeasibility_conflict
-    empty!(conflict)
     try
         JuMP.compute_conflict!(jump_model)
         conflict_status = MOI.get(jump_model, MOI.ConflictStatus())
@@ -1084,33 +1082,6 @@ function get_all_variable_keys(container::SingleOptimizationContainer)
         push!(var_index, key)
     end
     return var_index
-end
-
-function check_duplicate_names(
-    names::Vector{String},
-    container::SingleOptimizationContainer,
-    variable_type::T,
-    tech_type::Type{D},
-    meta=IS.Optimization.CONTAINER_KEY_EMPTY_META,
-) where {T <: ISOPT.VariableType, D <: PSIP.Technology}
-    duplicate = false
-    n = ""
-    try
-        variable = get_variable(container, variable_type, tech_type)
-        ax = axes(variable)
-        for name in names
-            if (name * meta in ax[1])
-                duplicate = true
-                n = name
-            end
-        end
-    catch
-        true
-    end
-
-    if duplicate
-        throw(ArgumentError("$n is already being used with another technology model"))
-    end
 end
 
 function serialize_metadata!(container::SingleOptimizationContainer, output_dir::String)

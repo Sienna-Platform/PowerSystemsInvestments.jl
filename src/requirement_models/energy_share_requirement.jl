@@ -153,12 +153,18 @@ function add_constraints!(
     share_gen = get_expression(container, WeightedEnergyShareGeneration(), T)
     share_demand = get_expression(container, WeightedEnergyShareDemand(), T)
     map_to_op = get_investment_map_to_operational_slices(time_mapping)
-    slacks = _add_slack_container!(container, requirements, requirement_model_vector)
+    slacks = _add_slack_container!(
+        container,
+        requirements,
+        requirement_model_vector,
+        get_investment_time_steps(time_mapping),
+    )
     con = add_constraints_container!(
         container,
         EnergyShareRequirementConstraint(),
         T,
         PSIP.get_name.(requirements),
+        get_investment_time_steps(time_mapping),
     )
     for (req, model) in zip(requirements, requirement_model_vector)
         req_name = PSIP.get_name(req)
@@ -169,7 +175,8 @@ function add_constraints!(
             cost =
                 get_attributes(model)["slack_penalty"] *
                 _period_cost_factor(container, period)
-            _add_requirement_slack!(lhs, container, slacks, cost, req_name)
+            _add_requirement_slack!(lhs, container, slacks, cost, req_name, period)
+            _fix_unused_slacks!(container, slacks, req_name, [period])
         end
         for op_ix in op_indexes
             JuMP.add_to_expression!(lhs, share_gen[req_name, op_ix])
@@ -177,7 +184,7 @@ function add_constraints!(
         rhs =
             PSIP.get_generation_fraction_requirement(req) *
             sum(share_demand[req_name, op_ix] for op_ix in op_indexes)
-        con[req_name] = JuMP.@constraint(jump_model, lhs >= rhs)
+        con[req_name, period] = JuMP.@constraint(jump_model, lhs >= rhs)
     end
     return
 end

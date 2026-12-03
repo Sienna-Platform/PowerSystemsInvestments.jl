@@ -5,6 +5,22 @@ function throw_unsupported_curve(curve::PSY.ProductionVariableCostCurve)
     )
 end
 
+function _check_natural_units(
+    technology::PSIP.Technology,
+    curve::PSY.ProductionVariableCostCurve,
+)
+    units = PSY.get_power_units(curve)
+    if units != PSY.UnitSystem.NATURAL_UNITS
+        throw(
+            IS.DataFormatError(
+                "A cost curve of technology $(PSIP.get_name(technology)) is in $units, " *
+                "but cost curves must be in NATURAL_UNITS",
+            ),
+        )
+    end
+    return curve
+end
+
 _is_fuel_curve(::PSY.ProductionVariableCostCurve) = false
 _is_fuel_curve(::PSY.FuelCurve) = true
 

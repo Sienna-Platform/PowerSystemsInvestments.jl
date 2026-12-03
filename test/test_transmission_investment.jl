@@ -304,5 +304,8 @@ end
         optimizer=HiGHS.Optimizer,
         portfolio_to_file=false,
     )
-    @test occursin("Multiple technology models defined", build_expecting_failure(m))
+    @test occursin(
+        "Names used by more than one technology or line model: wind",
+        build_expecting_failure(m),
+    )
 end

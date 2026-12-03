@@ -162,6 +162,8 @@ get_investment_time_steps(tm::TimeMapping) = 1:get_total_investment_period_count
 is_feasibility_empty(tm::TimeMapping) = isempty(tm.operation.feasibility_indexes)
 get_investment_map_to_operational_slices(tm::TimeMapping) =
     tm.investment.map_to_operational_slices
+get_investment_map_to_feasibility_slices(tm::TimeMapping) =
+    tm.investment.map_to_feasibility_slices
 
 # Representative periods are cyclic: the time step before the first one is the last one
 function get_previous_time_step(tm::TimeMapping, op_ix::Int, t::Int, steps_back::Int=1)

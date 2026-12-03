@@ -29,13 +29,14 @@ function _check_contributors(
     demands::Bool,
     end_use_demand::Bool=false,
     end_use_capacity::Bool=false,
+    require_resources::Bool=true,
 )
     resources = _contributing_resources(p, requirement)
     demand_technologies =
         demands ? _contributing_demands(p, requirement) : PSIP.Technology[]
     end_uses = _contributing_end_uses(p, requirement)
     missing_kinds = String[]
-    if isempty(resources) && !(end_use_capacity && !isempty(end_uses))
+    if require_resources && isempty(resources) && !(end_use_capacity && !isempty(end_uses))
         push!(missing_kinds, "resources")
     end
     if demands && isempty(demand_technologies) && !(end_use_demand && !isempty(end_uses))
@@ -112,6 +113,23 @@ function _add_slack_container!(
     )
 end
 
+# Slacks of a requirement at the indexes where it has no constraint, or no slack, are 0
+function _fix_unused_slacks!(
+    container::SingleOptimizationContainer,
+    slacks,
+    req_name::String,
+    used::Vector{Int},
+)
+    for ix in setdiff(axes(slacks, 2), used)
+        slacks[req_name, ix] = JuMP.@variable(
+            get_jump_model(container),
+            base_name = "RequirementSlackVariable_{$(req_name), $(ix)}",
+        )
+        JuMP.fix(slacks[req_name, ix], 0.0)
+    end
+    return
+end
+
 function _add_requirement_slack!(
     expression::JuMP.AffExpr,
     container::SingleOptimizationContainer,
@@ -119,12 +137,10 @@ function _add_requirement_slack!(
     cost::Float64,
     index...,
 )
-    store_names = get_store_variable_names(get_settings(container))
     slack = JuMP.@variable(
         get_jump_model(container),
         lower_bound = 0.0,
-        base_name =
-            store_names ? "RequirementSlackVariable_{$(join(index, ", "))}" : "",
+        base_name = "RequirementSlackVariable_{$(join(index, ", "))}",
     )
     slacks[index...] = slack
     JuMP.add_to_expression!(expression, slack)
@@ -175,13 +191,24 @@ function _contributor_model(
             ),
         )
     end
-    return names_to_model_map[name]
+    model = names_to_model_map[name]
+    _models_technology(model, technology) || throw(
+        IS.ConflictingInputsError(
+            "Requirement '$(req_name)' lists contributing technology '$(name)' of type " *
+            "$(typeof(technology)), but the technology model named '$(name)' is for " *
+            "$(get_technology_type(model))",
+        ),
+    )
+    return model
 end
 
 _demand_formulation(
     names_to_model_map::Dict{String, TechnologyModel},
     d::PSIP.ProjectedDemand,
 ) = get_operations_formulation(names_to_model_map[PSIP.get_name(d)])()
+
+_models_technology(::TechnologyModel{D}, ::D) where {D <: PSIP.Technology} = true
+_models_technology(::TechnologyModel, ::PSIP.Technology) = false
 
 function _weighted_energy(
     container::SingleOptimizationContainer,
@@ -252,18 +279,12 @@ function _add_storage_losses!(
     expression::JuMP.AffExpr,
     container::SingleOptimizationContainer,
     technology::PSIP.StorageTechnology,
-    tech_model::TechnologyModel,
+    tech_model::TechnologyModel{D},
     op_ix::Int,
-)
-    name = PSIP.get_name(technology)
-    for (variable, sign) in
-        ((ActiveInPowerVariable(), 1.0), (ActiveOutPowerVariable(), -1.0))
-        JuMP.add_to_expression!(
-            expression,
-            sign,
-            _weighted_energy(container, variable, tech_model, name, op_ix),
-        )
-    end
+) where {D <: PSIP.StorageTechnology}
+    meta = string(get_operations_formulation(tech_model))
+    generation = get_expression(container, WeightedEnergyGeneration(), D, meta)
+    JuMP.add_to_expression!(expression, -1.0, generation[PSIP.get_name(technology), op_ix])
     return
 end
 
