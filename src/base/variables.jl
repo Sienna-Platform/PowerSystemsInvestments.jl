@@ -134,6 +134,11 @@ Whether a prospective PTDF branch is built by an investment period.
 struct BranchBuiltVariable <: InvestmentVariableType end
 
 """
+Source capacity (MW) a retrofit option converts from one eligible unit over the horizon.
+"""
+struct RetrofitAllocationVariable <: InvestmentVariableType end
+
+"""
 Transaction that cancels the flow of an unbuilt PTDF branch.
 """
 struct VirtualTransactionVariable <: OperationsVariableType end
@@ -157,6 +162,8 @@ is_operation_entry(::Type{<:InvestmentVariableType}) = false
 is_investment_entry(::Type{<:ISOPT.VariableType}) = error()
 is_investment_entry(::Type{<:OperationsVariableType}) = false
 is_investment_entry(::Type{<:InvestmentVariableType}) = true
+
+should_write_resulting_value(::Type{RetrofitAllocationVariable}) = false
 
 """
 Shortfall of a requirement (MWh per year for energy requirements), priced in the objective
