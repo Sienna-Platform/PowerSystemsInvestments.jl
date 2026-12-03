@@ -75,6 +75,7 @@ function _demand_test_model(
     formulation=BasicDispatch,
     base_loads=[],
     days=DEMAND_TEST_DAYS,
+    feasibility_days=Vector{Vector{DateTime}}(),
 )
     zone = Zone(; name="Zone_1", id=1)
     portfolio = Portfolio(
@@ -113,7 +114,7 @@ function _demand_test_model(
             )
         end
         isnothing(shape) && continue
-        for (rep_day, time_stamps) in enumerate(days)
+        for (rep_day, time_stamps) in enumerate([days; feasibility_days])
             PSIP.add_time_series!(
                 portfolio,
                 demand,
@@ -127,7 +128,7 @@ function _demand_test_model(
     template = InvestmentModelTemplate(
         DiscountedCashFlow(0.07, Year(2025), DEMAND_TEST_PERIODS),
         OperationalRepresentativeDays(days, [365, 365]),
-        RepresentativePeriods(Vector{Vector{DateTime}}()),
+        RepresentativePeriods(feasibility_days),
         TransportModel(SingleRegionBalanceModel),
     )
     set_technology_model!(
@@ -466,6 +467,30 @@ _reserve_margin() = PSIP.CapacityReserveMargin(;
         PSIP.CapacityReserveMargin,
         "reserve_margin",
     ) == Dict("demand__tier1" => 0.0)
+
+    m = _tiered_test_model(;
+        feasibility_days=[
+            collect(DateTime(2030, 7, 15, 0):Hour(1):DateTime(2030, 7, 15, 23)),
+        ],
+    )
+    _attach_requirement!(m, _reserve_margin(), RequirementCapacityReserveMargin)
+    @test _build_status(m) == BUILT
+    container = PSIN.get_optimization_container(m)
+    constraint = PSIN.get_constraint(
+        container,
+        CapacityReserveMarginConstraint(),
+        PSIP.CapacityReserveMargin,
+    )[
+        "reserve_margin",
+        first(PSIN.get_feasibility_time_steps(PSIN.get_time_mapping(container))),
+    ]
+    @test JuMP.normalized_rhs(constraint) ≈ 1.1 * 100.0
+    @test isempty(
+        filter(
+            v -> occursin("UnservedDemandVariable", JuMP.name(v)),
+            collect(keys(JuMP.constraint_object(constraint).func.terms)),
+        ),
+    )
 
     m = _tiered_test_model()
     _attach_requirement!(
