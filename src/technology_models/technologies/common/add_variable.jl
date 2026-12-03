@@ -53,16 +53,10 @@ function add_variable!(
         time_steps,
         meta=tech_model,
     )
-    store_names = get_store_variable_names(get_settings(container))
-
-    for t in time_steps, d in devices, name in get_variable_names(d)
-        base_name = ""
-        if store_names
-            base_name = "$(T)_$(D)_{$(name), $(t)}"
-        end
+    for d in devices, name in get_variable_names(d), t in time_steps
         variable[name, t] = JuMP.@variable(
             get_jump_model(container),
-            base_name = base_name,
+            base_name = "$(T)_$(D)_{$(name), $(t)}",
             binary = get_variable_binary(variable_type, d, formulation),
             integer = get_variable_integer(variable_type, d, formulation),
         )
@@ -101,15 +95,11 @@ function add_variable!(
         time_steps,
         meta=tech_model,
     )
-    store_names = get_store_variable_names(get_settings(container))
-
-    for t in time_steps, d in devices, name in get_variable_names(d)
-        base_name = ""
-        if store_names
+    for d in devices, name in get_variable_names(d), t in time_steps
+        variable[name, t] = JuMP.@variable(
+            get_jump_model(container),
             base_name = "$(T)_$(D)_{$(name), $(t)}"
-        end
-        variable[name, t] =
-            JuMP.@variable(get_jump_model(container), base_name = base_name,)
+        )
         ub = get_variable_upper_bound(variable_type, d, formulation)
         !isnothing(ub) && JuMP.set_upper_bound(variable[name, t], ub)
 
@@ -144,15 +134,11 @@ function add_variable!(
         time_steps,
         meta=tech_model,
     )
-    store_names = get_store_variable_names(get_settings(container))
-
-    for t in time_steps, d in devices, name in get_variable_names(d)
-        base_name = ""
-        if store_names
+    for d in devices, name in get_variable_names(d), t in time_steps
+        variable[name, t] = JuMP.@variable(
+            get_jump_model(container),
             base_name = "$(T)_$(D)_{$(name), $(t)}"
-        end
-        variable[name, t] =
-            JuMP.@variable(get_jump_model(container), base_name = base_name,)
+        )
         ub = get_variable_upper_bound(variable_type, d, formulation)
         !isnothing(ub) && JuMP.set_upper_bound(variable[name, t], ub)
 
@@ -187,15 +173,11 @@ function add_variable!(
         time_steps,
         meta=tech_model,
     )
-    store_names = get_store_variable_names(get_settings(container))
-
-    for t in time_steps, d in devices, name in get_variable_names(d)
-        base_name = ""
-        if store_names
+    for d in devices, name in get_variable_names(d), t in time_steps
+        variable[name, t] = JuMP.@variable(
+            get_jump_model(container),
             base_name = "$(T)_$(D)_{$(name), $(t)}"
-        end
-        variable[name, t] =
-            JuMP.@variable(get_jump_model(container), base_name = base_name,)
+        )
         ub = get_variable_upper_bound(variable_type, d, formulation)
         !isnothing(ub) && JuMP.set_upper_bound(variable[name, t], ub)
 

@@ -48,10 +48,6 @@ _commitment_test_model(operation_cost=nothing; time_limits=(up=3.0, down=2.0), k
         min_dispatch_limit["cheap_thermal", 5],
         committed["cheap_thermal", 5],
     ) == 0.0
-    committed_limit = constraint(PSIN.CommittedCapacityLimitConstraint())
-    @test coefficient(committed_limit[name, 5], build[name, 1]) ≈ -(1.0 - forced_outage)
-    @test coefficient(committed_limit[name, 30], build[name, 2]) ≈ -(1.0 - forced_outage)
-
     tracking = constraint(PSIN.CommittedCapacityTrackingConstraint())
     @test coefficient(tracking[name, 5], committed[name, 4]) == -1.0
     @test coefficient(tracking[name, 5], start_up[name, 5]) == -1.0
@@ -75,6 +71,7 @@ _commitment_test_model(operation_cost=nothing; time_limits=(up=3.0, down=2.0), k
     @test coefficient(min_down[name, 1], shut_down[name, 24]) == 1.0
     @test coefficient(min_down[name, 1], shut_down[name, 23]) == 0.0
     @test coefficient(min_down[name, 1], build[name, 1]) ≈ -(1.0 - forced_outage)
+    @test coefficient(min_down[name, 30], build[name, 2]) ≈ -(1.0 - forced_outage)
 
     @test coefficient(min_up["cheap_thermal", 10], start_up["cheap_thermal", 10]) == -1.0
     @test coefficient(min_up["cheap_thermal", 10], start_up["cheap_thermal", 9]) == 0.0

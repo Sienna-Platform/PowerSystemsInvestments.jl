@@ -89,7 +89,7 @@ function _add_cost_to_objective!(
         T(),
         technology,
         om_cost,
-        PSY.get_variable(om_cost),
+        _check_natural_units(technology, PSY.get_variable(om_cost)),
         U(),
         tech_model,
     )
@@ -185,7 +185,7 @@ function _add_cost_to_objective!(
         T(),
         technology,
         om_cost,
-        PSY.get_charge_variable_cost(om_cost),
+        _check_natural_units(technology, PSY.get_charge_variable_cost(om_cost)),
         U(),
         tech_model,
     )
@@ -230,7 +230,7 @@ function _add_cost_to_objective!(
         T(),
         technology,
         om_cost,
-        PSY.get_discharge_variable_cost(om_cost),
+        _check_natural_units(technology, PSY.get_discharge_variable_cost(om_cost)),
         U(),
         tech_model,
     )
@@ -346,7 +346,7 @@ function _add_cost_to_objective!(
         T(),
         technology,
         om_cost,
-        PSY.get_variable(om_cost),
+        _check_natural_units(technology, PSY.get_variable(om_cost)),
         U(),
         tech_model,
     )
@@ -378,7 +378,7 @@ function _add_cost_to_objective!(
         T(),
         technology,
         om_cost,
-        PSY.get_variable(om_cost),
+        _check_natural_units(technology, PSY.get_variable(om_cost)),
         U(),
         tech_model,
     )

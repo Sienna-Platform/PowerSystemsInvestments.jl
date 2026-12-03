@@ -217,3 +217,17 @@ end
     build_log = build_expecting_failure(m)
     @test occursin("Variable cost curves of type", build_log)
 end
+
+@testset "Cost curves must be in natural units" begin
+    for curve in (
+        CostCurve(; value_curve=LinearCurve(30.0), power_units=UnitSystem.SYSTEM_BASE),
+        FuelCurve(;
+            value_curve=LinearCurve(700.0),
+            power_units=UnitSystem.SYSTEM_BASE,
+            fuel_cost=3.0,
+        ),
+    )
+        build_log = build_expecting_failure(_make_fuel_cost_model(curve))
+        @test occursin("must be in NATURAL_UNITS", build_log)
+    end
+end

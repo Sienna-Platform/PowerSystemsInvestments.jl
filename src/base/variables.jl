@@ -145,7 +145,8 @@ struct BranchFlow <: ISOPT.AuxVariableType end
 
 """
 Flow on each nodal AC line under the PTDF model, computed after the solve. A corridor's flow
-is split among its lines in proportion to their capacity.
+is split among its lines in proportion to their capacity. Lines below the `"min_voltage"`
+attribute are not in the PTDF; their flows are in `FlowActivePowerVariable`.
 """
 struct LineFlow <: ISOPT.AuxVariableType end
 

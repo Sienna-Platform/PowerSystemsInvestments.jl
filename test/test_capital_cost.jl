@@ -75,11 +75,11 @@ end
 
 _curve_slope(vc) = PSY.get_proportional_term(PSY.get_function_data(vc))
 
-# Annuity of the overnight cost over 30 years at WACC 0.6·0.04·(1 − 0.21) + 0.4·0.10,
-# discounted at 7% to 2025; `multipliers` are the 2030 and 2035 "inv_capex" values
-function _hand_capital_coefficients(proportional_term, multipliers)
-    wacc = 0.05896
-    annualized = wacc / (1 - (1 + wacc)^-30) * (1 - 1.07^-30) / 0.07
+# Annuity of the overnight cost over 30 years at WACC 0.6·0.04·(1 − 0.21) + 0.4·0.10 unless
+# given, discounted at 7% to 2025; `multipliers` are the 2030 and 2035 "inv_capex" values
+function _hand_capital_coefficients(proportional_term, multipliers; wacc=0.05896)
+    recovery = iszero(wacc) ? 1 / 30 : wacc / (1 - (1 + wacc)^-30)
+    annualized = recovery * (1 - 1.07^-30) / 0.07
     return proportional_term * annualized .* multipliers .* [1.07^-5, 1.07^-10]
 end
 
@@ -432,5 +432,41 @@ const EXPENSIVE_THERMAL_CAPEX = [1.0, 3664.307 / 3823.56]
                 p,
             )
         end
+    end
+
+    @testset "Zero WACC recovers the capital cost evenly over the recovery period" begin
+        p, op_days = test_2_zone_portfolio()
+        template, capital = _capital_cost_template(op_days)
+        tm = PSIN.TechnologyModel(
+            tech_type,
+            PSIN.ContinuousInvestment,
+            PSIN.BasicDispatch,
+            PSIN.BasicDispatchFeasibility,
+        )
+        cheap = PSIP.get_technology(tech_type, p, "cheap_thermal")
+        fin = PSIP.get_financial_data(cheap)
+        PSIP.set_financial_data!(
+            cheap,
+            PSIP.TechnologyFinancialData(;
+                capital_recovery_period=PSIP.get_capital_recovery_period(fin),
+                technology_base_year=PSIP.get_technology_base_year(fin),
+                debt_fraction=PSIP.get_debt_fraction(fin),
+                debt_rate=0.0,
+                return_on_equity=0.0,
+                tax_rate=PSIP.get_tax_rate(fin),
+            ),
+        )
+        @test PSIP.get_wacc(PSIP.get_financial_data(cheap)) == 0.0
+        container =
+            _build_capital_container(p, template, capital, tech_type, tm, ["cheap_thermal"])
+        coef = _capital_coefficients(
+            container,
+            PSIN.BuildCapacity(),
+            tech_type,
+            "cheap_thermal",
+        )
+        slope = _curve_slope(PSIP.get_capital_cost(PSIP.get_capital_costs(cheap)))
+        @test all(isfinite, coef)
+        @test coef ≈ _hand_capital_coefficients(slope, CHEAP_THERMAL_CAPEX; wacc=0.0)
     end
 end
