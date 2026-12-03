@@ -148,18 +148,22 @@ function get_timestamps(
         slices = get_consecutive_slices(mapping)[get_operational_indexes(mapping)]
         return get_timestamps(results)[first.(slices)]
     elseif entry_type <: RequirementSlackVariable
-        return _slack_timestamps(results, ISOPT.get_component_type(key))
+        return _requirement_timestamps(results, ISOPT.get_component_type(key))
     elseif is_operation_entry(entry_type)
         return get_timestamps(results)
     end
     throw(ArgumentError("No result time axis is defined for $entry_type."))
 end
 
-_slack_timestamps(results::InvestmentProblemResults, ::Type{<:PSIP.Requirement}) =
+# Duals are only stored for requirement constraints, which share the axis of their slacks
+get_timestamps(results::InvestmentProblemResults, key::ConstraintKey) =
+    _requirement_timestamps(results, ISOPT.get_component_type(key))
+
+_requirement_timestamps(results::InvestmentProblemResults, ::Type{<:PSIP.Requirement}) =
     get_timestamps(results)
-_slack_timestamps(results::InvestmentProblemResults, ::Type{PSIP.HourlyMatching}) =
+_requirement_timestamps(results::InvestmentProblemResults, ::Type{PSIP.HourlyMatching}) =
     get_timestamps(results)[get_operational_time_steps(get_time_mapping(results))]
-_slack_timestamps(
+_requirement_timestamps(
     results::InvestmentProblemResults,
     ::Type{
         <:Union{
@@ -284,17 +288,47 @@ ISOPT.read_parameter(results::InvestmentProblemResults, args...; kwargs...) =
     ISOPT.read_parameter(results.results, args...; kwargs...)
 ISOPT.read_parameters(results::InvestmentProblemResults, entries; kwargs...) =
     ISOPT.read_parameters(results.results, entries; kwargs...)
-ISOPT.read_dual(results::InvestmentProblemResults, args...; kwargs...) =
-    ISOPT.read_dual(results.results, args...; kwargs...)
+
+function ISOPT.read_dual(results::InvestmentProblemResults, args...; kwargs...)
+    key = ISOPT._deserialize_key(ConstraintKey, results.results, args...)
+    return read_dual(results, key; kwargs...)
+end
+
+ISOPT.read_dual(results::InvestmentProblemResults, key::ConstraintKey; kwargs...) =
+    read_results_with_keys(results, [key]; kwargs...)[key]
+
+ISOPT.read_duals(results::InvestmentProblemResults; kwargs...) =
+    ISOPT.read_duals(results, list_dual_keys(results); kwargs...)
 ISOPT.read_duals(results::InvestmentProblemResults, entries; kwargs...) =
-    ISOPT.read_duals(results.results, entries; kwargs...)
+    ISOPT.read_duals(results, [ConstraintKey(x...) for x in entries]; kwargs...)
+
+function ISOPT.read_duals(
+    results::InvestmentProblemResults,
+    entries::Vector{<:AbstractString};
+    kwargs...,
+)
+    return ISOPT.read_duals(
+        results,
+        [ISOPT._deserialize_key(ConstraintKey, results.results, name) for name in entries];
+        kwargs...,
+    )
+end
+
+function ISOPT.read_duals(
+    results::InvestmentProblemResults,
+    entries::Vector{<:ConstraintKey};
+    kwargs...,
+)
+    tables = read_results_with_keys(results, entries; kwargs...)
+    return Dict(encode_key_as_string(key) => table for (key, table) in tables)
+end
 
 ISOPT.get_result_values(results::InvestmentProblemResults, key::OptimizationContainerKey) =
     ISOPT.get_result_values(results.results, key)
 
 function ISOPT._process_timestamps(
     results::InvestmentProblemResults,
-    key::Union{VariableKey, ExpressionKey},
+    key::Union{VariableKey, ExpressionKey, ConstraintKey},
     start_time::Union{Nothing, Dates.DateTime},
     len::Union{Nothing, Int},
 )
@@ -315,8 +349,8 @@ end
 Read result tables using each key's time axis. `start_time` must be on that axis and
 `len` counts its entries. In a mixed request, the same window arguments are applied
 independently to each key. Use `cols` to select a nonempty vector of component names for
-variables and expressions. The default `:` reads all components and wide tables preserve
-the requested column order.
+variables, expressions and duals. The default `:` reads all components and wide tables
+preserve the requested column order.
 """
 function read_results_with_keys(
     results::InvestmentProblemResults,
@@ -331,10 +365,10 @@ function read_results_with_keys(
         throw(ArgumentError("cols must contain at least one component name."))
     tables = Dict{OptimizationContainerKey, DataFrames.DataFrame}()
     for key in keys
-        if !(key isa Union{VariableKey, ExpressionKey})
+        if !(key isa Union{VariableKey, ExpressionKey, ConstraintKey})
             cols isa Colon || throw(
                 ArgumentError(
-                    "Column selection is supported for variables and expressions.",
+                    "Column selection is supported for variables, expressions and duals.",
                 ),
             )
             merge!(

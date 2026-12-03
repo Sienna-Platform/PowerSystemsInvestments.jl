@@ -169,6 +169,7 @@ function add_constraints!(
         CapacityRequirementConstraint(),
         T,
         PSIP.get_name.(requirements),
+        get_investment_time_steps(time_mapping),
     )
     for (req, model) in zip(requirements, requirement_model_vector)
         req_name = PSIP.get_name(req)
@@ -186,7 +187,7 @@ function add_constraints!(
             _add_requirement_slack!(slack, container, slacks, cost, req_name, period)
             _fix_unused_slacks!(container, slacks, req_name, [period])
         end
-        con[req_name] = _capacity_constraint(jump_model, req, capacity, slack)
+        con[req_name, period] = _capacity_constraint(jump_model, req, capacity, slack)
     end
     return
 end
