@@ -15,7 +15,10 @@ function _planned_retirement_years(
     return years
 end
 
-function _retirement_generators(portfolio::PSIP.Portfolio, technology::PSIP.SupplyTechnology)
+function _retirement_generators(
+    portfolio::PSIP.Portfolio,
+    technology::PSIP.SupplyTechnology,
+)
     retirement = PSIP.get_supplemental_attributes(PSIP.RetirementPotential, technology)
     planned_years = _planned_retirement_years(technology, retirement)
     eligible = Set{String}()
@@ -33,14 +36,15 @@ function _retirement_generators(portfolio::PSIP.Portfolio, technology::PSIP.Supp
     )
     for unit in PSIP.get_existing_devices(only(attributes))
         unit in names || continue
-        haskey(capacities, unit) && throw(
-            IS.DataFormatError("ExistingDevices of $name repeats generator $unit"),
-        )
+        haskey(capacities, unit) &&
+            throw(IS.DataFormatError("ExistingDevices of $name repeats generator $unit"))
         capacities[unit] = _existing_generator_capacity_mw(portfolio, technology, unit)
     end
     for unit in names
         haskey(capacities, unit) || throw(
-            IS.DataFormatError("Generator $unit is missing from the ExistingDevices of $name"),
+            IS.DataFormatError(
+                "Generator $unit is missing from the ExistingDevices of $name",
+            ),
         )
     end
     return result
@@ -56,11 +60,16 @@ function _scheduled_retirement_capacity!(
 ) where {D <: PSIP.SupplyTechnology}
     schedules = filter(entry -> !isempty(last(entry).planned_years), fleet)
     isempty(schedules) && return nothing
-    years = sort!(unique(
-        year for (_, units) in schedules for year in values(units.planned_years)
-    ))
+    years = sort!(
+        unique(year for (_, units) in schedules for year in values(units.planned_years)),
+    )
     due = add_expression_container!(
-        container, ScheduledRetirementCapacity(), D, first.(schedules), years; meta,
+        container,
+        ScheduledRetirementCapacity(),
+        D,
+        first.(schedules),
+        years;
+        meta,
     )
     for (source, units) in schedules, (unit, year) in units.planned_years
         JuMP.add_to_expression!(due[source, year], units.capacities[unit])
@@ -90,8 +99,14 @@ function _add_supply_retirements!(
     mapping = get_time_mapping(container)
     periods = get_investment_time_steps(mapping)
     opening_years = Dates.year.(first.(get_investment_time_stamps(mapping)))
-    scheduled =
-        _scheduled_retirement_capacity!(container, D, meta, fleet, conversions, opening_years)
+    scheduled = _scheduled_retirement_capacity!(
+        container,
+        D,
+        meta,
+        fleet,
+        conversions,
+        opening_years,
+    )
     eligible = [
         (;
             source,
@@ -105,18 +120,33 @@ function _add_supply_retirements!(
                (isnothing(generator.deadline) || first(opening_years) < generator.deadline)
     end
     isempty(eligible) && return
-    unit_names = [
-        _generator_result_name(generator.source, generator.unit) for generator in eligible
-    ]
+    unit_names =
+        [_generator_result_name(generator.source, generator.unit) for generator in eligible]
     retired = add_expression_container!(
-        container, EndogenousRetirementCapacity(), D, unit_names, periods; meta,
+        container,
+        EndogenousRetirementCapacity(),
+        D,
+        unit_names,
+        periods;
+        meta,
     )
     closure = add_variable_container!(
-        container, RetireUnitVariable(), D, unit_names, periods; meta,
+        container,
+        RetireUnitVariable(),
+        D,
+        unit_names,
+        periods;
+        meta,
     )
     limits = add_constraints_container!(
-        container, EndogenousRetirementConstraint(), D, String[], Int[], Symbol[];
-        sparse=true, meta,
+        container,
+        EndogenousRetirementConstraint(),
+        D,
+        String[],
+        Int[],
+        Symbol[];
+        sparse=true,
+        meta,
     )
     opening = get_expression(container, CumulativeCapacity(), D, meta)
     model = get_jump_model(container)
@@ -124,7 +154,9 @@ function _add_supply_retirements!(
     for (key, generator) in zip(unit_names, eligible)
         (; source, unit, capacity, deadline) = generator
         isfinite(capacity) && capacity > 0 || throw(
-            IS.DataFormatError("Endogenous retirement of $unit requires finite positive capacity"),
+            IS.DataFormatError(
+                "Endogenous retirement of $unit requires finite positive capacity",
+            ),
         )
         converted = get(conversions, (source, unit), nothing)
         source_limit = if !isnothing(converted)
@@ -151,9 +183,11 @@ function _add_supply_retirements!(
                     # Retirements and all retrofit options draw from the same original MW.
                     JuMP.set_normalized_coefficient(source_limit, mw, 1.0)
                     JuMP.add_to_expression!(retired[key, p], mw)
-                    limits[key, p, :closure] = JuMP.@constraint(model, mw <= capacity * close)
+                    limits[key, p, :closure] =
+                        JuMP.@constraint(model, mw <= capacity * close)
                     limits[key, p, :remaining] = JuMP.@constraint(
-                        model, converted_mw + retired_mw + mw >= capacity * closures,
+                        model,
+                        converted_mw + retired_mw + mw >= capacity * closures,
                     )
                 end
                 JuMP.add_to_expression!(retired_mw, retired[key, p])
@@ -174,8 +208,12 @@ function _apply_scheduled_retirements!(container::SingleOptimizationContainer)
     periods = get_investment_time_stamps(get_time_mapping(container))
     for (key, retirements) in get_expressions(container)
         get_entry_type(key) == ScheduledRetirementCapacity || continue
-        capacity =
-            get_expression(container, CumulativeCapacity(), get_component_type(key), key.meta)
+        capacity = get_expression(
+            container,
+            CumulativeCapacity(),
+            get_component_type(key),
+            key.meta,
+        )
         names = intersect(axes(retirements, 1), axes(capacity, 1))
         for name in names, (p, period) in enumerate(periods)
             for year in axes(retirements, 2)
@@ -209,7 +247,13 @@ function _deduct_retired_fixed_om!(
             cost = (-annual_cost * factor) * retirements[name, year]
             add_to_objective_investment_expression!(container, cost)
             add_to_expression!(
-                container, FixedOperationModelCost, cost, technology, name, p, meta,
+                container,
+                FixedOperationModelCost,
+                cost,
+                technology,
+                name,
+                p,
+                meta,
             )
         end
     end

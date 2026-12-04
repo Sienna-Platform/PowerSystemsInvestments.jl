@@ -302,7 +302,8 @@ end
     @test _retrofit_build_status(m) ==
           IS.Optimization.ModelBuildStatusModule.ModelBuildStatus.FAILED
     @test_throws r"coal3 is missing from the ExistingDevices of coal" PSIN._retirement_generators(
-        portfolio, coal,
+        portfolio,
+        coal,
     )
 end
 
@@ -323,15 +324,25 @@ end
     _solve_retrofit(m)
     @test _retrofits(m, "late") ≈ [0.0, 0.0] atol = 1e-6
     container = PSIN.get_optimization_container(m)
-    capacity(year) = JuMP.value(PSIN._supply_capacity_in_year(
-        container, RETROFIT_THERMAL, "ContinuousInvestment", "coal", 1, year,
-    ))
+    capacity(year) = JuMP.value(
+        PSIN._supply_capacity_in_year(
+            container,
+            RETROFIT_THERMAL,
+            "ContinuousInvestment",
+            "coal",
+            1,
+            year,
+        ),
+    )
     # The 32 MW retrofit uses 32 / 0.8 = 40 MW of the original 150 MW of coal.
     @test _coal_capacity(m) ≈ [110.0, 50.0]
     @test capacity(2031) ≈ 110.0
     @test capacity(2032) ≈ 50.0
     fixed_cost = PSIN.get_expression(
-        container, PSIN.FixedOperationModelCost(), RETROFIT_THERMAL, "ContinuousInvestment",
+        container,
+        PSIN.FixedOperationModelCost(),
+        RETROFIT_THERMAL,
+        "ContinuousInvestment",
     )
     @test JuMP.value(fixed_cost["coal", 1]) ≈
           sum((y < 2032 ? 110.0 : 50.0) / 1.07^(y - 2025) for y in 2030:2034)
@@ -350,7 +361,9 @@ end
 
 @testset "Endogenous retirement closes the remaining source capacity" begin
     retirement = PSIP.RetirementPotential(;
-        id=1, eligible_generators=["coal1"], planned_retirement_year=Dict("coal1" => 2036),
+        id=1,
+        eligible_generators=["coal1"],
+        planned_retirement_year=Dict("coal1" => 2036),
     )
     m = _retrofit_model(;
         retirement,
@@ -365,21 +378,25 @@ end
     _solve_retrofit(m)
     meta = "ContinuousInvestment"
     retired = read_expression(
-        m, PSIN.ExpressionKey(EndogenousRetirementCapacity, RETROFIT_THERMAL, meta),
+        m,
+        PSIN.ExpressionKey(EndogenousRetirementCapacity, RETROFIT_THERMAL, meta),
     )
     @test retired.value ≈ [60.0, 0.0] atol = 1e-6
     @test _retrofits(m, "late") ≈ [0.0, 0.0] atol = 1e-6
     @test _coal_capacity(m) ≈ [50.0, 50.0]
     scheduled = PSIN.get_expression(
-        PSIN.get_optimization_container(m), PSIN.ScheduledRetirementCapacity(),
-        RETROFIT_THERMAL, meta,
+        PSIN.get_optimization_container(m),
+        PSIN.ScheduledRetirementCapacity(),
+        RETROFIT_THERMAL,
+        meta,
     )
     @test JuMP.value(scheduled["coal", 2036]) ≈ 0.0 atol = 1e-6
 end
 
 @testset "Partial demand keeps the whole generator in service" begin
     retirement = PSIP.RetirementPotential(;
-        id=1, eligible_generators=["coal2"],
+        id=1,
+        eligible_generators=["coal2"],
         planned_retirement_year=Dict("coal1" => 2035, "coal2" => 2035),
     )
     m = _retrofit_model(; retirement, options=[("late", 1e8, ["coal1"], 1.0)])
@@ -389,7 +406,11 @@ end
     demand = PSIP.get_technology(PSIP.ProjectedDemand{PSY.PowerLoad}, portfolio, "demand")
     PSIP.set_peak_demand_mw!(demand, 125.0)
     _solve_retrofit(m)
-    key = PSIN.ExpressionKey(EndogenousRetirementCapacity, RETROFIT_THERMAL, "ContinuousInvestment")
+    key = PSIN.ExpressionKey(
+        EndogenousRetirementCapacity,
+        RETROFIT_THERMAL,
+        "ContinuousInvestment",
+    )
     retired = read_expression(m, key)
     @test all(==("coal__coal2"), retired.name)
     @test retired.value ≈ [0.0, 0.0] atol = 1e-6

@@ -82,7 +82,11 @@ function _add_reserve_contribution!(
     container::SingleOptimizationContainer,
     technology::PSIP.SupplyTechnology,
     names::Vector{String},
-    tech_model::TechnologyModel{D, <:InvestmentTechnologyFormulation, BasicDispatchWithBudget},
+    tech_model::TechnologyModel{
+        D,
+        <:InvestmentTechnologyFormulation,
+        BasicDispatchWithBudget,
+    },
     indexes::Vector{Int},
     period::Int,
     target_year::Int,
@@ -109,8 +113,12 @@ function _add_reserve_contribution!(
                 continue
             end
             credit = get!(hydro_credits, (name, target_year, op_ix)) do
-                budget =
-                    retrieve_ops_time_series(technology, op_ix, time_mapping, "ops_hydro_budget")
+                budget = retrieve_ops_time_series(
+                    technology,
+                    op_ix,
+                    time_mapping,
+                    "ops_hydro_budget",
+                )
                 budget_fraction = sum(TimeSeries.values(budget.data))
                 available = get_availability(technology) * target
                 mw = JuMP.@variable(jump_model, [t in steps], lower_bound = 0.0)
@@ -464,8 +472,15 @@ function add_constraints!(
             isempty(names_in_area) && continue
             tech_model = _contributor_model(names_to_model_map, req_name, resource)
             _add_reserve_contribution!(
-                reserve, container, resource, names_in_area, tech_model, indexes,
-                period, target_year, hydro_credits,
+                reserve,
+                container,
+                resource,
+                names_in_area,
+                tech_model,
+                indexes,
+                period,
+                target_year,
+                hydro_credits,
             )
         end
         # Curtailment and the net demand shifted out of a time step count as capacity, the shift

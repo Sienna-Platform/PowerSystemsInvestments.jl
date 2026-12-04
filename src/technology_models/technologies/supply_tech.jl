@@ -428,8 +428,7 @@ function add_constraints!(
             for name in names, (ix, t) in enumerate(time_slices)
                 con_ub[name, t] = JuMP.@constraint(
                     get_jump_model(container),
-                    active_power[name, t] <=
-                    availability * ts_data[ix] * capacity[name][t]
+                    active_power[name, t] <= availability * ts_data[ix] * capacity[name][t]
                 )
             end
         end
@@ -486,8 +485,7 @@ function add_constraints!(
             for (ix, t) in enumerate(time_slices)
                 con_eq[name, t] = JuMP.@constraint(
                     get_jump_model(container),
-                    active_power[name, t] ==
-                    availability * ts_data[ix] * capacity[t]
+                    active_power[name, t] == availability * ts_data[ix] * capacity[t]
                 )
             end
         end
@@ -573,8 +571,8 @@ function add_constraints!(
         con_lb[name, t] = JuMP.@constraint(
             get_jump_model(container),
             sum(
-                _supply_capacity_in_year(container, D, tech_model, n, t, end_year)
-                for n in get_variable_names(d)
+                _supply_capacity_in_year(container, D, tech_model, n, t, end_year) for
+                n in get_variable_names(d)
             ) >= PSIP.get_capacity_limits(d).min
         )
     end
@@ -774,15 +772,21 @@ function add_constraints!(
             for t in steps
                 window_capacity = capacity[t]
                 if !isnothing(restored)
-                    previous = get_previous_time_step(time_mapping, op_ix, t, num_time_steps)
+                    previous =
+                        get_previous_time_step(time_mapping, op_ix, t, num_time_steps)
                     wraps = fld(num_time_steps + last(steps) - t, length(steps))
                     window_capacity = capacity[previous] + wraps * restored
                     # A down-time window spanning a retirement can include MW already retired at t.
                     if !isequal(window_capacity, capacity[t])
                         if isnothing(capacity_limits)
                             capacity_limits = add_constraints_container!(
-                                container, T(), D, String[], Int[];
-                                sparse=true, meta="$(tech_model)_capacity",
+                                container,
+                                T(),
+                                D,
+                                String[],
+                                Int[];
+                                sparse=true,
+                                meta="$(tech_model)_capacity",
                             )
                         end
                         capacity_limits[name, t] = JuMP.@constraint(
@@ -794,8 +798,7 @@ function add_constraints!(
                 con_down[name, t] = JuMP.@constraint(
                     get_jump_model(container),
                     committed_cap[name, t] <=
-                    availability * window_capacity -
-                    get_cyclic_window_sum(
+                    availability * window_capacity - get_cyclic_window_sum(
                         shut_down_cap,
                         name,
                         time_mapping,
@@ -814,15 +817,26 @@ function add_constraints!(
                     iszero(lag) && continue
                     if isnothing(post_retirement)
                         post_retirement = add_constraints_container!(
-                            container, T(), D, String[], Int[], Int[];
-                            sparse=true, meta="$(tech_model)_post_retirement",
+                            container,
+                            T(),
+                            D,
+                            String[],
+                            Int[],
+                            Int[];
+                            sparse=true,
+                            meta="$(tech_model)_post_retirement",
                         )
                     end
                     window_capacity = capacity[s] + div(lag, length(steps)) * restored
                     post_retirement[name, lag, last(steps)] = JuMP.@constraint(
                         get_jump_model(container),
                         committed_cap[name, last(steps)] + get_cyclic_window_sum(
-                            shut_down_cap, name, time_mapping, op_ix, last(steps), lag,
+                            shut_down_cap,
+                            name,
+                            time_mapping,
+                            op_ix,
+                            last(steps),
+                            lag,
                         ) <= availability * window_capacity
                     )
                 end
@@ -1066,8 +1080,9 @@ function get_curtailment_cost(curve::PSY.CostCurve, system_base_power)
     )
 end
 function get_curtailment_cost(curve::PSY.CostCurve{PSY.LinearCurve}, system_base_power)
-    price = PSY.get_proportional_term(PSY.get_value_curve(curve)) +
-            PSY.get_proportional_term(PSY.get_vom_cost(curve))
+    price =
+        PSY.get_proportional_term(PSY.get_value_curve(curve)) +
+        PSY.get_proportional_term(PSY.get_vom_cost(curve))
     units = PSY.get_power_units(curve)
     if iszero(price) || units == PSY.UnitSystem.NATURAL_UNITS
         return price
@@ -1159,7 +1174,15 @@ function add_curtailment_cost!(
                         )
                     )
                     add_to_objective_operations_expression!(container, cost)
-                    add_to_expression!(container, CurtailmentCost, cost, d, name, t, tech_model)
+                    add_to_expression!(
+                        container,
+                        CurtailmentCost,
+                        cost,
+                        d,
+                        name,
+                        t,
+                        tech_model,
+                    )
                 end
             end
         end
@@ -1257,8 +1280,10 @@ function add_constraints!(
             for name in names
                 con_budget[name, op_ix] = JuMP.@constraint(
                     get_jump_model(container),
-                    sum(active_power[name, t] for t in time_slices) <=
-                    sum(budget_vals[ix] * capacity[name][t] for (ix, t) in enumerate(time_slices))
+                    sum(active_power[name, t] for t in time_slices) <= sum(
+                        budget_vals[ix] * capacity[name][t] for
+                        (ix, t) in enumerate(time_slices)
+                    )
                 )
             end
         end

@@ -608,10 +608,13 @@ function test_hydro_portfolio(; retirement_year=nothing)
         add_component!(sys, unit)
         PSY.set_active_power_limits!(unit, (min=0.0, max=240.0))
         PSIP.add_supplemental_attribute!(
-            p, t_hydro, ExistingDevices(; id=1, existing_devices=["hydro1"]),
+            p,
+            t_hydro,
+            ExistingDevices(; id=1, existing_devices=["hydro1"]),
         )
         retirement = PSIP.RetirementPotential(;
-            id=1, planned_retirement_year=Dict("hydro1" => retirement_year),
+            id=1,
+            planned_retirement_year=Dict("hydro1" => retirement_year),
         )
         PSIP.add_supplemental_attribute!(p, t_hydro, retirement)
     end
