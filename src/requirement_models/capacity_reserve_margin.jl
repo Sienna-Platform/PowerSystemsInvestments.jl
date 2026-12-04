@@ -33,6 +33,7 @@ function _add_reserve_contribution!(
     ::Vector{Int},
     period::Int,
     target_year::Int,
+    ::Dict,
 ) where {D <: PSIP.SupplyTechnology}
     meta = string(get_investment_formulation(tech_model))
     for name in names
@@ -53,6 +54,7 @@ function _add_reserve_contribution!(
     indexes::Vector{Int},
     period::Int,
     target_year::Int,
+    ::Dict,
 ) where {
     D <: PSIP.SupplyTechnology{
         <:Union{PSY.RenewableDispatch, PSY.RenewableNonDispatch, PSY.HydroDispatch},
@@ -74,21 +76,55 @@ function _add_reserve_contribution!(
     return
 end
 
-# Energy-limited hydro contributes its dispatch, which its budget limits
+# Bound reserve credit separately so a retirement cannot restrict earlier dispatch.
 function _add_reserve_contribution!(
     reserve::Dict{Int, JuMP.AffExpr},
     container::SingleOptimizationContainer,
-    ::PSIP.SupplyTechnology,
+    technology::PSIP.SupplyTechnology,
     names::Vector{String},
-    ::TechnologyModel{D, <:InvestmentTechnologyFormulation, BasicDispatchWithBudget},
-    ::Vector{Int},
-    ::Int,
-    ::Int,
+    tech_model::TechnologyModel{D, <:InvestmentTechnologyFormulation, BasicDispatchWithBudget},
+    indexes::Vector{Int},
+    period::Int,
+    target_year::Int,
+    hydro_credits::Dict,
 ) where {D <: PSIP.SupplyTechnology}
+    time_mapping = get_time_mapping(container)
+    meta = string(get_investment_formulation(tech_model))
     output =
         get_variable(container, ActivePowerVariable(), D, string(BasicDispatchWithBudget))
-    for (t, contribution) in reserve, name in names
-        JuMP.add_to_expression!(contribution, output[name, t])
+    jump_model = get_jump_model(container)
+    for name in names
+        target = _supply_capacity_in_year(container, D, meta, name, period, target_year)
+        for op_ix in indexes
+            steps = get_consecutive_slices(time_mapping)[op_ix]
+            first_year = Dates.year(get_time_stamps(time_mapping)[first(steps)])
+            # Within an investment period scheduled retirements can only reduce capacity.
+            if first_year >= target_year || isequal(
+                target,
+                _supply_capacity_in_year(container, D, meta, name, period, first_year),
+            )
+                for t in steps
+                    JuMP.add_to_expression!(reserve[t], output[name, t])
+                end
+                continue
+            end
+            credit = get!(hydro_credits, (name, target_year, op_ix)) do
+                budget =
+                    retrieve_ops_time_series(technology, op_ix, time_mapping, "ops_hydro_budget")
+                budget_fraction = sum(TimeSeries.values(budget.data))
+                available = get_availability(technology) * target
+                mw = JuMP.@variable(jump_model, [t in steps], lower_bound = 0.0)
+                for t in steps
+                    JuMP.@constraint(jump_model, mw[t] <= output[name, t])
+                    JuMP.@constraint(jump_model, mw[t] <= available)
+                end
+                JuMP.@constraint(jump_model, sum(mw) <= budget_fraction * target)
+                return mw
+            end
+            for t in steps
+                JuMP.add_to_expression!(reserve[t], credit[t])
+            end
+        end
     end
     return
 end
@@ -102,6 +138,7 @@ function _add_reserve_contribution!(
     ::Vector{Int},
     ::Int,
     ::Int,
+    ::Dict,
 )
     for (t, contribution) in reserve, name in names
         _add_net_injection!(contribution, container, tech_model, name, t)
@@ -387,6 +424,8 @@ function add_constraints!(
     slacks =
         _add_slack_container!(container, requirements, requirement_model_vector, time_steps)
 
+    # Overlapping reserve requirements share one hydro energy budget per target year and slice.
+    hydro_credits = Dict{Tuple{String, Int, Int}, DenseAxisArray{JuMP.VariableRef, 1}}()
     for (req, model) in zip(requirements, requirement_model_vector)
         req_name = PSIP.get_name(req)
         period = _target_investment_period(time_mapping, req)
@@ -426,7 +465,7 @@ function add_constraints!(
             tech_model = _contributor_model(names_to_model_map, req_name, resource)
             _add_reserve_contribution!(
                 reserve, container, resource, names_in_area, tech_model, indexes,
-                period, target_year,
+                period, target_year, hydro_credits,
             )
         end
         # Curtailment and the net demand shifted out of a time step count as capacity, the shift
