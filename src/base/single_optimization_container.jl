@@ -864,7 +864,12 @@ function build_model!(
             for ((tech_type, tech_formulation), names) in type_capital_map
                 tech_type <: PSIP.SupplyTechnology || continue
                 _add_supply_retirements!(
-                    container, port, tech_type, names, tech_formulation, conversions,
+                    container,
+                    port,
+                    tech_type,
+                    names,
+                    tech_formulation,
+                    conversions,
                 )
             end
             _apply_scheduled_retirements!(container)

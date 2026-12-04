@@ -332,7 +332,10 @@ function _add_linearcurve_cost!(
     end
     if technology isa PSIP.SupplyTechnology && !iszero(proportional_term)
         _deduct_retired_fixed_om!(
-            container, technology, proportional_term * dollars_to_base_year, tech_model,
+            container,
+            technology,
+            proportional_term * dollars_to_base_year,
+            tech_model,
         )
     end
     return

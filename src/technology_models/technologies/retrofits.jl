@@ -204,8 +204,9 @@ function link_retrofits!(
             for unit in PSIP.get_eligible_generators(retrofit)
                 key = _generator_result_name(name, unit)
                 base_name = store_names ? "RetrofitAllocationVariable_{$key, $t}" : ""
-                x = allocation[key, t] =
-                    JuMP.@variable(jump_model, base_name = base_name, lower_bound = 0.0)
+                x =
+                    allocation[key, t] =
+                        JuMP.@variable(jump_model, base_name = base_name, lower_bound = 0.0)
                 JuMP.add_to_expression!(allocated, x)
                 JuMP.add_to_expression!(unit_allocations[(source_name, unit)][t], x)
                 if haskey(retirement_years, unit) && build_year >= retirement_years[unit]

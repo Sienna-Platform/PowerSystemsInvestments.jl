@@ -21,8 +21,14 @@ function _add_requirement_capacity!(
 ) where {D <: PSIP.SupplyTechnology}
     investment_meta = string(get_investment_formulation(tech_model))
     for name in get_variable_names(technology)
-        capacity =
-            _supply_capacity_in_year(container, D, investment_meta, name, period, target_year)
+        capacity = _supply_capacity_in_year(
+            container,
+            D,
+            investment_meta,
+            name,
+            period,
+            target_year,
+        )
         JuMP.add_to_expression!(expression, capacity)
     end
     return
@@ -184,7 +190,12 @@ function add_constraints!(
         for resource in [_contributing_resources(p, req); _contributing_end_uses(p, req)]
             tech_model = _contributor_model(names_to_model_map, req_name, resource)
             _add_requirement_capacity!(
-                capacity, container, resource, tech_model, period, target_year,
+                capacity,
+                container,
+                resource,
+                tech_model,
+                period,
+                target_year,
             )
         end
         slack = JuMP.AffExpr(0.0)
