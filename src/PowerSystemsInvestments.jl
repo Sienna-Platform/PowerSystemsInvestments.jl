@@ -112,6 +112,7 @@ export FlowActivePowerFromToVariable
 export FlowActivePowerToFromVariable
 export BranchBuiltVariable
 export RetrofitAllocationVariable
+export RetireUnitVariable
 export VirtualTransactionVariable
 export LineFlow
 export BranchFlow
@@ -122,6 +123,7 @@ export PowerCapacityAdditions
 export EnergyCapacityAdditions
 export CumulativeCapacity
 export RetrofitCapacity
+export EndogenousRetirementCapacity
 export CapitalCostExpression
 export TotalCapitalCost
 export FixedOperationModelCost
@@ -365,6 +367,7 @@ include("technology_models/technologies/supply_tech.jl")
 include("technology_models/technologies/demand_tech.jl")
 include("technology_models/technologies/demand_side_tech.jl")
 include("technology_models/technologies/retrofits.jl")
+include("technology_models/technologies/retirements.jl")
 include("technology_models/technologies/storage_tech.jl")
 include("technology_models/technologies/colocated_tech.jl")
 include("technology_models/technologies/branch_tech.jl")

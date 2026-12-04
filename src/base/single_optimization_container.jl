@@ -858,8 +858,22 @@ function build_model!(
                 tech_model_vector,
             )
         end
-        # Retrofits reduce source capacity before the operations and feasibility models copy it
-        ix == 1 && link_retrofits!(container, port, names_to_model_map)
+        # Apply retirements to the surviving original MW before operations use opening capacity.
+        if ix == 1
+            conversions = link_retrofits!(container, port, names_to_model_map)
+            for ((tech_type, tech_formulation), names) in type_capital_map
+                tech_type <: PSIP.SupplyTechnology || continue
+                _add_supply_retirements!(
+                    container,
+                    port,
+                    tech_type,
+                    names,
+                    tech_formulation,
+                    conversions,
+                )
+            end
+            _apply_scheduled_retirements!(container)
+        end
     end
 
     # Requirements (policies spanning multiple technologies/regions) — argument stage

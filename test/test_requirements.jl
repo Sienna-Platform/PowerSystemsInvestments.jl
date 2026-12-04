@@ -671,11 +671,11 @@ end
     )
 end
 
-_capacity_reserve_margin(fraction) = PSIP.CapacityReserveMargin(;
+_capacity_reserve_margin(fraction; target_year=2030) = PSIP.CapacityReserveMargin(;
     name="reserve_margin",
     id=1,
     available=true,
-    target_year=2030,
+    target_year=target_year,
     capacity_reserve_fraction=fraction,
 )
 
@@ -811,11 +811,11 @@ end
     @test !JuMP.is_fixed(slack["reserve_margin", 1])
 end
 
-@testset "Capacity reserve margin credits budgeted hydro with its dispatch" begin
+function _hydro_reserve_model(; retirement_year=nothing, target_year=2030)
     hydro_type = PSIP.SupplyTechnology{PSY.HydroDispatch}
     demand_type = PSIP.ProjectedDemand{PSY.PowerLoad}
-    p, op_days = test_hydro_portfolio()
-    requirement = _capacity_reserve_margin(0.0)
+    p, op_days = test_hydro_portfolio(; retirement_year)
+    requirement = _capacity_reserve_margin(0.0; target_year)
     PSIP.add_requirement!(p, requirement)
     for (type, name) in ((hydro_type, "hydro"), (demand_type, "demand"))
         PSIP.set_requirements!(PSIP.get_technology(type, p, name), [requirement])
@@ -857,6 +857,12 @@ end
     )
     @test build!(m; output_dir=mktempdir(; cleanup=true)) ==
           IS.Optimization.ModelBuildStatusModule.ModelBuildStatus.BUILT
+    return m
+end
+
+@testset "Capacity reserve margin credits budgeted hydro with its dispatch" begin
+    hydro_type = PSIP.SupplyTechnology{PSY.HydroDispatch}
+    m = _hydro_reserve_model()
     container = PSIN.get_optimization_container(m)
     reserve =
         JuMP.constraint_object(
@@ -881,6 +887,17 @@ end
     @test JuMP.coefficient(reserve, build["hydro", 1]) == 0.0
 end
 
+@testset "Capacity reserve margin after a budgeted hydro unit retires" begin
+    hydro_type = PSIP.SupplyTechnology{PSY.HydroDispatch}
+    m = _hydro_reserve_model(; retirement_year=2037, target_year=2038)
+    @test solve!(m) == PSIN.RunStatus.SUCCESSFULLY_FINALIZED
+    container = PSIN.get_optimization_container(m)
+    build =
+        PSIN.get_variable(container, BuildCapacity(), hydro_type, "ContinuousInvestment")
+    # Crediting 120 MW every hour in 2038 requires 240 MW with the 50% energy budget.
+    @test sum(JuMP.value.(build["hydro", :])) ≈ 240.0 atol = 1e-6
+end
+
 @testset "Capacity reserve margin with fixed-output wind" begin
     m = _policy_model(
         _capacity_reserve_margin(0.3),
@@ -898,15 +915,22 @@ end
     build = PSIN.get_variable(container, BuildCapacity(), wind_type, "ContinuousInvestment")
     wind = PSIP.get_technology(wind_type, PSIN.get_portfolio(m), "wind")
     profile = IS.get_time_series(
-        IS.SingleTimeSeries, wind, "ops_variable_cap_factor"; year="2030", rep_day=1,
+        IS.SingleTimeSeries,
+        wind,
+        "ops_variable_cap_factor";
+        year="2030",
+        rep_day=1,
     )
     @test [
-        JuMP.normalized_coefficient(constraints["reserve_margin", t], build["wind", 1])
-        for t in 1:24
+        JuMP.normalized_coefficient(constraints["reserve_margin", t], build["wind", 1]) for
+        t in 1:24
     ] ≈ vec(TimeSeries.values(profile.data))
 
     dispatch_limit = PSIN.get_constraint(
-        container, PSIN.ActivePowerLimitsConstraint(), wind_type, "FixedOutput",
+        container,
+        PSIN.ActivePowerLimitsConstraint(),
+        wind_type,
+        "FixedOutput",
     )
     @test JuMP.constraint_object(dispatch_limit["wind", 1]).set isa MOI.EqualTo
 end

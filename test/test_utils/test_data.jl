@@ -514,7 +514,7 @@ function test_2_zone_portfolio()
     return p_5bus, [tstamp_2030_ops, tstamp_2035_ops]
 end
 
-function test_hydro_portfolio()
+function test_hydro_portfolio(; retirement_year=nothing)
     discount_rate = 0.07
     inflation_rate = 0.05
     interest_rate = 0.04
@@ -595,6 +595,29 @@ function test_hydro_portfolio()
     add_region!(p, z1)
     add_technology!(p, t_hydro)
     add_technology!(p, t_demand)
+
+    if !isnothing(retirement_year)
+        sys = PSIP.get_base_system(p)
+        set_units_base_system!(sys, "NATURAL_UNITS")
+        bus = ACBus(nothing)
+        PSY.set_bustype!(bus, PSY.ACBusTypes.REF)
+        add_component!(sys, bus)
+        unit = HydroDispatch(nothing)
+        PSY.set_name!(unit, "hydro1")
+        PSY.set_bus!(unit, bus)
+        add_component!(sys, unit)
+        PSY.set_active_power_limits!(unit, (min=0.0, max=240.0))
+        PSIP.add_supplemental_attribute!(
+            p,
+            t_hydro,
+            ExistingDevices(; id=1, existing_devices=["hydro1"]),
+        )
+        retirement = PSIP.RetirementPotential(;
+            id=1,
+            planned_retirement_year=Dict("hydro1" => retirement_year),
+        )
+        PSIP.add_supplemental_attribute!(p, t_hydro, retirement)
+    end
 
     PSIP.add_time_series!(p, t_hydro, ts_hydro_budget_2030; year="2030", rep_day=1)
     PSIP.add_time_series!(p, t_hydro, ts_hydro_budget_2035; year="2035", rep_day=2)

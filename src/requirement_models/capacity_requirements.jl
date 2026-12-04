@@ -17,11 +17,19 @@ function _add_requirement_capacity!(
     technology::PSIP.SupplyTechnology,
     tech_model::TechnologyModel{D},
     period::Int,
+    target_year::Int,
 ) where {D <: PSIP.SupplyTechnology}
     investment_meta = string(get_investment_formulation(tech_model))
-    capacity = get_expression(container, CumulativeCapacity(), D, investment_meta)
     for name in get_variable_names(technology)
-        JuMP.add_to_expression!(expression, capacity[name, period])
+        capacity = _supply_capacity_in_year(
+            container,
+            D,
+            investment_meta,
+            name,
+            period,
+            target_year,
+        )
+        JuMP.add_to_expression!(expression, capacity)
     end
     return
 end
@@ -32,6 +40,7 @@ function _add_requirement_capacity!(
     technology::PSIP.StorageTechnology,
     tech_model::TechnologyModel{D},
     period::Int,
+    ::Int,
 ) where {D <: PSIP.StorageTechnology}
     investment_meta = string(get_investment_formulation(tech_model))
     capacity = get_expression(container, CumulativePowerCapacity(), D, investment_meta)
@@ -45,6 +54,7 @@ function _add_requirement_capacity!(
     technology::PSIP.ColocatedSupplyStorageTechnology,
     tech_model::TechnologyModel{D},
     period::Int,
+    ::Int,
 ) where {D <: PSIP.ColocatedSupplyStorageTechnology}
     investment_meta = string(get_investment_formulation(tech_model))
     for expression_type in (CumulativeWindCapacity(), CumulativeSolarCapacity())
@@ -60,6 +70,7 @@ function _add_requirement_capacity!(
     technology::PSIP.DemandSideTechnology,
     tech_model::TechnologyModel{D},
     period::Int,
+    ::Int,
 ) where {D <: PSIP.DemandSideTechnology}
     investment_meta = string(get_investment_formulation(tech_model))
     capacity = get_expression(container, CumulativeCapacity(), D, investment_meta)
@@ -142,7 +153,7 @@ function construct_requirement!(
     return
 end
 
-# Target period capacity + slack >= min_capacity_mw, or capacity - slack <= max_capacity_mw
+# Capacity in the target year + slack >= min_capacity_mw, or capacity - slack <= max_capacity_mw
 function add_constraints!(
     container::SingleOptimizationContainer,
     ::CapacityRequirementConstraint,
@@ -174,10 +185,18 @@ function add_constraints!(
     for (req, model) in zip(requirements, requirement_model_vector)
         req_name = PSIP.get_name(req)
         period = _target_investment_period(time_mapping, req)
+        target_year = PSIP.get_target_year(req)
         capacity = JuMP.AffExpr(0.0)
         for resource in [_contributing_resources(p, req); _contributing_end_uses(p, req)]
             tech_model = _contributor_model(names_to_model_map, req_name, resource)
-            _add_requirement_capacity!(capacity, container, resource, tech_model, period)
+            _add_requirement_capacity!(
+                capacity,
+                container,
+                resource,
+                tech_model,
+                period,
+                target_year,
+            )
         end
         slack = JuMP.AffExpr(0.0)
         if get_use_slacks(model)
