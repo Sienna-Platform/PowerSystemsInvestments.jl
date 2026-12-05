@@ -225,6 +225,15 @@ function _apply_scheduled_retirements!(container::SingleOptimizationContainer)
     return
 end
 
+function _deduct_retired_fixed_om!(
+    ::SingleOptimizationContainer,
+    ::PSIP.Technology,
+    ::Float64,
+    ::String,
+)
+    return
+end
+
 # Deduct fixed O&M from the retirement year for MW included in the period's opening capacity.
 function _deduct_retired_fixed_om!(
     container::SingleOptimizationContainer,
