@@ -59,7 +59,7 @@ function _scheduled_retirement_capacity!(
     opening_years,
 ) where {D <: PSIP.SupplyTechnology}
     schedules = filter(entry -> !isempty(last(entry).planned_years), fleet)
-    isempty(schedules) && return nothing
+    isempty(schedules) && return
     years = sort!(
         unique(year for (_, units) in schedules for year in values(units.planned_years)),
     )
@@ -80,7 +80,7 @@ function _scheduled_retirement_capacity!(
             JuMP.add_to_expression!(due[source, year], -1.0, converted[p])
         end
     end
-    return due
+    return
 end
 
 function _add_supply_retirements!(
@@ -108,16 +108,41 @@ function _add_supply_retirements!(
     end
     meta = string(formulation)
     mapping = get_time_mapping(container)
-    periods = get_investment_time_steps(mapping)
     opening_years = Dates.year.(first.(get_investment_time_stamps(mapping)))
-    scheduled = _scheduled_retirement_capacity!(
+    _scheduled_retirement_capacity!(container, D, meta, fleet, conversions, opening_years)
+    scheduled = if has_container_key(container, ScheduledRetirementCapacity, D, meta)
+        get_expression(container, ScheduledRetirementCapacity(), D, meta)
+    end
+    _add_endogenous_retirements!(
         container,
         D,
         meta,
         fleet,
         conversions,
         opening_years,
+        scheduled,
     )
+    isnothing(scheduled) && return
+    opening = get_expression(container, CumulativeCapacity(), D, meta)
+    scheduled_names = intersect(axes(scheduled, 1), axes(opening, 1))
+    for name in scheduled_names, (p, opening_year) in enumerate(opening_years)
+        for year in axes(scheduled, 2)
+            year > opening_year && break
+            JuMP.add_to_expression!(opening[name, p], -1.0, scheduled[name, year])
+        end
+    end
+    return
+end
+
+function _add_endogenous_retirements!(
+    container::SingleOptimizationContainer,
+    ::Type{D},
+    meta::String,
+    fleet,
+    conversions,
+    opening_years,
+    scheduled,
+) where {D <: PSIP.SupplyTechnology}
     eligible = [
         (;
             source,
@@ -131,6 +156,7 @@ function _add_supply_retirements!(
                (isnothing(generator.deadline) || first(opening_years) < generator.deadline)
     end
     isempty(eligible) && return
+    periods = get_investment_time_steps(get_time_mapping(container))
     unit_names =
         [_generator_result_name(generator.source, generator.unit) for generator in eligible]
     retired = add_expression_container!(
@@ -210,27 +236,6 @@ function _add_supply_retirements!(
         end
         if !isnothing(deadline)
             JuMP.add_to_expression!(scheduled[source, deadline], -1.0, retired_mw)
-        end
-    end
-    return
-end
-
-function _apply_scheduled_retirements!(container::SingleOptimizationContainer)
-    periods = get_investment_time_stamps(get_time_mapping(container))
-    for (key, retirements) in get_expressions(container)
-        get_entry_type(key) == ScheduledRetirementCapacity || continue
-        capacity = get_expression(
-            container,
-            CumulativeCapacity(),
-            get_component_type(key),
-            key.meta,
-        )
-        names = intersect(axes(retirements, 1), axes(capacity, 1))
-        for name in names, (p, period) in enumerate(periods)
-            for year in axes(retirements, 2)
-                year > Dates.year(first(period)) && break
-                JuMP.add_to_expression!(capacity[name, p], -1.0, retirements[name, year])
-            end
         end
     end
     return

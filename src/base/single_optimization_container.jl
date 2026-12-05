@@ -871,7 +871,6 @@ function build_model!(
                     conversions,
                 )
             end
-            _apply_scheduled_retirements!(container)
         end
     end
 
