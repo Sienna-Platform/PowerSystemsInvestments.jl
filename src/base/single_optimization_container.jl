@@ -862,7 +862,6 @@ function build_model!(
         if ix == 1
             conversions = link_retrofits!(container, port, names_to_model_map)
             for ((tech_type, tech_formulation), names) in type_capital_map
-                tech_type <: PSIP.SupplyTechnology || continue
                 _add_supply_retirements!(
                     container,
                     port,

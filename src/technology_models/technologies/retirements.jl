@@ -84,6 +84,17 @@ function _scheduled_retirement_capacity!(
 end
 
 function _add_supply_retirements!(
+    ::SingleOptimizationContainer,
+    ::PSIP.Portfolio,
+    ::Type{<:PSIP.Technology},
+    names,
+    formulation,
+    conversions,
+)
+    return
+end
+
+function _add_supply_retirements!(
     container::SingleOptimizationContainer,
     portfolio::PSIP.Portfolio,
     ::Type{D},
