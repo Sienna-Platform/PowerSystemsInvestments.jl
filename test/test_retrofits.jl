@@ -46,6 +46,8 @@ function _retrofit_model(;
     source_capex=1e8,
     feasibility=false,
     retirement=nothing,
+    op_days=RETROFIT_DAYS,
+    weights=[365, 365],
 )
     sys = PSY.System(100.0)
     set_units_base_system!(sys, "NATURAL_UNITS")
@@ -112,11 +114,14 @@ function _retrofit_model(;
         construction_year=2030,
     )
     PSIP.add_technology!(portfolio, demand)
-    for (rep_day, hours) in enumerate(RETROFIT_DAYS)
+    for (rep_day, hours) in enumerate(op_days)
         PSIP.add_time_series!(
             portfolio,
             demand,
-            SingleTimeSeries(; name="ops_demand", data=TimeArray(hours, ones(24)));
+            SingleTimeSeries(;
+                name="ops_demand",
+                data=TimeArray(hours, ones(length(hours))),
+            );
             year=string(Dates.year(first(hours))),
             rep_day=rep_day,
         )
@@ -130,7 +135,7 @@ function _retrofit_model(;
                 data=TimeArray(RETROFIT_FEASIBILITY_DAY, ones(24)),
             );
             year="2030",
-            rep_day=length(RETROFIT_DAYS) + 1,
+            rep_day=length(op_days) + 1,
         )
     end
 
@@ -143,7 +148,7 @@ function _retrofit_model(;
                 (Date(Month(1), Year(2035)), Date(Month(12), Year(2039))),
             ],
         ),
-        OperationalRepresentativeDays(RETROFIT_DAYS, [365, 365]),
+        OperationalRepresentativeDays(op_days, weights),
         RepresentativePeriods(
             feasibility ? [RETROFIT_FEASIBILITY_DAY] : Vector{Vector{DateTime}}(),
         ),
@@ -307,11 +312,37 @@ end
     )
 end
 
+@testset "Operational weights around a scheduled retirement" begin
+    retirement =
+        PSIP.RetirementPotential(; id=1, planned_retirement_year=Dict("coal1" => 2032))
+    before, next_period = RETROFIT_DAYS
+    after = before .+ Year(2)
+    op_days = [
+        before,
+        before .+ Day(1),
+        before .+ Day(2),
+        after,
+        after .+ Day(1),
+        after .+ Day(2),
+        next_period,
+    ]
+    failed = IS.Optimization.ModelBuildStatusModule.ModelBuildStatus.FAILED
+    @test _retrofit_build_status(_retrofit_model(; retirement)) == failed
+    @test _retrofit_build_status(
+        _retrofit_model(; retirement, op_days, weights=[100, 50, 50, 80, 45, 40, 365]),
+    ) == failed
+    @test _retrofit_build_status(
+        _retrofit_model(; retirement, op_days, weights=[70, 50, 26, 100, 80, 39, 365]),
+    ) == RETROFIT_BUILT
+end
+
 @testset "Retrofit before a scheduled retirement" begin
     retirement =
         PSIP.RetirementPotential(; id=1, planned_retirement_year=Dict("coal1" => 2032))
     m = _retrofit_model(;
         retirement,
+        op_days=[RETROFIT_DAYS[1], RETROFIT_DAYS[1] .+ Year(2), RETROFIT_DAYS[2]],
+        weights=[146, 219, 365],
         options=[("late", 1e5, ["coal1"], 1.0), ("early", 1e5, ["coal1"], 0.8)],
         capex_multipliers=[1e3, 1.0],
     )
@@ -351,7 +382,12 @@ end
 @testset "Minimum capacity after a scheduled retirement" begin
     retirement =
         PSIP.RetirementPotential(; id=1, planned_retirement_year=Dict("coal1" => 2037))
-    m = _retrofit_model(; retirement, source_limits=(min=120.0, max=250.0))
+    m = _retrofit_model(;
+        retirement,
+        source_limits=(min=120.0, max=250.0),
+        op_days=[RETROFIT_DAYS; [RETROFIT_DAYS[2] .+ Year(2)]],
+        weights=[365, 146, 219],
+    )
     option = PSIP.get_technology(RETROFIT_THERMAL, PSIN.get_portfolio(m), "coal_ccs")
     PSIP.set_available!(option, false)
     _solve_retrofit(m)
@@ -367,6 +403,8 @@ end
     )
     m = _retrofit_model(;
         retirement,
+        op_days=[RETROFIT_DAYS; [RETROFIT_DAYS[2] .+ Year(1)]],
+        weights=[365, 73, 292],
         options=[("late", 1e5, ["coal1"], 1.0), ("early", 1e5, ["coal1"], 0.8)],
         capex_multipliers=[1e6, 1.0],
     )

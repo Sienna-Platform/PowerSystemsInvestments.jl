@@ -624,7 +624,21 @@ function test_hydro_portfolio(; retirement_year=nothing)
     PSIP.add_time_series!(p, t_demand, ts_demand_2030; year="2030", rep_day=1)
     PSIP.add_time_series!(p, t_demand, ts_demand_2035; year="2035", rep_day=2)
 
-    return p, [tstamp_2030_ops, tstamp_2035_ops]
+    op_days = [tstamp_2030_ops, tstamp_2035_ops]
+    if !isnothing(retirement_year)
+        day = tstamp_2035_ops .+ Year(retirement_year - 2035)
+        push!(op_days, day)
+        for (tech, key) in ((t_hydro, "ops_hydro_budget"), (t_demand, "ops_demand"))
+            PSIP.add_time_series!(
+                p,
+                tech,
+                SingleTimeSeries(key, TimeArray(day, ones(length(day))));
+                year=string(retirement_year),
+                rep_day=3,
+            )
+        end
+    end
+    return p, op_days
 end
 
 function test_hydro_basic_dispatch_portfolio()

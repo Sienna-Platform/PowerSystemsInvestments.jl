@@ -90,6 +90,7 @@ function _add_supply_retirements!(
     names,
     formulation,
     conversions,
+    retirement_schedule,
 )
     return
 end
@@ -101,10 +102,16 @@ function _add_supply_retirements!(
     names,
     formulation,
     conversions,
+    retirement_schedule,
 ) where {D <: PSIP.SupplyTechnology}
     fleet = map(names) do name
         technology = PSIP.get_technology(D, portfolio, name)
-        return (name, _retirement_generators(portfolio, technology))
+        units = _retirement_generators(portfolio, technology)
+        for (unit, year) in units.planned_years
+            units.capacities[unit] > 0 &&
+                push!(get!(Vector{String}, retirement_schedule, year), unit)
+        end
+        return (name, units)
     end
     meta = string(formulation)
     mapping = get_time_mapping(container)
@@ -129,6 +136,72 @@ function _add_supply_retirements!(
         for year in axes(scheduled, 2)
             year > opening_year && break
             JuMP.add_to_expression!(opening[name, p], -1.0, scheduled[name, year])
+        end
+    end
+    return
+end
+
+function _check_retirement_weights(container::SingleOptimizationContainer, schedule)
+    isempty(schedule) && return
+    mapping = get_time_mapping(container)
+    slices = get_consecutive_slices(mapping)
+    stamps = get_time_stamps(mapping)
+    for (period, dates) in enumerate(get_investment_time_stamps(mapping))
+        first_year, last_year = Dates.year.(dates)
+        retirements = sort!([y for y in keys(schedule) if first_year < y <= last_year])
+        isempty(retirements) && continue
+        boundaries = [first_year; retirements; last_year + 1]
+        target = diff(boundaries) ./ (last_year - first_year + 1)
+        hours = zeros(length(target))
+        for op_ix in get_investment_map_to_operational_slices(mapping)[period]
+            weight = get_time_step_weight(container, op_ix)
+            isfinite(weight) && weight >= 0 || throw(
+                IS.DataFormatError(
+                    "Operational weights must be finite and nonnegative in investment period $first_year-$last_year.",
+                ),
+            )
+            for t in slices[op_ix]
+                group = searchsortedlast(boundaries, Dates.year(stamps[t]))
+                hours[group] += weight
+            end
+        end
+        total = sum(hours)
+        problems = String[]
+        for i in eachindex(hours)
+            start_year, end_year = boundaries[i], boundaries[i + 1] - 1
+            years = start_year == end_year ? string(start_year) : "$start_year-$end_year"
+            if iszero(hours[i])
+                push!(
+                    problems,
+                    "Include a representative slice with a positive operational weight and a time step in $years.",
+                )
+                continue
+            end
+            share = hours[i] / total
+            relative_error = abs(share - target[i]) / target[i]
+            if relative_error < OPERATIONAL_WEIGHTS_TOLERANCE ||
+               isapprox(relative_error, OPERATIONAL_WEIGHTS_TOLERANCE)
+                continue
+            end
+            supplied = round(100 * share; digits=2)
+            expected = round(100 * target[i]; digits=2)
+            days = round(HOURS_PER_YEAR / 24 * target[i]; digits=2)
+            push!(
+                problems,
+                "Operational time steps in $years account for $supplied% of the weighted duration. " *
+                "The expected share is $expected%. For 24-hour representative days, aim for a total weight of about $days in $years.",
+            )
+        end
+        if !isempty(problems)
+            events =
+                join(["$(join(sort(schedule[y]), ", ")) in $y" for y in retirements], "; ")
+            throw(
+                IS.DataFormatError(
+                    "Investment period $first_year-$last_year has scheduled retirements " *
+                    "($events). " *
+                    join(problems, " "),
+                ),
+            )
         end
     end
     return

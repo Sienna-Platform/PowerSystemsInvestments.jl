@@ -811,7 +811,11 @@ end
     @test !JuMP.is_fixed(slack["reserve_margin", 1])
 end
 
-function _hydro_reserve_model(; retirement_year=nothing, target_year=2030)
+function _hydro_reserve_model(;
+    retirement_year=nothing,
+    target_year=2030,
+    weights=[365, 365],
+)
     hydro_type = PSIP.SupplyTechnology{PSY.HydroDispatch}
     demand_type = PSIP.ProjectedDemand{PSY.PowerLoad}
     p, op_days = test_hydro_portfolio(; retirement_year)
@@ -822,7 +826,7 @@ function _hydro_reserve_model(; retirement_year=nothing, target_year=2030)
     end
     template = InvestmentModelTemplate(
         DiscountedCashFlow(0.07, Year(2025), ESR_PERIODS),
-        OperationalRepresentativeDays(op_days, [365, 365]),
+        OperationalRepresentativeDays(op_days, weights),
         RepresentativePeriods(Vector{Vector{DateTime}}()),
         TransportModel(SingleRegionBalanceModel),
     )
@@ -889,12 +893,16 @@ end
 
 @testset "Capacity reserve margin after a budgeted hydro unit retires" begin
     hydro_type = PSIP.SupplyTechnology{PSY.HydroDispatch}
-    m = _hydro_reserve_model(; retirement_year=2037, target_year=2038)
+    m = _hydro_reserve_model(;
+        retirement_year=2037,
+        target_year=2038,
+        weights=[365, 146, 219],
+    )
     @test solve!(m) == PSIN.RunStatus.SUCCESSFULLY_FINALIZED
     container = PSIN.get_optimization_container(m)
     build =
         PSIN.get_variable(container, BuildCapacity(), hydro_type, "ContinuousInvestment")
-    # Crediting 120 MW every hour in 2038 requires 240 MW with the 50% energy budget.
+    # The 50% hydro energy budget requires 240 MW of target-year capacity to credit 120 MW in every hour.
     @test sum(JuMP.value.(build["hydro", :])) ≈ 240.0 atol = 1e-6
 end
 
