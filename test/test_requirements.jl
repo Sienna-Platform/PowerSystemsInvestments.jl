@@ -811,18 +811,63 @@ end
     @test !JuMP.is_fixed(slack["reserve_margin", 1])
 end
 
+function _add_hydro_retirement!(p, hydro, demand, op_days, retirement_year)
+    sys = PSIP.get_base_system(p)
+    set_units_base_system!(sys, "NATURAL_UNITS")
+    bus = ACBus(nothing)
+    PSY.set_bustype!(bus, PSY.ACBusTypes.REF)
+    add_component!(sys, bus)
+    unit = HydroDispatch(nothing)
+    PSY.set_name!(unit, "hydro1")
+    PSY.set_bus!(unit, bus)
+    add_component!(sys, unit)
+    PSY.set_active_power_limits!(unit, (min=0.0, max=240.0))
+    PSIP.add_supplemental_attribute!(
+        p,
+        hydro,
+        ExistingDevices(; id=1, existing_devices=["hydro1"]),
+    )
+    retirement = PSIP.RetirementPotential(;
+        id=1,
+        planned_retirement_year=Dict("hydro1" => retirement_year),
+    )
+    PSIP.add_supplemental_attribute!(p, hydro, retirement)
+
+    last_day = last(op_days)
+    day = last_day .+ Year(retirement_year - Dates.year(first(last_day)))
+    push!(op_days, day)
+    for (tech, key) in ((hydro, "ops_hydro_budget"), (demand, "ops_demand"))
+        PSIP.add_time_series!(
+            p,
+            tech,
+            SingleTimeSeries(key, TimeArray(day, ones(length(day))));
+            year=string(retirement_year),
+            rep_day=length(op_days),
+        )
+    end
+    return
+end
+
 function _hydro_reserve_model(;
     retirement_year=nothing,
     target_year=2030,
     weights=[365, 365],
+    extra_requirements=PSIP.CapacityReserveMargin[],
 )
     hydro_type = PSIP.SupplyTechnology{PSY.HydroDispatch}
     demand_type = PSIP.ProjectedDemand{PSY.PowerLoad}
-    p, op_days = test_hydro_portfolio(; retirement_year)
-    requirement = _capacity_reserve_margin(0.0; target_year)
-    PSIP.add_requirement!(p, requirement)
-    for (type, name) in ((hydro_type, "hydro"), (demand_type, "demand"))
-        PSIP.set_requirements!(PSIP.get_technology(type, p, name), [requirement])
+    p, op_days = test_hydro_portfolio()
+    hydro = PSIP.get_technology(hydro_type, p, "hydro")
+    demand = PSIP.get_technology(demand_type, p, "demand")
+    if !isnothing(retirement_year)
+        _add_hydro_retirement!(p, hydro, demand, op_days, retirement_year)
+    end
+    requirements = [_capacity_reserve_margin(0.0; target_year); extra_requirements]
+    for requirement in requirements
+        PSIP.add_requirement!(p, requirement)
+    end
+    for technology in (hydro, demand)
+        PSIP.set_requirements!(technology, requirements)
     end
     template = InvestmentModelTemplate(
         DiscountedCashFlow(0.07, Year(2025), ESR_PERIODS),
@@ -848,7 +893,7 @@ function _hydro_reserve_model(;
     )
     set_requirement_model!(
         template,
-        ["reserve_margin"],
+        PSIP.get_name.(requirements),
         PSIP.CapacityReserveMargin,
         RequirementCapacityReserveMargin,
     )
@@ -902,8 +947,39 @@ end
     container = PSIN.get_optimization_container(m)
     build =
         PSIN.get_variable(container, BuildCapacity(), hydro_type, "ContinuousInvestment")
-    # The 50% hydro energy budget requires 240 MW of target-year capacity to credit 120 MW in every hour.
+    # With a 50% hydro energy budget on the 2035 representative day, crediting 120 MW
+    # in every hour requires 240 MW of capacity in the 2038 target year.
     @test sum(JuMP.value.(build["hydro", :])) ≈ 240.0 atol = 1e-6
+end
+
+@testset "Overlapping reserve margins share budgeted hydro credit" begin
+    second = PSIP.CapacityReserveMargin(;
+        name="second_margin",
+        id=2,
+        available=true,
+        target_year=2038,
+        capacity_reserve_fraction=0.0,
+    )
+    m = _hydro_reserve_model(;
+        retirement_year=2037,
+        target_year=2038,
+        weights=[365, 146, 219],
+        extra_requirements=[second],
+    )
+    container = PSIN.get_optimization_container(m)
+    hydro_type = PSIP.SupplyTechnology{PSY.HydroDispatch}
+    credit = PSIN.get_variable(container, PSIN.HydroReserveCreditVariable(), hydro_type)
+    limits = PSIN.get_constraint(container, PSIN.HydroReserveCreditConstraint(), hydro_type)
+    margins = PSIN.get_constraint(
+        container,
+        CapacityReserveMarginConstraint(),
+        PSIP.CapacityReserveMargin,
+    )
+    t = first(PSIN.get_consecutive_slices(PSIN.get_time_mapping(container))[2])
+    mw = credit["hydro", 2038, t]
+    @test JuMP.normalized_coefficient(margins["reserve_margin", t], mw) == 1.0
+    @test JuMP.normalized_coefficient(margins["second_margin", t], mw) == 1.0
+    @test JuMP.normalized_coefficient(limits["hydro", 2038, :budget, 2], mw) == 1.0
 end
 
 @testset "Capacity reserve margin with fixed-output wind" begin

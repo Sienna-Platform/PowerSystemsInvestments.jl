@@ -15,16 +15,21 @@ function _planned_retirement_years(
     return years
 end
 
+function _eligible_retirement_generators(attributes)
+    eligible = Set{String}()
+    for attribute in attributes
+        union!(eligible, PSIP.get_eligible_generators(attribute))
+    end
+    return eligible
+end
+
 function _retirement_generators(
     portfolio::PSIP.Portfolio,
     technology::PSIP.SupplyTechnology,
 )
     retirement = PSIP.get_supplemental_attributes(PSIP.RetirementPotential, technology)
     planned_years = _planned_retirement_years(technology, retirement)
-    eligible = Set{String}()
-    for attribute in retirement
-        union!(eligible, PSIP.get_eligible_generators(attribute))
-    end
+    eligible = _eligible_retirement_generators(retirement)
     names = union(eligible, keys(planned_years))
     capacities = Dict{String, Float64}()
     result = (; eligible, planned_years, capacities)
@@ -73,11 +78,12 @@ function _scheduled_retirement_capacity!(
     )
     for (source, units) in schedules, (unit, year) in units.planned_years
         JuMP.add_to_expression!(due[source, year], units.capacities[unit])
-        converted = get(conversions, (source, unit), nothing)
-        isnothing(converted) && continue
+        isnothing(conversions) && continue
+        key = _generator_result_name(source, unit)
+        isassigned(conversions, key, firstindex(opening_years)) || continue
         for (p, opening_year) in enumerate(opening_years)
             opening_year >= year && break
-            JuMP.add_to_expression!(due[source, year], -1.0, converted[p])
+            JuMP.add_to_expression!(due[source, year], -1.0, conversions[key, p])
         end
     end
     return
@@ -89,7 +95,6 @@ function _add_supply_retirements!(
     ::Type{<:PSIP.Technology},
     names,
     formulation,
-    conversions,
     retirement_schedule,
 )
     return
@@ -101,7 +106,6 @@ function _add_supply_retirements!(
     ::Type{D},
     names,
     formulation,
-    conversions,
     retirement_schedule,
 ) where {D <: PSIP.SupplyTechnology}
     fleet = map(names) do name
@@ -116,6 +120,9 @@ function _add_supply_retirements!(
     meta = string(formulation)
     mapping = get_time_mapping(container)
     opening_years = Dates.year.(first.(get_investment_time_stamps(mapping)))
+    conversions = if has_container_key(container, GeneratorRetrofitCapacity, PSIP.Portfolio)
+        get_expression(container, GeneratorRetrofitCapacity(), PSIP.Portfolio)
+    end
     _scheduled_retirement_capacity!(container, D, meta, fleet, conversions, opening_years)
     scheduled = if has_container_key(container, ScheduledRetirementCapacity, D, meta)
         get_expression(container, ScheduledRetirementCapacity(), D, meta)
@@ -268,10 +275,15 @@ function _add_endogenous_retirements!(
                 "Endogenous retirement of $unit requires finite positive capacity",
             ),
         )
-        converted = get(conversions, (source, unit), nothing)
-        source_limit = if !isnothing(converted)
-            get_constraint(container, RetrofitPotentialConstraint(), PSIP.Portfolio, "unit")[key]
-        end
+        source_limit =
+            if !isnothing(conversions) && isassigned(conversions, key, first(periods))
+                get_constraint(
+                    container,
+                    RetrofitPotentialConstraint(),
+                    PSIP.Portfolio,
+                    "unit",
+                )[key]
+            end
         closures = JuMP.AffExpr(0.0)
         retired_mw = JuMP.AffExpr(0.0)
         converted_mw = JuMP.AffExpr(0.0)
@@ -283,11 +295,11 @@ function _add_endogenous_retirements!(
             else
                 JuMP.set_binary(close)
                 JuMP.add_to_expression!(closures, close)
-                if isnothing(converted)
+                if isnothing(source_limit)
                     JuMP.add_to_expression!(retired[key, p], capacity, close)
                 else
                     # A closing unit retires exactly the MW left after this opening's conversions.
-                    JuMP.add_to_expression!(converted_mw, converted[p])
+                    JuMP.add_to_expression!(converted_mw, conversions[key, p])
                     mw_name = store_names ? "EndogenousRetirementCapacity_{$key, $p}" : ""
                     mw = JuMP.@variable(model, lower_bound = 0.0, base_name = mw_name)
                     # Retirements and all retrofit options draw from the same original MW.
@@ -304,12 +316,103 @@ function _add_endogenous_retirements!(
             end
             JuMP.add_to_expression!(opening[source, p], -1.0, retired_mw)
         end
-        if isnothing(converted)
+        if isnothing(source_limit)
             limits[key, last(periods), :stock] = JuMP.@constraint(model, closures <= 1)
         end
         if !isnothing(deadline)
             JuMP.add_to_expression!(scheduled[source, deadline], -1.0, retired_mw)
         end
+    end
+    return
+end
+
+# Endogenously retired MW count toward the source maximum until the planned retirement
+# year, if any.
+function _endogenous_retirement_capacity_for_limit(
+    container::SingleOptimizationContainer,
+    technology::D,
+    meta::String,
+    opening_years,
+) where {D <: PSIP.SupplyTechnology}
+    by_period = Dict{Int, JuMP.AffExpr}()
+    has_container_key(container, EndogenousRetirementCapacity, D, meta) || return by_period
+    attributes = PSIP.get_supplemental_attributes(PSIP.RetirementPotential, technology)
+    planned = _planned_retirement_years(technology, attributes)
+    retired = get_expression(container, EndogenousRetirementCapacity(), D, meta)
+    for unit in _eligible_retirement_generators(attributes)
+        key = _generator_result_name(PSIP.get_name(technology), unit)
+        key in axes(retired, 1) || continue
+        deadline = get(planned, unit, nothing)
+        cumulative = JuMP.AffExpr(0.0)
+        for (p, year) in enumerate(opening_years)
+            !isnothing(deadline) && year >= deadline && break
+            JuMP.add_to_expression!(cumulative, retired[key, p])
+            total = get!(by_period, p) do
+                JuMP.AffExpr(0.0)
+            end
+            JuMP.add_to_expression!(total, cumulative)
+        end
+    end
+    return by_period
+end
+
+function _limit_replacement_builds!(
+    container::SingleOptimizationContainer,
+    ::Type{D},
+    meta::String,
+    name::String,
+    period::Int,
+    capacity_without_endogenous_retirement,
+    initial_capacity::Float64,
+    maximum::Float64,
+) where {D <: PSIP.SupplyTechnology}
+    limits = get_constraint(container, EndogenousRetirementConstraint(), D, meta)
+    model = get_jump_model(container)
+    if initial_capacity <= maximum
+        limits[name, period, :source_maximum] =
+            JuMP.@constraint(model, capacity_without_endogenous_retirement <= maximum)
+        return
+    end
+
+    additions = get_expression(container, CapacityAdditions(), D, meta)
+    builds = sum(additions[name, p] for p in 1:period)
+    original = capacity_without_endogenous_retirement - builds
+    JuMP.drop_zeros!(original)
+    # MW converted before the planned retirement year still count toward the source maximum.
+    headroom = maximum - JuMP.constant(original)
+    if headroom <= 0 || isempty(JuMP.linear_terms(original))
+        limits[name, period, :source_maximum] =
+            JuMP.@constraint(model, builds <= max(0.0, headroom))
+    else
+        # A retrofit can leave the original fleet above the maximum even after a scheduled
+        # retirement. Zero builds must remain feasible on either side of that boundary.
+        variable_type = ReplacementBuildAllowedVariable()
+        variables =
+            if has_container_key(container, ReplacementBuildAllowedVariable, D, meta)
+                get_variable(container, variable_type, D, meta)
+            else
+                add_variable_container!(
+                    container,
+                    variable_type,
+                    D,
+                    String[],
+                    Int[];
+                    sparse=true,
+                    meta,
+                )
+            end
+        store_names = get_store_variable_names(get_settings(container))
+        var_name = store_names ? "ReplacementBuildAllowed_{$name, $period}" : ""
+        build_allowed =
+            variables[name, period] =
+                JuMP.@variable(model, binary = true, base_name = var_name)
+        limits[name, period, :replacement_build] =
+            JuMP.@constraint(model, builds <= headroom * build_allowed)
+        limits[name, period, :source_maximum] = JuMP.@constraint(
+            model,
+            capacity_without_endogenous_retirement <=
+            maximum + (initial_capacity - maximum) * (1 - build_allowed)
+        )
     end
     return
 end

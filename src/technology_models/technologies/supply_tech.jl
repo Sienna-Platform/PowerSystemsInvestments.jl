@@ -991,12 +991,19 @@ function add_constraints!(
     retrofit_capacity = if has_container_key(container, RetrofitCapacity, PSIP.Portfolio)
         get_expression(container, RetrofitCapacity(), PSIP.Portfolio)
     end
+    opening_years = Dates.year.(first.(get_investment_time_stamps(time_mapping)))
 
     for d in devices
         name = PSIP.get_name(d)
         variable_names = get_variable_names(d)
         limits = get_cumulative_limits(d, V())
         retrofitted = !isnothing(retrofit_capacity) && name in axes(retrofit_capacity, 1)
+        endogenous_retirement = _endogenous_retirement_capacity_for_limit(
+            container,
+            d,
+            tech_model,
+            opening_years,
+        )
         for t in time_steps
             capacity =
                 sum(installed_cap[variable_name, t] for variable_name in variable_names)
@@ -1007,6 +1014,18 @@ function add_constraints!(
                 get_jump_model(container),
                 limits.min <= capacity <= limits.max
             )
+            if haskey(endogenous_retirement, t) && isfinite(limits.max)
+                _limit_replacement_builds!(
+                    container,
+                    D,
+                    tech_model,
+                    name,
+                    t,
+                    capacity + endogenous_retirement[t],
+                    JuMP.constant(installed_cap[name, first(time_steps)]),
+                    limits.max,
+                )
+            end
         end
     end
     return

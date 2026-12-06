@@ -108,7 +108,6 @@ end
 
 # Runs after the capital model's argument stage, before anything copies the sources'
 # CumulativeCapacity, which it reduces in place.
-# Returns source MW converted from each generator in each investment period.
 function link_retrofits!(
     container::SingleOptimizationContainer,
     portfolio::PSIP.Portfolio,
@@ -123,8 +122,7 @@ function link_retrofits!(
         by=first,
     )
     filter!(x -> PSIP.get_available(last(x)), options)
-    unit_allocations = Dict{Tuple{String, String}, Vector{JuMP.AffExpr}}()
-    isempty(options) && return unit_allocations
+    isempty(options) && return
     time_mapping = get_time_mapping(container)
     time_steps = get_investment_time_steps(time_mapping)
     investment_periods = get_investment_time_stamps(time_mapping)
@@ -170,9 +168,14 @@ function link_retrofits!(
         meta="option",
     )
     source_units = sort(collect(keys(unit_capacity)))
-    for unit in source_units
-        unit_allocations[unit] = [JuMP.AffExpr(0.0) for _ in time_steps]
-    end
+    unit_names = [_generator_result_name(source, unit) for (source, unit) in source_units]
+    unit_allocations = add_expression_container!(
+        container,
+        GeneratorRetrofitCapacity(),
+        PSIP.Portfolio,
+        unit_names,
+        time_steps,
+    )
     for (name, option, source, retrofit) in links
         source_name = PSIP.get_name(source)
         build = get_variable(
@@ -208,7 +211,8 @@ function link_retrofits!(
                     allocation[key, t] =
                         JuMP.@variable(jump_model, base_name = base_name, lower_bound = 0.0)
                 JuMP.add_to_expression!(allocated, x)
-                JuMP.add_to_expression!(unit_allocations[(source_name, unit)][t], x)
+                source_key = _generator_result_name(source_name, unit)
+                JuMP.add_to_expression!(unit_allocations[source_key, t], x)
                 if haskey(retirement_years, unit) && build_year >= retirement_years[unit]
                     JuMP.fix(x, 0.0; force=true)
                 end
@@ -218,7 +222,6 @@ function link_retrofits!(
         end
     end
 
-    unit_names = [_generator_result_name(source, unit) for (source, unit) in source_units]
     con_unit = add_constraints_container!(
         container,
         RetrofitPotentialConstraint(),
@@ -227,8 +230,10 @@ function link_retrofits!(
         meta="unit",
     )
     for (name, unit) in zip(unit_names, source_units)
-        con_unit[name] =
-            JuMP.@constraint(jump_model, sum(unit_allocations[unit]) <= unit_capacity[unit])
+        con_unit[name] = JuMP.@constraint(
+            jump_model,
+            sum(unit_allocations[name, t] for t in time_steps) <= unit_capacity[unit],
+        )
     end
-    return unit_allocations
+    return
 end

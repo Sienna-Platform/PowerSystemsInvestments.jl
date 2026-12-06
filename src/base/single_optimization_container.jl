@@ -860,7 +860,7 @@ function build_model!(
         end
         # Apply retirements to the surviving original MW before operations use opening capacity.
         if ix == 1
-            conversions = link_retrofits!(container, port, names_to_model_map)
+            link_retrofits!(container, port, names_to_model_map)
             retirement_schedule = Dict{Int, Vector{String}}()
             for ((tech_type, tech_formulation), names) in type_capital_map
                 _add_supply_retirements!(
@@ -869,7 +869,6 @@ function build_model!(
                     tech_type,
                     names,
                     tech_formulation,
-                    conversions,
                     retirement_schedule,
                 )
             end

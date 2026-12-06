@@ -98,6 +98,8 @@ struct CarbonCapConstraint <: ISOPT.ConstraintType end
 
 struct CapacityReserveMarginConstraint <: ISOPT.ConstraintType end
 
+struct HydroReserveCreditConstraint <: ISOPT.ConstraintType end
+
 struct CapacityRequirementConstraint <: ISOPT.ConstraintType end
 
 struct HourlyMatchingConstraint <: ISOPT.ConstraintType end

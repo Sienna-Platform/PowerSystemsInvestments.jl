@@ -44,6 +44,11 @@ Dispatch of a technology at a timepoint
 struct ActivePowerVariable <: OperationsVariableType end
 
 """
+Budgeted hydro dispatch (MW) credited toward a capacity reserve margin in the target year.
+"""
+struct HydroReserveCreditVariable <: OperationsVariableType end
+
+"""
 Dispatch of a technology at a timepoint
 """
 struct ActiveInPowerVariable <: OperationsVariableType end
@@ -139,9 +144,14 @@ Source capacity (MW) a retrofit option converts from one eligible unit in an inv
 struct RetrofitAllocationVariable <: InvestmentVariableType end
 
 """
-Whether the model retires a named existing generator at an investment-period opening.
+Whether the model retires a named existing generator at the start of an investment period.
 """
 struct RetireUnitVariable <: InvestmentVariableType end
+
+"""
+Whether cumulative replacement builds may be positive at the start of an investment period.
+"""
+struct ReplacementBuildAllowedVariable <: InvestmentVariableType end
 
 """
 Transaction that cancels the flow of an unbuilt PTDF branch.
@@ -169,6 +179,8 @@ is_investment_entry(::Type{<:OperationsVariableType}) = false
 is_investment_entry(::Type{<:InvestmentVariableType}) = true
 
 should_write_resulting_value(::Type{RetrofitAllocationVariable}) = false
+should_write_resulting_value(::Type{ReplacementBuildAllowedVariable}) = false
+should_write_resulting_value(::Type{HydroReserveCreditVariable}) = false
 
 """
 Shortfall of a requirement (MWh per year for energy requirements), priced in the objective
