@@ -236,22 +236,27 @@ end
     ) == RETIREMENT_BUILT
 end
 
-@testset "Thermal commitment across a scheduled retirement" begin
+@testset "Dispatch across a scheduled retirement" begin
     retirement =
         PSIP.RetirementPotential(; id=1, planned_retirement_year=Dict("coal1" => 2032))
     before = DateTime(2031, 12, 31) .+ Hour.(0:23)
     after = DateTime(2032, 2, 1) .+ Hour.(0:23)
-    model(offset, weights) = _retirement_model(;
-        retirement,
-        operation_formulation=ContinuousThermalCommitment,
-        op_days=[before .+ offset, after, RETIREMENT_DAYS[2]],
-        weights,
-    )
+    model(offset, weights, operation_formulation=ContinuousThermalCommitment) =
+        _retirement_model(;
+            retirement,
+            operation_formulation,
+            op_days=[before .+ offset, after, RETIREMENT_DAYS[2]],
+            weights,
+        )
     @test _retirement_build_status(model(Hour(0), [146, 219, 365])) == RETIREMENT_BUILT
     for (offset, weights) in ((Minute(30), [146, 219, 365]), (Hour(12), [292, 73, 365]))
         build_log = build_expecting_failure(model(offset, weights))
         @test occursin("crosses a scheduled retirement of coal", build_log)
     end
+    @test _retirement_build_status(model(Hour(12), [292, 73, 365], BasicDispatch)) ==
+          RETIREMENT_BUILT
+    build_log = build_expecting_failure(model(Minute(30), [146, 219, 365], BasicDispatch))
+    @test occursin("time step crosses a scheduled retirement", build_log)
 end
 
 @testset "Minimum capacity after a scheduled retirement" begin

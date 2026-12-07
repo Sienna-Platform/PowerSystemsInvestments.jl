@@ -153,6 +153,22 @@ function _check_retirement_weights(container::SingleOptimizationContainer, sched
     mapping = get_time_mapping(container)
     slices = get_consecutive_slices(mapping)
     stamps = get_time_stamps(mapping)
+    for op_ix in get_operational_indexes(mapping)
+        steps = view(stamps, slices[op_ix])
+        step_ms = get_time_step_length(mapping, op_ix) * MILLISECONDS_IN_HOUR
+        period_end = last(steps) + Dates.Millisecond(round(Int, step_ms))
+        for (year, units) in schedule
+            retirement = Dates.DateTime(year)
+            if first(steps) < retirement < period_end && !insorted(retirement, steps)
+                throw(
+                    IS.DataFormatError(
+                        "An operational time step crosses a scheduled retirement of $(join(units, ", ")) at $retirement. " *
+                        "Use a time step boundary at the scheduled retirement.",
+                    ),
+                )
+            end
+        end
+    end
     for (period, dates) in enumerate(get_investment_time_stamps(mapping))
         first_year, last_year = Dates.year.(dates)
         retirements = sort!([y for y in keys(schedule) if first_year < y <= last_year])
