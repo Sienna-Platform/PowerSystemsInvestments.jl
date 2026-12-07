@@ -40,6 +40,7 @@ function _retirement_model(;
     capex_multipliers=nothing,
     source_limits=(min=0.0, max=150.0),
     source_capex=1e8,
+    operation_formulation=BasicDispatch,
     op_days=RETIREMENT_DAYS,
     weights=[365, 365],
 )
@@ -135,7 +136,7 @@ function _retirement_model(;
         ["coal", "gas"],
         RETIREMENT_THERMAL,
         ContinuousInvestment,
-        BasicDispatch,
+        operation_formulation,
         BasicDispatchFeasibility,
     )
     if !isempty(options)
@@ -233,6 +234,20 @@ end
     @test _retirement_build_status(
         _retirement_model(; retirement, op_days, weights=[70, 50, 26, 100, 80, 39, 365]),
     ) == RETIREMENT_BUILT
+end
+
+@testset "Thermal commitment across a scheduled retirement" begin
+    retirement =
+        PSIP.RetirementPotential(; id=1, planned_retirement_year=Dict("coal1" => 2032))
+    crossing = DateTime(2031, 12, 31, 12) .+ Hour.(0:23)
+    after = DateTime(2032, 2, 1) .+ Hour.(0:23)
+    m = _retirement_model(;
+        retirement,
+        operation_formulation=ContinuousThermalCommitment,
+        op_days=[crossing, after, RETIREMENT_DAYS[2]],
+        weights=[292, 73, 365],
+    )
+    @test occursin("crosses a scheduled retirement of coal", build_expecting_failure(m))
 end
 
 @testset "Minimum capacity after a scheduled retirement" begin

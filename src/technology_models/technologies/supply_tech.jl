@@ -769,6 +769,16 @@ function add_constraints!(
             # starts with the capacity at the first time step.
             opening, closing = capacity[first(steps)], capacity[last(steps)]
             restored = isequal(opening, closing) ? nothing : opening - closing
+            if !isnothing(restored) && op_ix in get_operational_indexes(time_mapping)
+                stamps = get_time_stamps(time_mapping)
+                throw(
+                    IS.DataFormatError(
+                        "The operational representative period from $(stamps[first(steps)]) to $(stamps[last(steps)]) " *
+                        "crosses a scheduled retirement of $name. For ContinuousThermalCommitment, " *
+                        "use separate representative periods before and after retirement.",
+                    ),
+                )
+            end
             for t in steps
                 window_capacity = capacity[t]
                 if !isnothing(restored)
