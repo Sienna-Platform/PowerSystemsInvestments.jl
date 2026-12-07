@@ -75,13 +75,17 @@ function _retrofit_source(
             ),
         )
     end
+    existing_devices = PSIP.get_supplemental_attributes(PSIP.ExistingDevices, source)
+    if length(existing_devices) != 1
+        throw(
+            IS.DataFormatError(
+                "Source $source_name of retrofit option $name needs one ExistingDevices, " *
+                "but it has $(length(existing_devices))",
+            ),
+        )
+    end
     eligible = PSIP.get_eligible_generators(retrofit)
-    existing = [
-        unit for
-        attribute in PSIP.get_supplemental_attributes(PSIP.ExistingDevices, source) for
-        unit in PSIP.get_existing_devices(attribute)
-    ]
-    not_existing = setdiff(eligible, existing)
+    not_existing = setdiff(eligible, PSIP.get_existing_devices(only(existing_devices)))
     if !isempty(not_existing)
         throw(
             IS.DataFormatError(

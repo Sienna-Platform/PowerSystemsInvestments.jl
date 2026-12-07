@@ -372,4 +372,12 @@ end
     @test_throws r"retrofit_efficiency" link_error(
         _retrofit_model(; options=[("coal_ccs", 1e5, ["coal1"], Inf)]),
     )
+    m = _retrofit_model()
+    p = PSIN.get_portfolio(m)
+    PSIP.add_supplemental_attribute!(
+        p,
+        PSIP.get_technology(RETROFIT_THERMAL, p, "coal"),
+        PSIP.ExistingDevices(; id=3, existing_devices=["coal2"]),
+    )
+    @test_throws r"coal of retrofit option coal_ccs needs one ExistingDevices" link_error(m)
 end
