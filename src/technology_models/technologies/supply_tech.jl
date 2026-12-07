@@ -754,6 +754,7 @@ function add_constraints!(
     committed_cap = get_variable(container, V(), D, tech_model)
     shut_down_cap = get_variable(container, ShutDownCapacityVariable(), D, tech_model)
     consecutive_slices = get_consecutive_slices(time_mapping)
+    stamps = get_time_stamps(time_mapping)
     capacity_limits = nothing
     post_retirement = nothing
 
@@ -768,12 +769,29 @@ function add_constraints!(
             # Capacity can decrease within a representative period. Each cyclic repetition
             # starts with the capacity at the first time step.
             opening, closing = capacity[first(steps)], capacity[last(steps)]
+            last_stamp = stamps[last(steps)]
+            step_ms = get_time_step_length(time_mapping, op_ix) * MILLISECONDS_IN_HOUR
+            period_end = last_stamp + Dates.Millisecond(round(Int, step_ms))
+            # A scheduled retirement at the end of the final time step leaves capacity
+            # available for the full step.
+            closing_year = Dates.year(period_end - Dates.Millisecond(1))
+            if closing_year != Dates.year(last_stamp) &&
+               op_ix in get_operational_indexes(time_mapping)
+                period = get_inverse_invest_mapping(time_mapping)[op_ix]
+                closing = _supply_capacity_in_year(
+                    container,
+                    D,
+                    inv_model,
+                    name,
+                    period,
+                    closing_year,
+                )
+            end
             restored = isequal(opening, closing) ? nothing : opening - closing
             if !isnothing(restored) && op_ix in get_operational_indexes(time_mapping)
-                stamps = get_time_stamps(time_mapping)
                 throw(
                     IS.DataFormatError(
-                        "The operational representative period from $(stamps[first(steps)]) to $(stamps[last(steps)]) " *
+                        "The operational representative period from $(stamps[first(steps)]) to $period_end " *
                         "crosses a scheduled retirement of $name. For ContinuousThermalCommitment, " *
                         "use separate representative periods before and after retirement.",
                     ),
