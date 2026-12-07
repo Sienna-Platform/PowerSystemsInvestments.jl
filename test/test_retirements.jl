@@ -225,12 +225,19 @@ end
         after .+ Day(2),
         next_period,
     ]
-    build_log = build_expecting_failure(_retirement_model(; retirement))
-    @test occursin("a positive operational weight and a time step in 2032-2034", build_log)
-    build_log = build_expecting_failure(
-        _retirement_model(; retirement, op_days, weights=[100, 50, 50, 80, 45, 40, 365]),
+    for (days, weights, warning) in (
+        (RETIREMENT_DAYS, [365, 365], "positive weight represent 2032-2034"),
+        (RETIREMENT_DAYS, [0, 365], "represent 0.0 years of operation"),
+        (op_days, [100, 50, 50, 80, 45, 40, 365], "146 in 2030-2031 and 219 in 2032-2034"),
     )
-    @test occursin("The expected share is 40.0%", build_log)
+        model = _retirement_model(; retirement, op_days=days, weights)
+        @test _retirement_build_status(model) == RETIREMENT_BUILT
+        log_file = joinpath(PSIN.get_output_dir(model), PSIN.PROBLEM_LOG_FILENAME)
+        @test any(
+            line -> occursin("Warning:", line) && occursin(warning, line),
+            eachline(log_file),
+        )
+    end
     @test _retirement_build_status(
         _retirement_model(; retirement, op_days, weights=[70, 50, 26, 100, 80, 39, 365]),
     ) == RETIREMENT_BUILT

@@ -148,6 +148,63 @@ function _add_supply_retirements!(
     return
 end
 
+function _retirement_weight_message(schedule, boundaries, target, shares)
+    events = map(boundaries[2:(end - 1)]) do year
+        units = sort(schedule[year])
+        verb = length(units) == 1 ? "is" : "are"
+        "$(join(units, ", ", " and ")) $verb scheduled to retire in $year."
+    end
+    period = "$(first(boundaries))-$(last(boundaries) - 1)"
+    counts = diff(boundaries)
+    years = map(eachindex(counts)) do i
+        start_year, end_year = boundaries[i], boundaries[i + 1] - 1
+        start_year == end_year ? string(start_year) : "$start_year-$end_year"
+    end
+    missing = findall(iszero, shares)
+    if !isempty(missing)
+        intervals = join(years[missing], ", ", " and ")
+        message = "No operational time steps with positive weight represent $intervals"
+        if length(years) == 2
+            sampled, absent = only(missing) == 2 ? ("before", "after") : ("after", "before")
+            return "$(join(events, " ")) $message, so dispatch $sampled retirement represents the entire $period investment period. " *
+                   "To represent operation $absent retirement, consider including a representative period in $intervals and redistributing the operational weights."
+        end
+        return "$(join(events, " ")) $message, so dispatch during those years is unrepresented. " *
+               "To represent operation throughout the $period investment period, consider including representative periods in $intervals and redistributing the operational weights."
+    end
+
+    number(x) = replace(string(round(x; digits=2)), r"\.0$" => "")
+    period_years = sum(counts)
+    calendar = map(eachindex(years)) do i
+        year_word = counts[i] == 1 ? "year" : "years"
+        verb = counts[i] == 1 ? "accounts" : "account"
+        if length(years) == 2 && i == 2
+            return "The $year_word after retirement ($(years[i])) $verb for the remaining $(counts[i]) $year_word ($(number(100 * target[i]))%)."
+        end
+        subject = if length(years) == 2
+            "The $year_word before retirement ($(years[i])) $verb"
+        else
+            "The interval $(years[i]) accounts"
+        end
+        "$subject for $(counts[i]) of the $period_years years in the investment period ($(number(100 * target[i]))%)."
+    end
+    weighted = map(eachindex(years)) do i
+        duration = i == 1 ? " of the weighted duration" : ""
+        "$(number(100 * shares[i]))%$duration to $(years[i])"
+    end
+    weights = join(
+        (
+            "$(number(HOURS_PER_YEAR / 24 * target[i])) in $(years[i])" for
+            i in eachindex(years)
+        ),
+        ", ",
+        " and ",
+    )
+    return "$(join(events, " ")) $(join(calendar, " ")) " *
+           "The chosen operational weights assign $(join(weighted, ", ", " and ")). " *
+           "If none of the 24-hour representative days spans a scheduled retirement, consider adjusting the weights to total $weights."
+end
+
 function _check_retirement_weights(container::SingleOptimizationContainer, schedule)
     isempty(schedule) && return
     mapping = get_time_mapping(container)
@@ -189,42 +246,15 @@ function _check_retirement_weights(container::SingleOptimizationContainer, sched
             end
         end
         total = sum(hours)
-        problems = String[]
-        for i in eachindex(hours)
-            start_year, end_year = boundaries[i], boundaries[i + 1] - 1
-            years = start_year == end_year ? string(start_year) : "$start_year-$end_year"
-            if iszero(hours[i])
-                push!(
-                    problems,
-                    "Include a representative slice with a positive operational weight and a time step in $years.",
-                )
-                continue
-            end
-            share = hours[i] / total
-            relative_error = abs(share - target[i]) / target[i]
-            if relative_error < OPERATIONAL_WEIGHTS_TOLERANCE ||
-               isapprox(relative_error, OPERATIONAL_WEIGHTS_TOLERANCE)
-                continue
-            end
-            supplied = round(100 * share; digits=2)
-            expected = round(100 * target[i]; digits=2)
-            days = round(HOURS_PER_YEAR / 24 * target[i]; digits=2)
-            push!(
-                problems,
-                "Operational time steps in $years account for $supplied% of the weighted duration. " *
-                "The expected share is $expected%. For 24-hour representative days, aim for a total weight of about $days in $years.",
-            )
+        iszero(total) && continue
+        shares = hours ./ total
+        outside_tolerance = any(eachindex(shares)) do i
+            relative_error = abs(shares[i] - target[i]) / target[i]
+            relative_error > OPERATIONAL_WEIGHTS_TOLERANCE &&
+                !isapprox(relative_error, OPERATIONAL_WEIGHTS_TOLERANCE)
         end
-        if !isempty(problems)
-            events =
-                join(["$(join(sort(schedule[y]), ", ")) in $y" for y in retirements], "; ")
-            throw(
-                IS.DataFormatError(
-                    "Investment period $first_year-$last_year has scheduled retirements " *
-                    "($events). " *
-                    join(problems, " "),
-                ),
-            )
+        if outside_tolerance
+            @warn _retirement_weight_message(schedule, boundaries, target, shares)
         end
     end
     return
