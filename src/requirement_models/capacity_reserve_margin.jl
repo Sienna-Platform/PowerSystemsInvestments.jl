@@ -47,9 +47,13 @@ function _add_reserve_contribution!(
     container::SingleOptimizationContainer,
     technology::PSIP.SupplyTechnology,
     names::Vector{String},
-    tech_model::TechnologyModel{D, <:Any, BasicDispatch},
+    tech_model::TechnologyModel{D, <:Any, <:Union{BasicDispatch, FixedOutput}},
     op_ix::Int,
-) where {D <: PSIP.SupplyTechnology{<:Union{PSY.RenewableDispatch, PSY.HydroDispatch}}}
+) where {
+    D <: PSIP.SupplyTechnology{
+        <:Union{PSY.RenewableDispatch, PSY.RenewableNonDispatch, PSY.HydroDispatch},
+    },
+}
     time_mapping = get_time_mapping(container)
     period = get_inverse_invest_mapping(time_mapping)[op_ix]
     meta = string(get_investment_formulation(tech_model))

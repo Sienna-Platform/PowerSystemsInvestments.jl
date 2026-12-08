@@ -362,6 +362,8 @@ function _policy_model(
     demands=["demand1", "demand2"],
     line=false,
     line_operation=BasicDispatch,
+    wind_operation=BasicDispatch,
+    build_only=false,
     supply=["cheap_thermal", "expensive_thermal", "wind"],
     colocated=false,
     feasibility_day=false,
@@ -423,7 +425,7 @@ function _policy_model(
         ["wind"],
         PSIP.SupplyTechnology{PSY.RenewableDispatch},
         ContinuousInvestment,
-        BasicDispatch,
+        wind_operation,
         BasicDispatchFeasibility,
     )
     set_technology_model!(
@@ -498,6 +500,7 @@ function _policy_model(
     )
     @test build!(m; output_dir=mktempdir(; cleanup=true)) ==
           IS.Optimization.ModelBuildStatusModule.ModelBuildStatus.BUILT
+    build_only && return m
     @test solve!(m) == PSIN.RunStatus.SUCCESSFULLY_FINALIZED
     return m
 end
@@ -876,6 +879,36 @@ end
         PSIN.get_variable(container, BuildCapacity(), hydro_type, "ContinuousInvestment")
     @test JuMP.coefficient(reserve, dispatch["hydro", 1]) ≈ 1.0
     @test JuMP.coefficient(reserve, build["hydro", 1]) == 0.0
+end
+
+@testset "Capacity reserve margin with fixed-output wind" begin
+    m = _policy_model(
+        _capacity_reserve_margin(0.3),
+        RequirementCapacityReserveMargin;
+        wind_operation=FixedOutput,
+        build_only=true,
+    )
+    container = PSIN.get_optimization_container(m)
+    constraints = PSIN.get_constraint(
+        container,
+        CapacityReserveMarginConstraint(),
+        PSIP.CapacityReserveMargin,
+    )
+    wind_type = PSIP.SupplyTechnology{PSY.RenewableDispatch}
+    build = PSIN.get_variable(container, BuildCapacity(), wind_type, "ContinuousInvestment")
+    wind = PSIP.get_technology(wind_type, PSIN.get_portfolio(m), "wind")
+    profile = IS.get_time_series(
+        IS.SingleTimeSeries, wind, "ops_variable_cap_factor"; year="2030", rep_day=1,
+    )
+    @test [
+        JuMP.normalized_coefficient(constraints["reserve_margin", t], build["wind", 1])
+        for t in 1:24
+    ] ≈ vec(TimeSeries.values(profile.data))
+
+    dispatch_limit = PSIN.get_constraint(
+        container, PSIN.ActivePowerLimitsConstraint(), wind_type, "FixedOutput",
+    )
+    @test JuMP.constraint_object(dispatch_limit["wind", 1]).set isa MOI.EqualTo
 end
 
 _constraint_surplus(constraint) =
