@@ -113,6 +113,9 @@ function construct_technologies!(
         transport_model,
     )
 
+    # WeightedEnergyGeneration
+    add_expression!(container, WeightedEnergyGeneration(), devices, C())
+
     return
 end
 
@@ -131,10 +134,6 @@ function construct_technologies!(
     D <: FeasibilityTechnologyFormulation,
     X <: TechnologyModel,
 }
-    devices = [PSIP.get_technology(T, p, n) for n in names]
-
-    # TODO: Decide if we want different variables or not for feasibility
-    error("Co-located is not supported for Feasibility yet")
     return
 end
 
@@ -157,9 +156,6 @@ function construct_technologies!(
 
     # Capital Component of objective function
     objective_function!(container, devices, B())
-
-    # Add objective function from container to JuMP model
-    update_objective_function!(container)
 
     # Capacity constraints
     add_constraints!(
@@ -225,9 +221,6 @@ function construct_technologies!(
 
     # Operations Component of objective function
     objective_function!(container, devices, C())
-
-    # Add objective function from container to JuMP model
-    update_objective_function!(container)
 
     # Dispatch input power constraint
     add_constraints!(
@@ -334,9 +327,5 @@ function construct_technologies!(
     D <: FeasibilityTechnologyFormulation,
     X <: TechnologyModel,
 }
-    devices = [PSIP.get_technology(T, p, n) for n in names]
-
-    # TODO: Feasibility models
-    error("Feasibility models not supported with colocated technologies")
     return
 end

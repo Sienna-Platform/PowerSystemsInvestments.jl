@@ -29,6 +29,9 @@ function construct_technologies!(
     # EnergyBalance
     add_to_expression!(container, EnergyBalance(), devices, C(), transport_model)
 
+    # WeightedEnergyDemand
+    add_to_expression!(container, WeightedEnergyDemand(), devices, C(), transport_model)
+
     return
 end
 
@@ -47,8 +50,6 @@ function construct_technologies!(
     D <: FeasibilityTechnologyFormulation,
     X <: TechnologyModel,
 }
-    devices = [PSIP.get_technology(T, p, n) for n in names]
-    add_to_expression!(container, FeasibilitySurplus(), devices, D(), transport_model)
     return
 end
 
