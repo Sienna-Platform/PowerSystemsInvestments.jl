@@ -7,13 +7,17 @@ function _feasibility_portfolio()
     p, op_days = test_2_zone_portfolio()
     feasibility_rep_day = length(op_days) + 1
     for name in ["demand1", "demand2"]
-        demand = PSIP.get_technology(PSIP.DemandRequirement{PSY.PowerLoad}, p, name)
+        demand = PSIP.get_technology(PSIP.ProjectedDemand{PSY.PowerLoad}, p, name)
         PSIP.add_time_series!(
             p,
             demand,
             SingleTimeSeries(;
                 name="ops_demand",
-                data=TimeArray(FEASIBILITY_DAY, fill(FEASIBILITY_DEMAND, 24)),
+                # Demand series are normalized to the peak demand
+                data=TimeArray(
+                    FEASIBILITY_DAY,
+                    fill(FEASIBILITY_DEMAND / PSIP.get_peak_demand_mw(p, demand), 24),
+                ),
             );
             year="2030",
             rep_day=feasibility_rep_day,
@@ -41,6 +45,7 @@ function _feasibility_model(
     branches;
     storage=false,
     thermal_formulation=BasicDispatch,
+    demand_formulation=BasicDispatch,
 )
     periods = [
         (Date(Month(1), Year(2030)), Date(Month(12), Year(2034))),
@@ -55,9 +60,9 @@ function _feasibility_model(
     set_technology_model!(
         template,
         demand_names,
-        PSIP.DemandRequirement{PSY.PowerLoad},
+        PSIP.ProjectedDemand{PSY.PowerLoad},
         StaticLoadInvestment,
-        BasicDispatch,
+        demand_formulation,
         BasicDispatchFeasibility,
     )
     set_technology_model!(
@@ -112,7 +117,7 @@ end
 _first_feasibility_step(container) =
     first(PSIN.get_feasibility_time_steps(PSIN.get_time_mapping(container)))
 
-function _nodal_feasibility_model(transport; use_slacks=false)
+function _nodal_feasibility_model(transport)
     p, op_days = _feasibility_portfolio()
     max_id = maximum(PSIP.get_id(r) for r in PSIP.get_regions(PSIP.RegionTopology, p))
     nodes = [
@@ -134,7 +139,7 @@ function _nodal_feasibility_model(transport; use_slacks=false)
         PSIP.set_region!(PSIP.get_technology(technology_type, p, name), [nodes[1]])
     end
     for (name, node) in zip(["demand1", "demand2"], nodes)
-        demand = PSIP.get_technology(PSIP.DemandRequirement{PSY.PowerLoad}, p, name)
+        demand = PSIP.get_technology(PSIP.ProjectedDemand{PSY.PowerLoad}, p, name)
         PSIP.set_region!(demand, [node])
     end
     branch_type = PSIP.NodalACTransportTechnology{PSY.ACBranch}
@@ -162,7 +167,7 @@ function _nodal_feasibility_model(transport; use_slacks=false)
     m = _feasibility_model(
         p,
         op_days,
-        TransportModel(transport; use_slacks=use_slacks),
+        TransportModel(transport),
         ["demand1", "demand2"],
         [(["line"], branch_type)],
     )
@@ -174,7 +179,7 @@ end
     m = _feasibility_model(
         p,
         op_days,
-        TransportModel(SingleRegionBalanceModel, use_slacks=false),
+        TransportModel(SingleRegionBalanceModel),
         ["demand1"],
         [(["test_branch"], PSIP.AggregateTransportTechnology{PSY.ACBranch})],
     )
@@ -190,7 +195,7 @@ end
         thermal_type,
         "BasicDispatch",
     )
-    @test JuMP.normalized_rhs(balance[t]) == FEASIBILITY_DEMAND
+    @test JuMP.normalized_rhs(balance[t]) ≈ FEASIBILITY_DEMAND
     @test JuMP.normalized_coefficient(balance[t], dispatch["cheap_thermal", t]) == 1.0
     wind_build = PSIN.get_variable(
         container,
@@ -216,7 +221,7 @@ end
     m = _feasibility_model(
         p,
         op_days,
-        TransportModel(SingleRegionBalanceModel, use_slacks=false),
+        TransportModel(SingleRegionBalanceModel),
         ["demand1"],
         [];
         thermal_formulation=ContinuousThermalCommitment,
@@ -260,7 +265,7 @@ end
     m = _feasibility_model(
         p,
         op_days,
-        TransportModel(MultiRegionBalanceModel, use_slacks=false),
+        TransportModel(MultiRegionBalanceModel),
         ["demand1", "demand2"],
         [(["test_branch"], branch_type)];
         storage=true,
@@ -277,7 +282,7 @@ end
         "BasicDispatch",
     )
     for zone in zones
-        @test JuMP.normalized_rhs(balance[zone, t]) == FEASIBILITY_DEMAND
+        @test JuMP.normalized_rhs(balance[zone, t]) ≈ FEASIBILITY_DEMAND
     end
     @test all(
         !iszero(JuMP.normalized_coefficient(balance[zone, t], flow["test_branch", t])) for
@@ -327,7 +332,7 @@ end
         branch_type,
         "BasicDispatch",
     )
-    @test JuMP.normalized_rhs(balance["Node_2", t]) == FEASIBILITY_DEMAND
+    @test JuMP.normalized_rhs(balance["Node_2", t]) ≈ FEASIBILITY_DEMAND
     @test JuMP.normalized_coefficient(balance["Node_2", t], flow["line", t]) == 1.0
     line_build = PSIN.get_variable(
         container,
@@ -385,13 +390,74 @@ end
     @test only(line_capacity.value) >= FEASIBILITY_DEMAND - 1e-6
 end
 
-@testset "Feasibility periods have no balance slacks" begin
-    for transport in (NodalBalanceModel, NodalPTDFModel)
-        m, _ = _nodal_feasibility_model(transport; use_slacks=true)
-        container = PSIN.get_optimization_container(m)
-        time_mapping = PSIN.get_time_mapping(container)
-        slacks = PSIN.get_variable(container, PSIN.BalanceSlackUp(), PSIP.Portfolio)
-        @test axes(slacks, 2) == PSIN.get_operational_time_steps(time_mapping)
-        @test solve!(m) == PSIN.RunStatus.SUCCESSFULLY_FINALIZED
+@testset "Feasibility periods have no unserved demand" begin
+    p, op_days = _feasibility_portfolio()
+    m = _feasibility_model(
+        p,
+        op_days,
+        TransportModel(SingleRegionBalanceModel),
+        ["demand1"],
+        [];
+        demand_formulation=UnservedDemandDispatch,
+    )
+    container = PSIN.get_optimization_container(m)
+    unserved = PSIN.get_variable(
+        container,
+        PSIN.UnservedDemandVariable(),
+        PSIP.ProjectedDemand{PSY.PowerLoad},
+        "UnservedDemandDispatch",
+    )
+    @test axes(unserved, 2) ==
+          PSIN.get_operational_time_steps(PSIN.get_time_mapping(container))
+    @test solve!(m) == PSIN.RunStatus.SUCCESSFULLY_FINALIZED
+end
+
+@testset "Feasibility periods shift flexible demand" begin
+    p, op_days = _feasibility_portfolio()
+    demand = PSIP.get_technology(PSIP.ProjectedDemand{PSY.PowerLoad}, p, "demand1")
+    PSIP.set_flexible_fraction!(demand, 0.2)
+    PSIP.set_max_demand_delay!(demand, 2.0)
+    m = _feasibility_model(
+        p,
+        op_days,
+        TransportModel(SingleRegionBalanceModel),
+        ["demand1"],
+        [];
+        demand_formulation=FlexibleDemandDispatch,
+    )
+    container = PSIN.get_optimization_container(m)
+    time_mapping = PSIN.get_time_mapping(container)
+    t = _first_feasibility_step(container)
+    demand_type = PSIP.ProjectedDemand{PSY.PowerLoad}
+    deferred = PSIN.get_variable(
+        container,
+        PSIN.DemandDeferredVariable(),
+        demand_type,
+        "FlexibleDemandDispatch",
+    )
+    @test JuMP.upper_bound(deferred["demand1", t]) ≈ 0.2 * FEASIBILITY_DEMAND
+    for constraint_type in (
+        PSIN.DemandBacklogConstraint,
+        PSIN.DemandDelayConstraint,
+        PSIN.DemandAdvanceConstraint,
+    )
+        constraint = PSIN.get_constraint(
+            container,
+            constraint_type(),
+            demand_type,
+            "FlexibleDemandDispatch",
+        )
+        @test axes(constraint, 2) == PSIN.get_time_steps(time_mapping)
     end
+    balance =
+        PSIN.get_constraint(container, PSIN.SingleRegionBalanceConstraint(), PSIP.Portfolio)
+    @test JuMP.normalized_coefficient(balance[t], deferred["demand1", t]) == 1.0
+    unserved = PSIN.get_variable(
+        container,
+        PSIN.UnservedDemandVariable(),
+        demand_type,
+        "FlexibleDemandDispatch",
+    )
+    @test axes(unserved, 2) == PSIN.get_operational_time_steps(time_mapping)
+    @test solve!(m) == PSIN.RunStatus.SUCCESSFULLY_FINALIZED
 end
