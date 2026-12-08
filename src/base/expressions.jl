@@ -22,6 +22,7 @@ struct CapacityAdditions <: InvestmentExpressionType end
 struct PowerCapacityAdditions <: InvestmentExpressionType end
 struct EnergyCapacityAdditions <: InvestmentExpressionType end
 
+# For supply, MW in service at the start of the period after builds, retrofits and retirements.
 struct CumulativeCapacity <: CumulativeInvestmentExpressionType end
 
 struct CumulativePowerCapacity <: CumulativeInvestmentExpressionType end
@@ -36,6 +37,12 @@ struct FixedOperationModelCost <: InvestmentExpressionType end
 struct TotalCapitalCost <: ISOPT.ExpressionType end
 # Source capacity converted by retrofits up to each investment period (MW of source)
 struct RetrofitCapacity <: ISOPT.ExpressionType end
+# Source MW converted from each generator across all retrofit options in each investment period
+struct GeneratorRetrofitCapacity <: ISOPT.ExpressionType end
+# Remaining source MW scheduled to retire in each planned retirement year
+struct ScheduledRetirementCapacity <: ISOPT.ExpressionType end
+# Original generator MW the model chooses to retire in each investment period
+struct EndogenousRetirementCapacity <: InvestmentExpressionType end
 
 struct VariableOMCost <: OperationsExpressionType end
 struct CurtailmentCost <: OperationsExpressionType end
@@ -51,6 +58,7 @@ struct StartUpCost <: OperationsExpressionType end
 struct ShutDownCost <: OperationsExpressionType end
 
 should_write_resulting_value(::Type{CapacityAdditions}) = true
+should_write_resulting_value(::Type{EndogenousRetirementCapacity}) = true
 should_write_resulting_value(::Type{PowerCapacityAdditions}) = true
 should_write_resulting_value(::Type{EnergyCapacityAdditions}) = true
 

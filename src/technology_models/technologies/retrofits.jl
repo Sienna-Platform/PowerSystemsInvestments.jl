@@ -100,6 +100,12 @@ function _retrofit_source(
     return source, retrofit
 end
 
+# Keep the first "__" as the separator between the technology and generator in result names.
+function _generator_result_name(technology::String, unit::String)
+    prefix = replace(technology, "%" => "%25", r"_(?=_|$)" => "%5F")
+    return "$(prefix)__$unit"
+end
+
 # Runs after the capital model's argument stage, before anything copies the sources'
 # CumulativeCapacity, which it reduces in place.
 function link_retrofits!(
@@ -117,22 +123,20 @@ function link_retrofits!(
     )
     filter!(x -> PSIP.get_available(last(x)), options)
     isempty(options) && return
-    time_steps = get_investment_time_steps(get_time_mapping(container))
+    time_mapping = get_time_mapping(container)
+    time_steps = get_investment_time_steps(time_mapping)
+    investment_periods = get_investment_time_stamps(time_mapping)
     jump_model = get_jump_model(container)
     store_names = get_store_variable_names(get_settings(container))
 
     links = Tuple{String, PSIP.Technology, PSIP.Technology, PSIP.RetrofitPotential}[]
-    unit_capacity = Dict{String, Float64}()
+    unit_capacity = Dict{Tuple{String, String}, Float64}()
     for (name, option) in options
         source, retrofit = _retrofit_source(portfolio, names_to_model_map, name, option)
         push!(links, (name, option, source, retrofit))
         for unit in PSIP.get_eligible_generators(retrofit)
-            get!(unit_capacity, "$(PSIP.get_name(source))__$unit") do
-                PSIP.get_retrofit_capacity_mw(
-                    portfolio,
-                    source,
-                    PSIP.RetrofitPotential(; id=0, eligible_generators=[unit]),
-                )
+            get!(unit_capacity, (PSIP.get_name(source), unit)) do
+                _existing_generator_capacity_mw(portfolio, source, unit)
             end
         end
     end
@@ -144,25 +148,34 @@ function link_retrofits!(
         sort(unique(PSIP.get_name(source) for (_, _, source, _) in links)),
         time_steps,
     )
-    # Source capacity (MW) each option converts from each eligible unit
+    # Source capacity (MW) each option converts from each eligible unit in each period
     allocation = add_variable_container!(
         container,
         RetrofitAllocationVariable(),
         PSIP.Portfolio,
         [
-            "$(name)__$unit" for (name, _, _, retrofit) in links for
+            _generator_result_name(name, unit) for (name, _, _, retrofit) in links for
             unit in PSIP.get_eligible_generators(retrofit)
         ],
+        time_steps,
     )
     con_option = add_constraints_container!(
         container,
         RetrofitPotentialConstraint(),
         PSIP.Portfolio,
-        first.(links);
+        first.(links),
+        time_steps;
         meta="option",
     )
-    unit_names = sort(collect(keys(unit_capacity)))
-    unit_allocations = Dict(unit => JuMP.AffExpr(0.0) for unit in unit_names)
+    source_units = sort(collect(keys(unit_capacity)))
+    unit_names = [_generator_result_name(source, unit) for (source, unit) in source_units]
+    unit_allocations = add_expression_container!(
+        container,
+        GeneratorRetrofitCapacity(),
+        PSIP.Portfolio,
+        unit_names,
+        time_steps,
+    )
     for (name, option, source, retrofit) in links
         source_name = PSIP.get_name(source)
         build = get_variable(
@@ -171,12 +184,10 @@ function link_retrofits!(
             typeof(option),
             string(RetrofitInvestment),
         )
-        capacity = get_expression(
-            container,
-            CumulativeCapacity(),
-            typeof(source),
-            string(get_investment_formulation(names_to_model_map[source_name])),
-        )
+        source_meta = string(get_investment_formulation(names_to_model_map[source_name]))
+        capacity =
+            get_expression(container, CumulativeCapacity(), typeof(source), source_meta)
+        retirement_years = _planned_retirement_years(source)
         efficiency = PSIP.get_retrofit_efficiency(retrofit)
         for p in time_steps, q in first(time_steps):p
             JuMP.add_to_expression!(
@@ -190,19 +201,25 @@ function link_retrofits!(
                 build[name, q],
             )
         end
-        allocated = JuMP.AffExpr(0.0)
-        for unit in PSIP.get_eligible_generators(retrofit)
-            base_name = store_names ? "RetrofitAllocationVariable_{$(name)__$unit}" : ""
-            x =
-                allocation["$(name)__$unit"] =
-                    JuMP.@variable(jump_model, base_name = base_name, lower_bound = 0.0)
-            JuMP.add_to_expression!(allocated, x)
-            JuMP.add_to_expression!(unit_allocations["$(source_name)__$unit"], x)
+        for t in time_steps
+            allocated = JuMP.AffExpr(0.0)
+            build_year = Dates.year(first(investment_periods[t]))
+            for unit in PSIP.get_eligible_generators(retrofit)
+                key = _generator_result_name(name, unit)
+                base_name = store_names ? "RetrofitAllocationVariable_{$key, $t}" : ""
+                x =
+                    allocation[key, t] =
+                        JuMP.@variable(jump_model, base_name = base_name, lower_bound = 0.0)
+                JuMP.add_to_expression!(allocated, x)
+                source_key = _generator_result_name(source_name, unit)
+                JuMP.add_to_expression!(unit_allocations[source_key, t], x)
+                if haskey(retirement_years, unit) && build_year >= retirement_years[unit]
+                    JuMP.fix(x, 0.0; force=true)
+                end
+            end
+            con_option[name, t] =
+                JuMP.@constraint(jump_model, build[name, t] / efficiency == allocated)
         end
-        con_option[name] = JuMP.@constraint(
-            jump_model,
-            sum(build[name, q] for q in time_steps) / efficiency == allocated
-        )
     end
 
     con_unit = add_constraints_container!(
@@ -212,9 +229,11 @@ function link_retrofits!(
         unit_names;
         meta="unit",
     )
-    for unit in unit_names
-        con_unit[unit] =
-            JuMP.@constraint(jump_model, unit_allocations[unit] <= unit_capacity[unit])
+    for (name, unit) in zip(unit_names, source_units)
+        con_unit[name] = JuMP.@constraint(
+            jump_model,
+            sum(unit_allocations[name, t] for t in time_steps) <= unit_capacity[unit],
+        )
     end
     return
 end

@@ -81,6 +81,23 @@ function add_expression!(
     return
 end
 
+function _existing_generator_capacity_mw(
+    portfolio::PSIP.Portfolio,
+    source::PSIP.SupplyTechnology{T},
+    name::String,
+) where {T}
+    system = PSIP.get_base_system(portfolio)
+    unit = PSY.get_component(T, system, name)
+    isnothing(unit) && throw(
+        IS.DataFormatError(
+            "Generator $name of $(PSIP.get_name(source)) is missing from the base system",
+        ),
+    )
+    return PSY.with_units_base(system, "NATURAL_UNITS") do
+        PSY.get_max_active_power(unit)
+    end
+end
+
 function add_expression!(
     container::SingleOptimizationContainer,
     portfolio::PSIP.Portfolio,
@@ -394,26 +411,25 @@ function add_constraints!(
     active_power = get_variable(container, V(), D, tech_model)
     operational_indexes = get_all_indexes(time_mapping)
     consecutive_slices = get_consecutive_slices(time_mapping)
-    inverse_invest_mapping = get_inverse_invest_mapping(time_mapping)
 
     for (ix, d) in enumerate(devices)
         tech_model = tech_model_vector[ix]
         inv_model = string(get_investment_formulation(tech_model))
-        installed_cap = get_expression(container, CumulativeCapacity(), D, inv_model)
+        names = get_variable_names(d)
+        capacity = Dict(
+            name => _supply_capacity_by_time_step(container, D, inv_model, name) for
+            name in names
+        )
         availability = get_availability(d)
         for op_ix in operational_indexes
             time_slices = consecutive_slices[op_ix]
             time_series = retrieve_ops_time_series(d, op_ix, time_mapping)
             ts_data = TimeSeries.values(time_series.data)
-            time_step_inv = inverse_invest_mapping[op_ix]
-            for name in get_variable_names(d)
-                for (ix, t) in enumerate(time_slices)
-                    con_ub[name, t] = JuMP.@constraint(
-                        get_jump_model(container),
-                        active_power[name, t] <=
-                        availability * ts_data[ix] * installed_cap[name, time_step_inv]
-                    )
-                end
+            for name in names, (ix, t) in enumerate(time_slices)
+                con_ub[name, t] = JuMP.@constraint(
+                    get_jump_model(container),
+                    active_power[name, t] <= availability * ts_data[ix] * capacity[name][t]
+                )
             end
         end
     end
@@ -456,23 +472,20 @@ function add_constraints!(
     active_power = get_variable(container, V(), D, tech_model)
     operational_indexes = get_all_indexes(time_mapping)
     consecutive_slices = get_consecutive_slices(time_mapping)
-    inverse_invest_mapping = get_inverse_invest_mapping(time_mapping)
 
-    for (ix, d) in enumerate(devices)
+    for (ix, d) in enumerate(devices), name in get_variable_names(d)
         tech_model = tech_model_vector[ix]
         inv_model = string(get_investment_formulation(tech_model))
-        installed_cap = get_expression(container, CumulativeCapacity(), D, inv_model)
+        capacity = _supply_capacity_by_time_step(container, D, inv_model, name)
         availability = get_availability(d)
-        for name in get_variable_names(d), op_ix in operational_indexes
+        for op_ix in operational_indexes
             time_slices = consecutive_slices[op_ix]
             time_series = retrieve_ops_time_series(d, op_ix, time_mapping)
             ts_data = TimeSeries.values(time_series.data)
-            time_step_inv = inverse_invest_mapping[op_ix]
             for (ix, t) in enumerate(time_slices)
                 con_eq[name, t] = JuMP.@constraint(
                     get_jump_model(container),
-                    active_power[name, t] ==
-                    availability * ts_data[ix] * installed_cap[name, time_step_inv]
+                    active_power[name, t] == availability * ts_data[ix] * capacity[t]
                 )
             end
         end
@@ -507,31 +520,23 @@ function add_constraints!(
         meta=tech_model,
     )
     active_power = get_variable(container, V(), D, tech_model)
-    operational_indexes = get_all_indexes(time_mapping)
-    consecutive_slices = get_consecutive_slices(time_mapping)
-    inverse_invest_mapping = get_inverse_invest_mapping(time_mapping)
 
-    for (ix, d) in enumerate(devices)
+    for (ix, d) in enumerate(devices), name in get_variable_names(d)
         tech_model = tech_model_vector[ix]
         inv_model = string(get_investment_formulation(tech_model))
-        installed_cap = get_expression(container, CumulativeCapacity(), D, inv_model)
+        capacity = _supply_capacity_by_time_step(container, D, inv_model, name)
         availability = get_availability(d)
-        for name in get_variable_names(d), op_ix in operational_indexes
-            time_slices = consecutive_slices[op_ix]
-            time_step_inv = inverse_invest_mapping[op_ix]
-            for t in time_slices
-                con_ub[name, t] = JuMP.@constraint(
-                    get_jump_model(container),
-                    active_power[name, t] <=
-                    availability * installed_cap[name, time_step_inv]
-                )
-            end
+        for t in time_steps
+            con_ub[name, t] = JuMP.@constraint(
+                get_jump_model(container),
+                active_power[name, t] <= availability * capacity[t]
+            )
         end
     end
     return
 end
 
-# Minimum cumulative capacity, in MW, for the technologies with a minimum capacity limit
+# Capacity must still meet the minimum after the last scheduled retirement in the period.
 function add_constraints!(
     container::SingleOptimizationContainer,
     ::T,
@@ -548,7 +553,9 @@ function add_constraints!(
     if isempty(limited_devices)
         return
     end
-    time_steps = get_investment_time_steps(get_time_mapping(container))
+    time_mapping = get_time_mapping(container)
+    time_steps = get_investment_time_steps(time_mapping)
+    periods = get_investment_time_stamps(time_mapping)
     tech_model = string(S)
     con_lb = add_constraints_container!(
         container,
@@ -558,13 +565,15 @@ function add_constraints!(
         time_steps,
         meta=tech_model,
     )
-    installed_cap = get_expression(container, CumulativeCapacity(), D, tech_model)
     for d in limited_devices, t in time_steps
         name = PSIP.get_name(d)
+        end_year = Dates.year(last(periods[t]))
         con_lb[name, t] = JuMP.@constraint(
             get_jump_model(container),
-            sum(installed_cap[n, t] for n in get_variable_names(d)) >=
-            PSIP.get_capacity_limits(d).min
+            sum(
+                _supply_capacity_in_year(container, D, tech_model, n, t, end_year) for
+                n in get_variable_names(d)
+            ) >= PSIP.get_capacity_limits(d).min
         )
     end
     return
@@ -745,22 +754,79 @@ function add_constraints!(
     committed_cap = get_variable(container, V(), D, tech_model)
     shut_down_cap = get_variable(container, ShutDownCapacityVariable(), D, tech_model)
     consecutive_slices = get_consecutive_slices(time_mapping)
-    inverse_invest_mapping = get_inverse_invest_mapping(time_mapping)
+    stamps = get_time_stamps(time_mapping)
+    capacity_limits = nothing
+    post_retirement = nothing
 
-    for (ix, d) in enumerate(devices)
+    for (ix, d) in enumerate(devices), name in get_variable_names(d)
         min_down_time = PSIP.get_time_limits(d).down
         availability = get_availability(d)
         inv_model = string(get_investment_formulation(tech_model_vector[ix]))
-        installed_cap = get_expression(container, CumulativeCapacity(), D, inv_model)
-        for name in get_variable_names(d), op_ix in get_all_indexes(time_mapping)
-            time_step_inv = inverse_invest_mapping[op_ix]
+        capacity = _supply_capacity_by_time_step(container, D, inv_model, name)
+        for op_ix in get_all_indexes(time_mapping)
             num_time_steps = get_commitment_time_steps(time_mapping, op_ix, min_down_time)
-            for t in consecutive_slices[op_ix]
+            steps = consecutive_slices[op_ix]
+            # Capacity can decrease within a representative period. Each cyclic repetition
+            # starts with the capacity at the first time step.
+            opening, closing = capacity[first(steps)], capacity[last(steps)]
+            last_stamp = stamps[last(steps)]
+            step_ms = get_time_step_length(time_mapping, op_ix) * MILLISECONDS_IN_HOUR
+            period_end = last_stamp + Dates.Millisecond(round(Int, step_ms))
+            # A scheduled retirement at the end of the final time step leaves capacity
+            # available for the full step.
+            closing_year = Dates.year(period_end - Dates.Millisecond(1))
+            if closing_year != Dates.year(last_stamp) &&
+               op_ix in get_operational_indexes(time_mapping)
+                period = get_inverse_invest_mapping(time_mapping)[op_ix]
+                closing = _supply_capacity_in_year(
+                    container,
+                    D,
+                    inv_model,
+                    name,
+                    period,
+                    closing_year,
+                )
+            end
+            restored = isequal(opening, closing) ? nothing : opening - closing
+            if !isnothing(restored) && op_ix in get_operational_indexes(time_mapping)
+                throw(
+                    IS.DataFormatError(
+                        "The operational representative period from $(stamps[first(steps)]) to $period_end " *
+                        "crosses a scheduled retirement of $name. For ContinuousThermalCommitment, " *
+                        "use separate representative periods before and after retirement.",
+                    ),
+                )
+            end
+            for t in steps
+                window_capacity = capacity[t]
+                if !isnothing(restored)
+                    previous =
+                        get_previous_time_step(time_mapping, op_ix, t, num_time_steps)
+                    wraps = fld(num_time_steps + last(steps) - t, length(steps))
+                    window_capacity = capacity[previous] + wraps * restored
+                    # A down-time window spanning a retirement can include MW already retired at t.
+                    if !isequal(window_capacity, capacity[t])
+                        if isnothing(capacity_limits)
+                            capacity_limits = add_constraints_container!(
+                                container,
+                                T(),
+                                D,
+                                String[],
+                                Int[];
+                                sparse=true,
+                                meta="$(tech_model)_capacity",
+                            )
+                        end
+                        capacity_limits[name, t] = JuMP.@constraint(
+                            get_jump_model(container),
+                            committed_cap[name, t] <= availability * capacity[t]
+                        )
+                    end
+                end
                 con_down[name, t] = JuMP.@constraint(
                     get_jump_model(container),
                     committed_cap[name, t] <=
-                    availability * installed_cap[name, time_step_inv] -
-                    get_cyclic_window_sum(
+                    availability * window_capacity - get_cyclic_window_sum(
                         shut_down_cap,
                         name,
                         time_mapping,
@@ -769,6 +835,39 @@ function add_constraints!(
                         num_time_steps,
                     )
                 )
+            end
+            # Before a wrap, only surviving MW can restart. Commitment tracking and
+            # nonnegative starts imply the intermediate bounds up to the end of the slice.
+            isnothing(restored) && continue
+            for s in (first(steps) + 1):last(steps)
+                isequal(capacity[s - 1], capacity[s]) && continue
+                for lag in (last(steps) - s):length(steps):(num_time_steps - 1)
+                    iszero(lag) && continue
+                    if isnothing(post_retirement)
+                        post_retirement = add_constraints_container!(
+                            container,
+                            T(),
+                            D,
+                            String[],
+                            Int[],
+                            Int[];
+                            sparse=true,
+                            meta="$(tech_model)_post_retirement",
+                        )
+                    end
+                    window_capacity = capacity[s] + div(lag, length(steps)) * restored
+                    post_retirement[name, lag, last(steps)] = JuMP.@constraint(
+                        get_jump_model(container),
+                        committed_cap[name, last(steps)] + get_cyclic_window_sum(
+                            shut_down_cap,
+                            name,
+                            time_mapping,
+                            op_ix,
+                            last(steps),
+                            lag,
+                        ) <= availability * window_capacity
+                    )
+                end
             end
         end
     end
@@ -920,12 +1019,19 @@ function add_constraints!(
     retrofit_capacity = if has_container_key(container, RetrofitCapacity, PSIP.Portfolio)
         get_expression(container, RetrofitCapacity(), PSIP.Portfolio)
     end
+    opening_years = Dates.year.(first.(get_investment_time_stamps(time_mapping)))
 
     for d in devices
         name = PSIP.get_name(d)
         variable_names = get_variable_names(d)
         limits = get_cumulative_limits(d, V())
         retrofitted = !isnothing(retrofit_capacity) && name in axes(retrofit_capacity, 1)
+        endogenous_retirement = _endogenous_retirement_capacity_for_limit(
+            container,
+            d,
+            tech_model,
+            opening_years,
+        )
         for t in time_steps
             capacity =
                 sum(installed_cap[variable_name, t] for variable_name in variable_names)
@@ -936,6 +1042,18 @@ function add_constraints!(
                 get_jump_model(container),
                 limits.min <= capacity <= limits.max
             )
+            if haskey(endogenous_retirement, t) && isfinite(limits.max)
+                _limit_replacement_builds!(
+                    container,
+                    D,
+                    tech_model,
+                    name,
+                    t,
+                    capacity + endogenous_retirement[t],
+                    JuMP.constant(installed_cap[name, first(time_steps)]),
+                    limits.max,
+                )
+            end
         end
     end
     return
@@ -1009,8 +1127,9 @@ function get_curtailment_cost(curve::PSY.CostCurve, system_base_power)
     )
 end
 function get_curtailment_cost(curve::PSY.CostCurve{PSY.LinearCurve}, system_base_power)
-    price = PSY.get_proportional_term(PSY.get_value_curve(curve)) +
-            PSY.get_proportional_term(PSY.get_vom_cost(curve))
+    price =
+        PSY.get_proportional_term(PSY.get_value_curve(curve)) +
+        PSY.get_proportional_term(PSY.get_vom_cost(curve))
     units = PSY.get_power_units(curve)
     if iszero(price) || units == PSY.UnitSystem.NATURAL_UNITS
         return price
@@ -1074,7 +1193,10 @@ function add_curtailment_cost!(
         availability = get_availability(d)
         names = get_variable_names(d)
         inv_model = string(get_investment_formulation(tech_model_vector[i]))
-        installed = get_expression(container, CumulativeCapacity(), D, inv_model)
+        capacity = Dict(
+            name => _supply_capacity_by_time_step(container, D, inv_model, name) for
+            name in names
+        )
         tech_base_year = PSIP.get_technology_base_year(PSIP.get_financial_data(d))
         dollars_to_base_year =
             (
@@ -1094,12 +1216,20 @@ function add_curtailment_cost!(
                     cost = JuMP.@expression(
                         get_jump_model(container),
                         cost_factor * (
-                            availability * profile[j] * installed[name, period] -
+                            availability * profile[j] * capacity[name][t] -
                             dispatch[name, t]
                         )
                     )
                     add_to_objective_operations_expression!(container, cost)
-                    add_to_expression!(container, CurtailmentCost, cost, d, name, t, tech_model)
+                    add_to_expression!(
+                        container,
+                        CurtailmentCost,
+                        cost,
+                        d,
+                        name,
+                        t,
+                        tech_model,
+                    )
                 end
             end
         end
@@ -1135,25 +1265,17 @@ function add_constraints!(
     )
 
     active_power = get_variable(container, V(), D, tech_model)
-    operational_indexes = get_all_indexes(time_mapping)
-    consecutive_slices = get_consecutive_slices(time_mapping)
-    inverse_invest_mapping = get_inverse_invest_mapping(time_mapping)
 
-    for (ix, d) in enumerate(devices)
+    for (ix, d) in enumerate(devices), name in get_variable_names(d)
         tech_model_d = tech_model_vector[ix]
         inv_model = string(get_investment_formulation(tech_model_d))
-        installed_cap = get_expression(container, CumulativeCapacity(), D, inv_model)
+        capacity = _supply_capacity_by_time_step(container, D, inv_model, name)
         availability = get_availability(d)
-        for name in get_variable_names(d), op_ix in operational_indexes
-            time_slices = consecutive_slices[op_ix]
-            time_step_inv = inverse_invest_mapping[op_ix]
-            for t in time_slices
-                con_ub[name, t] = JuMP.@constraint(
-                    get_jump_model(container),
-                    active_power[name, t] <=
-                    availability * installed_cap[name, time_step_inv]
-                )
-            end
+        for t in time_steps
+            con_ub[name, t] = JuMP.@constraint(
+                get_jump_model(container),
+                active_power[name, t] <= availability * capacity[t]
+            )
         end
     end
     return
@@ -1189,23 +1311,26 @@ function add_constraints!(
 
     active_power = get_variable(container, V(), D, tech_model)
     consecutive_slices = get_consecutive_slices(time_mapping)
-    inverse_invest_mapping = get_inverse_invest_mapping(time_mapping)
 
     for (ix, d) in enumerate(devices)
         tech_model_d = tech_model_vector[ix]
         inv_model = string(get_investment_formulation(tech_model_d))
-        installed_cap = get_expression(container, CumulativeCapacity(), D, inv_model)
+        names = get_variable_names(d)
+        capacity = Dict(
+            name => _supply_capacity_by_time_step(container, D, inv_model, name) for
+            name in names
+        )
         for op_ix in operational_indexes
             time_slices = consecutive_slices[op_ix]
-            time_step_inv = inverse_invest_mapping[op_ix]
             budget_ts = retrieve_ops_time_series(d, op_ix, time_mapping, "ops_hydro_budget")
             budget_vals = TimeSeries.values(budget_ts.data)
-            total_budget_fraction = sum(budget_vals)
-            for name in get_variable_names(d)
+            for name in names
                 con_budget[name, op_ix] = JuMP.@constraint(
                     get_jump_model(container),
-                    sum(active_power[name, t] for t in time_slices) <=
-                    installed_cap[name, time_step_inv] * total_budget_fraction
+                    sum(active_power[name, t] for t in time_slices) <= sum(
+                        budget_vals[ix] * capacity[name][t] for
+                        (ix, t) in enumerate(time_slices)
+                    )
                 )
             end
         end

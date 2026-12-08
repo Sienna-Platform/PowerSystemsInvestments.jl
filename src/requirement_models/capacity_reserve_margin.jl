@@ -30,14 +30,16 @@ function _add_reserve_contribution!(
     ::PSIP.SupplyTechnology,
     names::Vector{String},
     tech_model::TechnologyModel{D},
-    op_ix::Int,
+    ::Vector{Int},
+    period::Int,
+    target_year::Int,
 ) where {D <: PSIP.SupplyTechnology}
-    time_mapping = get_time_mapping(container)
-    period = get_inverse_invest_mapping(time_mapping)[op_ix]
     meta = string(get_investment_formulation(tech_model))
-    capacity = get_expression(container, CumulativeCapacity(), D, meta)
-    for t in get_consecutive_slices(time_mapping)[op_ix], name in names
-        JuMP.add_to_expression!(reserve[t], capacity[name, period])
+    for name in names
+        capacity = _supply_capacity_in_year(container, D, meta, name, period, target_year)
+        for contribution in values(reserve)
+            JuMP.add_to_expression!(contribution, capacity)
+        end
     end
     return
 end
@@ -48,37 +50,128 @@ function _add_reserve_contribution!(
     technology::PSIP.SupplyTechnology,
     names::Vector{String},
     tech_model::TechnologyModel{D, <:Any, <:Union{BasicDispatch, FixedOutput}},
-    op_ix::Int,
+    indexes::Vector{Int},
+    period::Int,
+    target_year::Int,
 ) where {
     D <: PSIP.SupplyTechnology{
         <:Union{PSY.RenewableDispatch, PSY.RenewableNonDispatch, PSY.HydroDispatch},
     },
 }
     time_mapping = get_time_mapping(container)
-    period = get_inverse_invest_mapping(time_mapping)[op_ix]
     meta = string(get_investment_formulation(tech_model))
-    capacity = get_expression(container, CumulativeCapacity(), D, meta)
-    time_series = retrieve_ops_time_series(technology, op_ix, time_mapping)
-    capacity_factors = TimeSeries.values(time_series.data)
-    for (ix, t) in enumerate(get_consecutive_slices(time_mapping)[op_ix]), name in names
-        JuMP.add_to_expression!(reserve[t], capacity_factors[ix], capacity[name, period])
+    capacity = Dict(
+        name => _supply_capacity_in_year(container, D, meta, name, period, target_year)
+        for name in names
+    )
+    for op_ix in indexes
+        time_series = retrieve_ops_time_series(technology, op_ix, time_mapping)
+        capacity_factors = TimeSeries.values(time_series.data)
+        for (ix, t) in enumerate(get_consecutive_slices(time_mapping)[op_ix]), name in names
+            JuMP.add_to_expression!(reserve[t], capacity_factors[ix], capacity[name])
+        end
     end
     return
 end
 
-# Energy-limited hydro contributes its dispatch, which its budget limits
+function _get_or_add_hydro_reserve_credit_containers!(
+    container::SingleOptimizationContainer,
+    ::Type{D},
+) where {D <: PSIP.SupplyTechnology}
+    if has_container_key(container, HydroReserveCreditVariable, D)
+        return get_variable(container, HydroReserveCreditVariable(), D),
+        get_constraint(container, HydroReserveCreditConstraint(), D)
+    end
+    credit = add_variable_container!(
+        container,
+        HydroReserveCreditVariable(),
+        D,
+        String[],
+        Int[],
+        Int[];
+        sparse=true,
+    )
+    limits = add_constraints_container!(
+        container,
+        HydroReserveCreditConstraint(),
+        D,
+        String[],
+        Int[],
+        Symbol[],
+        Int[];
+        sparse=true,
+    )
+    return credit, limits
+end
+
+# Bound reserve credit separately so a retirement cannot restrict earlier dispatch.
 function _add_reserve_contribution!(
     reserve::Dict{Int, JuMP.AffExpr},
     container::SingleOptimizationContainer,
-    ::PSIP.SupplyTechnology,
+    technology::PSIP.SupplyTechnology,
     names::Vector{String},
-    ::TechnologyModel{D, <:InvestmentTechnologyFormulation, BasicDispatchWithBudget},
-    op_ix::Int,
+    tech_model::TechnologyModel{
+        D,
+        <:InvestmentTechnologyFormulation,
+        BasicDispatchWithBudget,
+    },
+    indexes::Vector{Int},
+    period::Int,
+    target_year::Int,
 ) where {D <: PSIP.SupplyTechnology}
+    time_mapping = get_time_mapping(container)
+    meta = string(get_investment_formulation(tech_model))
     output =
         get_variable(container, ActivePowerVariable(), D, string(BasicDispatchWithBudget))
-    for t in get_consecutive_slices(get_time_mapping(container))[op_ix], name in names
-        JuMP.add_to_expression!(reserve[t], output[name, t])
+    jump_model = get_jump_model(container)
+    for name in names
+        target = _supply_capacity_in_year(container, D, meta, name, period, target_year)
+        for op_ix in indexes
+            steps = get_consecutive_slices(time_mapping)[op_ix]
+            first_year = Dates.year(get_time_stamps(time_mapping)[first(steps)])
+            # Within an investment period scheduled retirements can only reduce capacity.
+            if first_year >= target_year || isequal(
+                target,
+                _supply_capacity_in_year(container, D, meta, name, period, first_year),
+            )
+                for t in steps
+                    JuMP.add_to_expression!(reserve[t], output[name, t])
+                end
+                continue
+            end
+            credit, limits = _get_or_add_hydro_reserve_credit_containers!(container, D)
+            # Overlapping reserve requirements share the same credit and energy budget.
+            if !haskey(limits, (name, target_year, :budget, op_ix))
+                budget = retrieve_ops_time_series(
+                    technology,
+                    op_ix,
+                    time_mapping,
+                    "ops_hydro_budget",
+                )
+                budget_fraction = sum(TimeSeries.values(budget.data))
+                available = get_availability(technology) * target
+                for t in steps
+                    mw =
+                        credit[name, target_year, t] = JuMP.@variable(
+                            jump_model,
+                            lower_bound = 0.0,
+                            base_name = "HydroReserveCredit_{$name, $target_year, $t}"
+                        )
+                    limits[name, target_year, :dispatch, t] =
+                        JuMP.@constraint(jump_model, mw <= output[name, t])
+                    limits[name, target_year, :capacity, t] =
+                        JuMP.@constraint(jump_model, mw <= available)
+                end
+                limits[name, target_year, :budget, op_ix] = JuMP.@constraint(
+                    jump_model,
+                    sum(credit[name, target_year, t] for t in steps) <=
+                    budget_fraction * target
+                )
+            end
+            for t in steps
+                JuMP.add_to_expression!(reserve[t], credit[name, target_year, t])
+            end
+        end
     end
     return
 end
@@ -89,10 +182,12 @@ function _add_reserve_contribution!(
     ::Union{PSIP.StorageTechnology, PSIP.ColocatedSupplyStorageTechnology},
     names::Vector{String},
     tech_model::TechnologyModel,
-    op_ix::Int,
+    ::Vector{Int},
+    ::Int,
+    ::Int,
 )
-    for t in get_consecutive_slices(get_time_mapping(container))[op_ix], name in names
-        _add_net_injection!(reserve[t], container, tech_model, name, t)
+    for (t, contribution) in reserve, name in names
+        _add_net_injection!(contribution, container, tech_model, name, t)
     end
     return
 end
@@ -378,13 +473,14 @@ function add_constraints!(
     for (req, model) in zip(requirements, requirement_model_vector)
         req_name = PSIP.get_name(req)
         period = _target_investment_period(time_mapping, req)
+        target_year = PSIP.get_target_year(req)
         op_indexes = map_to_op[period]
         indexes = [op_indexes; map_to_feasibility[period]]
         if isempty(indexes)
             throw(
                 IS.ConflictingInputsError(
                     "Capacity reserve margin '$req_name' has target year " *
-                    "$(PSIP.get_target_year(req)), but its investment period has no " *
+                    "$target_year, but its investment period has no " *
                     "representative periods",
                 ),
             )
@@ -411,16 +507,16 @@ function add_constraints!(
             names_in_area = _names_in_area(resource, area)
             isempty(names_in_area) && continue
             tech_model = _contributor_model(names_to_model_map, req_name, resource)
-            for op_ix in indexes
-                _add_reserve_contribution!(
-                    reserve,
-                    container,
-                    resource,
-                    names_in_area,
-                    tech_model,
-                    op_ix,
-                )
-            end
+            _add_reserve_contribution!(
+                reserve,
+                container,
+                resource,
+                names_in_area,
+                tech_model,
+                indexes,
+                period,
+                target_year,
+            )
         end
         # Curtailment and the net demand shifted out of a time step count as capacity, the shift
         # in full until requirements have a derating; involuntary shedding does not. Unserved

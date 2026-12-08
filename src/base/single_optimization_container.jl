@@ -858,8 +858,22 @@ function build_model!(
                 tech_model_vector,
             )
         end
-        # Retrofits reduce source capacity before the operations and feasibility models copy it
-        ix == 1 && link_retrofits!(container, port, names_to_model_map)
+        # Apply retirements to the surviving original MW before operations use opening capacity.
+        if ix == 1
+            link_retrofits!(container, port, names_to_model_map)
+            retirement_schedule = Dict{Int, Vector{String}}()
+            for ((tech_type, tech_formulation), names) in type_capital_map
+                _add_supply_retirements!(
+                    container,
+                    port,
+                    tech_type,
+                    names,
+                    tech_formulation,
+                    retirement_schedule,
+                )
+            end
+            _check_retirement_weights(container, retirement_schedule)
+        end
     end
 
     # Requirements (policies spanning multiple technologies/regions) — argument stage
