@@ -112,10 +112,16 @@ end
 _first_feasibility_step(container) =
     first(PSIN.get_feasibility_time_steps(PSIN.get_time_mapping(container)))
 
-function _nodal_feasibility_model(use_slacks)
+function _nodal_feasibility_model(transport; use_slacks=false)
     p, op_days = _feasibility_portfolio()
     max_id = maximum(PSIP.get_id(r) for r in PSIP.get_regions(PSIP.RegionTopology, p))
-    nodes = [PSIP.Node(; name="Node_$i", id=max_id + i) for i in 1:2]
+    nodes = [
+        PSIP.Node(;
+            name="Node_$i",
+            id=max_id + i,
+            bus_type=i == 1 ? PSY.ACBusTypes.REF : PSY.ACBusTypes.PQ,
+        ) for i in 1:2
+    ]
     for node in nodes
         PSIP.add_region!(p, node)
     end
@@ -136,6 +142,8 @@ function _nodal_feasibility_model(use_slacks)
         name="line",
         start_node=nodes[1],
         end_node=nodes[2],
+        reactance=0.1 * 230.0^2,
+        voltage=230.0,
         capacity_limits=(min=0, max=5000),
         capital_costs=PSIP.CapitalCost(LinearCurve(5000.0), 0.0),
         available=true,
@@ -154,7 +162,7 @@ function _nodal_feasibility_model(use_slacks)
     m = _feasibility_model(
         p,
         op_days,
-        TransportModel(NodalBalanceModel; use_slacks=use_slacks),
+        TransportModel(transport; use_slacks=use_slacks),
         ["demand1", "demand2"],
         [(["line"], branch_type)],
     )
@@ -196,8 +204,10 @@ end
         wind_type,
         "BasicDispatch",
     )
-    # Wind is limited by the feasibility day's capacity factor
-    @test JuMP.normalized_coefficient(wind_limit["wind", t], wind_build["wind", 1]) == -0.3
+    # Wind is limited by the feasibility day's capacity factor and its availability
+    wind = PSIP.get_technology(wind_type, p, "wind")
+    @test JuMP.normalized_coefficient(wind_limit["wind", t], wind_build["wind", 1]) ≈
+          -0.3 * PSIN.get_availability(wind)
     @test solve!(m) == PSIN.RunStatus.SUCCESSFULLY_FINALIZED
 end
 
@@ -307,7 +317,7 @@ end
 
 @testset "Feasibility periods in nodes with transmission" begin
     # All the supply is at Node_1, so Node_2 can only serve its demand over the line
-    m, branch_type = _nodal_feasibility_model(false)
+    m, branch_type = _nodal_feasibility_model(NodalBalanceModel)
     container = PSIN.get_optimization_container(m)
     t = _first_feasibility_step(container)
     balance = PSIN.get_constraint(container, PSIN.NodalBalanceConstraint(), PSIP.Portfolio)
@@ -347,14 +357,41 @@ end
     @test only(line_capacity.value) >= FEASIBILITY_DEMAND - 1e-6
 end
 
-@testset "Feasibility periods have no balance slacks" begin
-    m, _ = _nodal_feasibility_model(true)
+@testset "Feasibility periods in nodes with PTDF flows" begin
+    m, branch_type = _nodal_feasibility_model(NodalPTDFModel)
     container = PSIN.get_optimization_container(m)
-    time_mapping = PSIN.get_time_mapping(container)
-    slacks = PSIN.get_variable(container, PSIN.BalanceSlackUp(), PSIP.Portfolio)
-    @test axes(slacks, 2) == PSIN.get_operational_time_steps(time_mapping)
-    balance = PSIN.get_constraint(container, PSIN.NodalBalanceConstraint(), PSIP.Portfolio)
-    @test JuMP.normalized_rhs(balance["Node_2", _first_feasibility_step(container)]) ==
-          FEASIBILITY_DEMAND
+    t = _first_feasibility_step(container)
+    line_build = PSIN.get_variable(
+        container,
+        PSIN.BuildCapacity(),
+        branch_type,
+        "ContinuousInvestment",
+    )[
+        "line",
+        1,
+    ]
+    for meta in ("ub", "lb")
+        limit = PSIN.get_constraint(container, FlowRateConstraint(), PSIP.Portfolio, meta)
+        @test abs(JuMP.normalized_coefficient(limit["line", t], line_build)) == 1.0
+    end
     @test solve!(m) == PSIN.RunStatus.SUCCESSFULLY_FINALIZED
+    line_capacity = filter(
+        r -> r.name == "line" && r.time_index == 1,
+        read_expression(
+            m,
+            PSIN.ExpressionKey(CumulativeCapacity, branch_type, "ContinuousInvestment"),
+        ),
+    )
+    @test only(line_capacity.value) >= FEASIBILITY_DEMAND - 1e-6
+end
+
+@testset "Feasibility periods have no balance slacks" begin
+    for transport in (NodalBalanceModel, NodalPTDFModel)
+        m, _ = _nodal_feasibility_model(transport; use_slacks=true)
+        container = PSIN.get_optimization_container(m)
+        time_mapping = PSIN.get_time_mapping(container)
+        slacks = PSIN.get_variable(container, PSIN.BalanceSlackUp(), PSIP.Portfolio)
+        @test axes(slacks, 2) == PSIN.get_operational_time_steps(time_mapping)
+        @test solve!(m) == PSIN.RunStatus.SUCCESSFULLY_FINALIZED
+    end
 end
