@@ -133,6 +133,13 @@
         @test Set(keys(values_getter(res))) == expected_keys
         @test Set(names_getter(res)) == Set(names_getter(m))
     end
+    for expression_type in
+        (PSIN.CapitalCostExpression, PSIN.FixedOperationModelCost, PSIN.VariableOMCost)
+        @test any(
+            k -> IS.Optimization.get_entry_type(k) == expression_type,
+            list_expression_keys(res),
+        )
+    end
     @test isempty(get_parameter_values(res))
     @test isempty(list_parameter_keys(res))
     @test isempty(list_parameter_names(res))
@@ -616,7 +623,11 @@ end
     balance_con = PSIN.get_constraints(container)[balance_key]
     JuMP.set_normalized_rhs(first(balance_con), 1e18)
 
-    @test solve!(m; export_optimization_problem=false) == PSIN.RunStatus.FAILED
+    # Silences the logs and conflict search of the expected failure
+    status = redirect_stdout(devnull) do
+        solve!(m; export_optimization_problem=false, console_level=Logging.AboveMaxLevel)
+    end
+    @test status == PSIN.RunStatus.FAILED
     conflict = get_infeasibility_conflict(container)
     @test !isempty(conflict)
     # The conflict search leaves the optimizer silent again.

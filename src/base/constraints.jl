@@ -33,6 +33,7 @@ struct MultiRegionBalanceConstraint <: ISOPT.ConstraintType end
 struct NodalBalanceConstraint <: ISOPT.ConstraintType end
 
 struct ActivePowerLimitsConstraint <: OperationVariableLimitsConstraintType end
+
 struct HydroEnergyBudgetConstraint <: OperationVariableLimitsConstraintType end
 
 struct FlowActivePowerLowerBoundConstraint <: OperationVariableLimitsConstraintType end
@@ -56,6 +57,14 @@ struct StateOfChargeLimitsConstraint <: OperationVariableLimitsConstraintType en
 struct ColocatedInternalBalanceConstraint <: ISOPT.ConstraintType end
 
 struct EnergyBalanceConstraint <: ISOPT.ConstraintType end
+
+struct MinimumUpTimeConstraint <: OperationVariableLimitsConstraintType end
+
+struct MinimumDownTimeConstraint <: OperationVariableLimitsConstraintType end
+
+struct RampRateConstraint <: OperationVariableLimitsConstraintType end
+
+struct CommittedCapacityTrackingConstraint <: OperationVariableLimitsConstraintType end
 
 ### Requirement Constraints ###
 
