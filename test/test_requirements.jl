@@ -289,6 +289,10 @@ const CARBON_INTENSITY = 0.1
 const POLICY_FEASIBILITY_DAY =
     collect(DateTime(2030, 7, 15, 0):Hour(1):DateTime(2030, 7, 15, 23))
 
+_feasibility_series_value(p, d::PSIP.ProjectedDemand, value) =
+    value / PSIP.get_peak_demand_mw(p, d)
+_feasibility_series_value(p, d, value) = value
+
 # `requirement` is attached to the thermal technologies, wind and `demands`, and to the
 # battery with `storage` and to the Zone_1 to Zone_2 line with `line`
 function _policy_model(
@@ -316,15 +320,15 @@ function _policy_model(
             (PSIP.SupplyTechnology{PSY.RenewableDispatch}, "wind", 0.3),
         )
             technology = PSIP.get_technology(type, p_5bus, name)
-            if type <: PSIP.ProjectedDemand
-                value /= PSIP.get_peak_demand_mw(p_5bus, technology)
-            end
             PSIP.add_time_series!(
                 p_5bus,
                 technology,
                 SingleTimeSeries(;
                     name=PSIN.get_default_time_series_names(type),
-                    data=TimeArray(POLICY_FEASIBILITY_DAY, fill(value, 24)),
+                    data=TimeArray(
+                        POLICY_FEASIBILITY_DAY,
+                        fill(_feasibility_series_value(p_5bus, technology, value), 24),
+                    ),
                 );
                 features=Dict("year" => "2030", "rep_day" => length(op_days) + 1),
             )
@@ -969,14 +973,14 @@ _constraint_surplus(constraint) =
     requirement = _capacity_reserve_margin(0.3)
     PSIP.add_requirement!(p_5bus, requirement)
     models = Dict{String, PSIN.TechnologyModel}()
-    for (type, name) in (
-        (CARBON_THERMAL_TYPE, "cheap_thermal"),
-        (PSIP.ProjectedDemand{PSY.PowerLoad}, "demand2"),
+    for (type, name, investment_formulation) in (
+        (CARBON_THERMAL_TYPE, "cheap_thermal", ContinuousInvestment),
+        (PSIP.ProjectedDemand{PSY.PowerLoad}, "demand2", StaticLoadInvestment),
     )
         PSIP.set_requirements!(PSIP.get_technology(type, p_5bus, name), [requirement])
         models[name] = TechnologyModel(
             type,
-            type <: PSIP.ProjectedDemand ? StaticLoadInvestment : ContinuousInvestment,
+            investment_formulation,
             BasicDispatch,
             BasicDispatchFeasibility,
         )

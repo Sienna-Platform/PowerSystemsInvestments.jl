@@ -10,10 +10,7 @@ get_variable_multiplier(::InvestmentVariableType, ::PSIP.Technology, ::Investmen
 #! format: on
 
 """
-Capacity (MW) added by one unit of an investment variable. It must be positive, otherwise
-the investment would not add any capacity. It is the technology's unit size only for discrete
-formulations; continuous investment variables are already in MW, so it is 1.0 for them
-whatever the unit size in the data.
+Capacity (MW) added by one unit of a build: the unit size if discrete, 1.0 if continuous.
 """
 function get_unit_size(
     variable_type::InvestmentVariableType,

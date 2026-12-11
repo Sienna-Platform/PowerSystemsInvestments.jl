@@ -46,8 +46,6 @@ get_portfolio(results::OptimizationProblemOutputs) = IS.get_source_data(results)
 """
 Attach a portfolio with the same UUID as the source used to solve the model.
 
-Returns `nothing`.
-
 Throws `ArgumentError` if the portfolio's UUID does not match the outputs' source.
 """
 function set_portfolio!(results::OptimizationProblemOutputs, portfolio::PSIP.Portfolio)
@@ -142,29 +140,46 @@ Return timestamps for a result key. Investment entries use period starts and
 weighted-energy expressions use operational slice starts. Other operational entries use
 the model's operational timestamps.
 """
-function get_timestamps(
+get_timestamps(results::InvestmentProblemResults, key::Union{VariableKey, ExpressionKey}) =
+    _entry_timestamps(results, get_entry_type(key), key)
+
+_entry_timestamps(
+    ::InvestmentProblemResults,
+    entry_type::Type,
+    ::OptimizationContainerKey,
+) = throw(ArgumentError("No result time axis is defined for $entry_type."))
+_entry_timestamps(
     results::InvestmentProblemResults,
-    key::Union{VariableKey, ExpressionKey},
+    ::Type{<:Union{InvestmentVariableType, InvestmentExpressionType}},
+    ::OptimizationContainerKey,
+) = Dates.DateTime.(first.(get_investment_time_stamps(results)))
+_entry_timestamps(
+    results::InvestmentProblemResults,
+    ::Type{<:Union{OperationsVariableType, OperationsExpressionType}},
+    ::OptimizationContainerKey,
+) = get_timestamps(results)
+_entry_timestamps(
+    results::InvestmentProblemResults,
+    ::Type{RequirementSlackVariable},
+    key::OptimizationContainerKey,
+) = _requirement_timestamps(results, IOM.get_component_type(key))
+
+function _entry_timestamps(
+    results::InvestmentProblemResults,
+    ::Type{
+        <:Union{
+            WeightedEnergyGeneration,
+            WeightedEnergyDemand,
+            WeightedEnergyShareGeneration,
+            WeightedEnergyShareDemand,
+            WeightedCarbonEmissions,
+        },
+    },
+    ::OptimizationContainerKey,
 )
-    entry_type = get_entry_type(key)
-    if entry_type <: Union{InvestmentVariableType, InvestmentExpressionType}
-        return Dates.DateTime.(first.(get_investment_time_stamps(results)))
-    elseif entry_type <: Union{
-        WeightedEnergyGeneration,
-        WeightedEnergyDemand,
-        WeightedEnergyShareGeneration,
-        WeightedEnergyShareDemand,
-        WeightedCarbonEmissions,
-    }
-        mapping = get_time_mapping(results)
-        slices = get_consecutive_slices(mapping)[get_operational_indexes(mapping)]
-        return get_timestamps(results)[first.(slices)]
-    elseif entry_type <: RequirementSlackVariable
-        return _requirement_timestamps(results, IOM.get_component_type(key))
-    elseif entry_type <: Union{OperationsVariableType, OperationsExpressionType}
-        return get_timestamps(results)
-    end
-    throw(ArgumentError("No result time axis is defined for $entry_type."))
+    mapping = get_time_mapping(results)
+    slices = get_consecutive_slices(mapping)[get_operational_indexes(mapping)]
+    return get_timestamps(results)[first.(slices)]
 end
 
 # Duals are only stored for requirement constraints, which share the axis of their slacks
@@ -379,64 +394,85 @@ function IOM.read_outputs_with_keys(
         throw(ArgumentError("cols must contain at least one component name."))
     tables = Dict{OptimizationContainerKey, DataFrames.DataFrame}()
     for key in keys
-        if !(key isa Union{VariableKey, ExpressionKey, ConstraintKey})
-            cols isa Colon || throw(
-                ArgumentError(
-                    "Column selection is supported for variables, expressions and duals.",
-                ),
-            )
-            merge!(
-                tables,
-                IOM.read_outputs_with_keys(
-                    results.results,
-                    [key];
-                    start_time=start_time,
-                    len=len,
-                    table_format=table_format,
-                ),
-            )
-            continue
-        end
-        values = IOM.get_output_values(results, key)
-        IOM._validate_keys(Base.keys(values), [key])
-        table = values[key]
-        timestamps = get_timestamps(results, key)
-        component_column = IOM.get_first_dimension_output_column_name(key)
-        if cols isa Vector
-            for name in cols
-                name in table[!, component_column] || throw(KeyError(name))
-            end
-            table = filter(component_column => in(cols), table)
-        end
-        for component in DataFrames.groupby(table, component_column)
-            if sort(component.time_index) != eachindex(timestamps)
-                throw(
-                    ArgumentError(
-                        "$(encode_key_as_string(key)) must contain one value per time index " *
-                        "for each component.",
-                    ),
-                )
-            end
-        end
-        indices, selected_timestamps =
-            IOM._process_timestamps(results, key, start_time, len)
-        merge!(
-            tables,
-            IOM._read_outputs(
-                Dict(key => table),
-                [key],
-                selected_timestamps,
-                indices,
-                get_global_normalization_constant(results),
-                timestamps,
-                table_format,
-            ),
-        )
-        if cols isa Vector && table_format == IS.TableFormat.WIDE
-            DataFrames.select!(tables[key], ["DateTime"; cols])
-        end
+        _read_outputs!(tables, results, key, start_time, len, table_format, cols)
     end
     return tables
+end
+
+function _read_outputs!(
+    tables::Dict{OptimizationContainerKey, DataFrames.DataFrame},
+    results::InvestmentProblemResults,
+    key::OptimizationContainerKey,
+    start_time::Union{Nothing, Dates.DateTime},
+    len::Union{Nothing, Int},
+    table_format::IS.TableFormat.Value,
+    cols::Union{Colon, Vector{String}},
+)
+    cols isa Colon || throw(
+        ArgumentError(
+            "Column selection is supported for variables, expressions and duals.",
+        ),
+    )
+    merge!(
+        tables,
+        IOM.read_outputs_with_keys(
+            results.results,
+            [key];
+            start_time=start_time,
+            len=len,
+            table_format=table_format,
+        ),
+    )
+    return
+end
+
+function _read_outputs!(
+    tables::Dict{OptimizationContainerKey, DataFrames.DataFrame},
+    results::InvestmentProblemResults,
+    key::Union{VariableKey, ExpressionKey, ConstraintKey},
+    start_time::Union{Nothing, Dates.DateTime},
+    len::Union{Nothing, Int},
+    table_format::IS.TableFormat.Value,
+    cols::Union{Colon, Vector{String}},
+)
+    values = IOM.get_output_values(results, key)
+    IOM._validate_keys(Base.keys(values), [key])
+    table = values[key]
+    timestamps = get_timestamps(results, key)
+    component_column = IOM.get_first_dimension_output_column_name(key)
+    if cols isa Vector
+        for name in cols
+            name in table[!, component_column] || throw(KeyError(name))
+        end
+        table = filter(component_column => in(cols), table)
+    end
+    for component in DataFrames.groupby(table, component_column)
+        if sort(component.time_index) != eachindex(timestamps)
+            throw(
+                ArgumentError(
+                    "$(encode_key_as_string(key)) must contain one value per time index " *
+                    "for each component.",
+                ),
+            )
+        end
+    end
+    indices, selected_timestamps = IOM._process_timestamps(results, key, start_time, len)
+    merge!(
+        tables,
+        IOM._read_outputs(
+            Dict(key => table),
+            [key],
+            selected_timestamps,
+            indices,
+            get_global_normalization_constant(results),
+            timestamps,
+            table_format,
+        ),
+    )
+    if cols isa Vector && table_format == IS.TableFormat.WIDE
+        DataFrames.select!(tables[key], ["DateTime"; cols])
+    end
+    return
 end
 
 export_outputs(results::InvestmentProblemResults; kwargs...) =

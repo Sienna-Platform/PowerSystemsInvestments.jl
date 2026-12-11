@@ -727,8 +727,7 @@ function solve_model!(
     port::PSIP.Portfolio;
     duals::Bool=true,
 )
-    conflict = container.infeasibility_conflict
-    empty!(conflict)
+    empty!(container.infeasibility_conflict)
 
     optimizer_stats = get_optimizer_stats(container)
 
@@ -800,7 +799,7 @@ function compute_conflict!(container::OptimizationContainer)
             @error "Can't compute conflict" exception = (e, catch_backtrace())
         end
     finally
-        !get_optimizer_solve_log_print(settings) && JuMP.set_silent(jump_model)
+        get_optimizer_solve_log_print(settings) || JuMP.set_silent(jump_model)
     end
 
     return MOI.NO_CONFLICT_EXISTS

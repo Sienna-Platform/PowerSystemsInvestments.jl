@@ -125,7 +125,6 @@ function _warn_ignored_contributors(
     return
 end
 
-# Slack container of the requirements whose model uses slacks; nothing when none does
 function _add_slack_container!(
     container::OptimizationContainer,
     requirements::Vector{T},

@@ -219,8 +219,8 @@ function _check_retirement_weights(container::OptimizationContainer, schedule)
             if first(steps) < retirement < period_end && !insorted(retirement, steps)
                 throw(
                     IS.DataFormatError(
-                        "An operational time step crosses a scheduled retirement of $(join(units, ", ")) at $retirement. " *
-                        "Use a time step boundary at the scheduled retirement.",
+                        "An operational time step crosses a scheduled retirement of $(join(units, ", ")) at $retirement; " *
+                        "use a time step boundary at the scheduled retirement",
                     ),
                 )
             end
@@ -237,7 +237,7 @@ function _check_retirement_weights(container::OptimizationContainer, schedule)
             weight = get_time_step_weight(container, op_ix)
             isfinite(weight) && weight >= 0 || throw(
                 IS.DataFormatError(
-                    "Operational weights must be finite and nonnegative in investment period $first_year-$last_year.",
+                    "Operational weights must be finite and nonnegative in investment period $first_year-$last_year",
                 ),
             )
             for t in slices[op_ix]

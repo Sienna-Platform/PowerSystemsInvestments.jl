@@ -41,6 +41,5 @@ function retrieve_ops_time_series(
     return time_series
 end
 
-# Default for a system-less model (a `nothing` "system"): lets the generic `Settings` constructor
-# build settings without a domain system (e.g. for unit tests).
+# Lets `Settings` be built without a portfolio (e.g. in unit tests).
 IOM.stores_time_series_in_memory(::Nothing) = false

@@ -793,9 +793,9 @@ function add_constraints!(
             if !isnothing(restored) && op_ix in get_operational_indexes(time_mapping)
                 throw(
                     IS.DataFormatError(
-                        "The operational representative period from $(stamps[first(steps)]) to $period_end " *
-                        "crosses a scheduled retirement of $name. For ContinuousThermalCommitment, " *
-                        "use separate representative periods before and after retirement.",
+                        "The operational representative period from $(stamps[first(steps)]) to " *
+                        "$period_end crosses a scheduled retirement of $name, which " *
+                        "ContinuousThermalCommitment does not support.",
                     ),
                 )
             end
@@ -1124,8 +1124,8 @@ get_curtailment_cost(cost::PSY.RenewableGenerationCost) =
     get_curtailment_cost(PSY.get_curtailment_cost(cost))
 function get_curtailment_cost(curve::PSY.CostCurve)
     error(
-        "BasicDispatch requires a CostCurve{LinearCurve} for " *
-        "RenewableGenerationCost.curtailment_cost. Received $(typeof(curve)).",
+        "Curtailment costs of type $(typeof(curve)) are not supported; use a " *
+        "CostCurve{LinearCurve}.",
     )
 end
 get_curtailment_cost(curve::PSY.CostCurve{PSY.LinearCurve}) =

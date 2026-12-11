@@ -592,7 +592,7 @@ end
 _flow_names(::LineFlow, network::PTDFNetworkData) = sort!(
     unique(
         [
-            [n for c in network.merged_corridors for n in _names(c)[2:end]]
+            [n for c in network.merged_corridors for n in _line_names(c)]
             [c.line.name for c in network.new_corridors]
             [u.line.name for u in network.unit_lines]
         ],

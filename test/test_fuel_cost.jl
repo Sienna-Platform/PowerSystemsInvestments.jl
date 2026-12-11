@@ -251,8 +251,7 @@ end
             fuel_cost=3.0,
         ),
     )
-    build_log = build_expecting_failure(m)
-    @test occursin("Variable cost curves of type", build_log)
+    @test occursin("Variable cost curves of type", build_expecting_failure(m))
 end
 
 @testset "Unsupported cost curves fail at build" begin
@@ -260,8 +259,7 @@ end
     @test_throws ErrorException PSIN.throw_unsupported_curve(quadratic_cost_curve)
 
     m = _make_fuel_cost_model(quadratic_cost_curve)
-    build_log = build_expecting_failure(m)
-    @test occursin("Variable cost curves of type", build_log)
+    @test occursin("Variable cost curves of type", build_expecting_failure(m))
 end
 
 @testset "Cost curves must be in natural units" begin

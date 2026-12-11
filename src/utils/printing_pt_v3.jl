@@ -205,6 +205,7 @@ function _show_method(io::IO, results::InvestmentProblemResults, backend::Symbol
         )
     end
     _show_method(io, OptimizationProblemOutputs(results), backend; kwargs...)
+    return
 end
 
 function _print_conflict_table(io::IO, key, conflict_indices::Vector)

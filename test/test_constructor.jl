@@ -436,7 +436,6 @@ end
     )
     @test length(c) == length(PSIN.get_investment_time_steps(container.time_mapping))
 
-    # Curtailment cost
     wind_dispatch =
         PSIN.get_variable(container, PSIN.ActivePowerVariable(), wind_type, "BasicDispatch")
     wind_build = PSIN.get_variable(

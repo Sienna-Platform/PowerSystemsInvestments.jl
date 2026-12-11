@@ -58,8 +58,7 @@ get_portfolio(model::DecisionModel{<:AbstractInvestmentProblem}) = get_system(mo
 IOM.get_timestamps(model::DecisionModel{<:AbstractInvestmentProblem}) =
     get_timestamps(get_time_mapping(get_optimization_container(model)))
 
-# Called by the DecisionModel constructor. Operational time series are read and checked per
-# representative period during the build (`retrieve_ops_time_series`).
+# Time series are checked when the build reads them (`retrieve_ops_time_series`).
 IOM.validate_time_series!(::DecisionModel{<:AbstractInvestmentProblem}) = nothing
 
 function IOM.init_model_store_params!(model::DecisionModel{<:AbstractInvestmentProblem})

@@ -224,20 +224,17 @@ function _add_corridors!(
     index_map = backend.model_to_optimizer_map
     try
         for v in JuMP.all_variables(jump_model)
-            status = get(variable_status, v, MOI.BASIC)
             MOI.set(
                 backend.optimizer,
                 MOI.VariableBasisStatus(),
                 index_map[JuMP.index(v)],
-                status,
+                get(variable_status, v, MOI.BASIC),
             )
         end
         for c in JuMP.all_constraints(jump_model; include_variable_in_set_constraints=false)
-            status = get(
-                () -> _new_row_status(JuMP.constraint_object(c).set),
-                constraint_status,
-                c,
-            )
+            status = get(constraint_status, c) do
+                _new_row_status(JuMP.constraint_object(c).set)
+            end
             MOI.set(
                 backend.optimizer,
                 MOI.ConstraintBasisStatus(),

@@ -35,7 +35,6 @@ function _retirement_thermal(name, zone, cost, limits; capex=0.0)
     )
 end
 
-# The source fleet has two existing generators of 100 MW and 50 MW.
 function _retirement_model(;
     retirement,
     options=(),
@@ -324,7 +323,7 @@ end
     demand = PSIP.get_technology(PSIP.ProjectedDemand{PSY.PowerLoad}, portfolio, "demand")
     PSIP.set_construction_year!(demand, 2035)
     _solve_retirement(m)
-    # The 100 MW scheduled retirement adds to the 10 MW already available for new builds in 2035.
+    # The 100 MW retiring in 2035 adds to the 10 MW of room under the maximum.
     @test _retirement_coal_capacity(m) ≈ [0.0, 110.0] atol = 1e-6
 end
 

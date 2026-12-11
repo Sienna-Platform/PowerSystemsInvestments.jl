@@ -150,7 +150,6 @@
     @test isapprox(get_objective_value(res), JuMP.objective_value(PSIN.get_jump_model(m)))
     @test size(get_optimizer_stats(res), 1) == 1
 
-    # Result dictionaries and listings
     for (values_getter, keys_getter, names_getter) in (
         (get_variable_values, list_variable_keys, list_variable_names),
         (get_expression_values, list_expression_keys, list_expression_names),
@@ -170,18 +169,15 @@
     @test isempty(list_parameter_keys(res))
     @test isempty(list_parameter_names(res))
 
-    # Result export
     export_outputs(res)
     output_dir = PSIN.get_output_dir(m)
     variable_name = first(list_variable_names(res))
     @test isfile(joinpath(output_dir, "variables", variable_name * ".csv"))
     @test isfile(joinpath(output_dir, "optimizer_stats.csv"))
 
-    # Portfolio access
     @test get_portfolio(m) === p_5bus
     @test get_portfolio(res) === p_5bus
 
-    # Portfolio reattachment after reload
     result_dir = mktempdir(; cleanup=true)
     serialize_outputs(res, result_dir)
     reloaded = OptimizationProblemOutputs(result_dir)
@@ -192,7 +188,6 @@
     @test isnothing(set_portfolio!(reloaded, p_5bus))
     @test get_portfolio(reloaded) === p_5bus
 
-    # Investment time mapping and result interfaces
     investment_results = InvestmentProblemResults(m)
     @test investment_results isa IS.Outputs
     @test get_investment_time_stamps(investment_results) == periods
@@ -386,7 +381,6 @@
         )
     end
 
-    # Investment results after reload
     saved_results = InvestmentProblemResults(output_dir)
     @test isnothing(get_portfolio(saved_results))
     @test get_investment_time_stamps(saved_results) == periods
@@ -1396,9 +1390,8 @@ end
 end
 
 @testset "Minimum cumulative capacity" begin
-    # "expensive_thermal" has no existing capacity and units of 75 MW. Its minimum is more than
-    # the system needs, and applies to its total capacity in every period, not to what it
-    # builds in each period.
+    # "expensive_thermal" has no existing capacity and 75 MW units; its minimum exceeds the
+    # system's needs and applies to its cumulative capacity in every period.
     thermal_type = PSIP.SupplyTechnology{PSY.ThermalStandard}
     min_capacity = 3000.0
     for (formulation, mw_per_unit) in

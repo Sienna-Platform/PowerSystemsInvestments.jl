@@ -520,9 +520,8 @@ function add_constraints!(
                 target_year,
             )
         end
-        # Curtailment and the net demand shifted out of a time step count as capacity, the shift
-        # in full until requirements have a derating; involuntary shedding does not. Unserved
-        # demand only exists at operational steps.
+        # Curtailment and net shifted demand (in full, no derating yet) count as capacity;
+        # involuntary shedding does not. Unserved demand only exists at operational steps.
         for d in _contributing_demands(p, req)
             formulation = _demand_formulation(names_to_model_map, d)
             _add_unserved_demand!(

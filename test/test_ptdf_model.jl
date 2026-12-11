@@ -420,7 +420,7 @@ end
         ("ab_existing", "A", "B", ContinuousInvestment, (;)),
         ("A_B", "C", "D", ContinuousInvestment, (;)),
     ]
-    @test_throws r"PTDF branch names \[\"A_B\"\] are repeated" _ptdf_network_data(lines)
+    @test_throws r"PTDF branch names \[.*A_B.*\] are repeated" _ptdf_network_data(lines)
 end
 
 @testset "Virtual transaction bounds" begin

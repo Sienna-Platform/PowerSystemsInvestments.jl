@@ -228,10 +228,12 @@ function PTDFNetworkData(
     end
     branches = [merged_corridors; new_corridors; unit_lines]
     names = [b.name for b in branches]
-    allunique(names) || error(
-        "PTDF branch names $(unique(filter(n -> count(==(n), names) > 1, names))) are " *
-        "repeated; merged corridors are named by their node names joined by `_`, so node " *
-        "names that contain `_` can collide",
+    allunique(names) || throw(
+        IS.DataFormatError(
+            "PTDF branch names $(unique(filter(n -> count(==(n), names) > 1, names)))" *
+            " are repeated; merged corridors are named by their node names joined by `_`," *
+            " so node names that contain `_` can collide",
+        ),
     )
     nodes = PSIP.get_model_topologies(portfolio, PSY.ACBus)
     ptdf = PTDF(

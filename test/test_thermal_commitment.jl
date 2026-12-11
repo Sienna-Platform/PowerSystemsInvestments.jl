@@ -1,16 +1,18 @@
-# "expensive_thermal" has a minimum output of 0.35 and, unless given, minimum up and down times
-# of 3 and 2 hours.
-_commitment_test_model(
+# "expensive_thermal" has a minimum output of 0.35 and, unless given, minimum up and down
+# times of 3 and 2 hours.
+function _commitment_test_model(
     operation_cost=nothing;
     time_limits=(up=3.0u"hr", down=2.0u"hr"),
     kwargs...,
-) = thermal_test_model(
-    ContinuousThermalCommitment;
-    operation_cost=operation_cost,
-    time_limits=time_limits,
-    min_generation_fraction=0.35,
-    kwargs...,
 )
+    return thermal_test_model(
+        ContinuousThermalCommitment;
+        operation_cost=operation_cost,
+        time_limits=time_limits,
+        min_generation_fraction=0.35,
+        kwargs...,
+    )
+end
 
 @testset "Thermal commitment constraints" begin
     thermal_type = PSIP.SupplyTechnology{PSY.ThermalStandard}
@@ -390,6 +392,5 @@ end
             shut_down=0.0,
         ),
     )
-    build_log = build_expecting_failure(m)
-    @test occursin("defines its start-up cost by stages", build_log)
+    @test occursin("defines its start-up cost by stages", build_expecting_failure(m))
 end

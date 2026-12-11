@@ -77,13 +77,10 @@ function construct_technologies!(
 
     add_variable!(container, ActivePowerVariable(), devices, C())
 
-    # EnergyBalance
     add_to_expression!(container, EnergyBalance(), devices, C(), transport_model)
 
-    # WeightedEnergyGeneration
     add_expression!(container, WeightedEnergyGeneration(), devices, C())
 
-    # FuelConsumptionExpression
     add_expression!(container, FuelConsumptionExpression(), devices, C())
 
     add_expression!(container, VariableOMCost(), devices, C())
