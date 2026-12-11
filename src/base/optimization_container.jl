@@ -2,28 +2,31 @@
 PSI-specific methods on OptimizationContainer.
 """
 
+# Investment models run in natural units.
 function OptimizationContainer(
     portfolio::PSIP.Portfolio,
     settings::IOM.Settings,
     jump_model::Union{Nothing, JuMP.Model},
 )
-    # Delegate to IOM's constructor, passing the Portfolio as the "system" (Option 1: duck-typed
-    # via `get_base_power`/`stores_time_series_in_memory` methods defined in PSI). This keeps the
-    # container in sync with IOM's struct and keeps IOM free of any portfolio dependency.
-    container =
-        IOM.OptimizationContainer(portfolio, settings, jump_model, PSY.SingleTimeSeries)
-    _register_objective_function!(container.objective_function)
-    return container
+    return _optimization_container(settings, jump_model, PSIP.get_portfolio_uuid(portfolio))
 end
 
-# System-less container (e.g. for objective-function unit tests). Uses IOM's `nothing`-"system"
-# accessor defaults (base_power = 1.0).
-function OptimizationContainer(
+# System-less container (e.g. for objective-function unit tests).
+OptimizationContainer(settings::IOM.Settings, jump_model::Union{Nothing, JuMP.Model}) =
+    _optimization_container(settings, jump_model, IS.make_uuid())
+
+function _optimization_container(
     settings::IOM.Settings,
     jump_model::Union{Nothing, JuMP.Model},
+    system_uuid::Base.UUID,
 )
-    container =
-        IOM.OptimizationContainer(nothing, settings, jump_model, PSY.SingleTimeSeries)
+    container = IOM.OptimizationContainer(
+        settings,
+        jump_model,
+        PSY.SingleTimeSeries;
+        global_normalization_constant=1.0,
+        system_uuid=system_uuid,
+    )
     _register_objective_function!(container.objective_function)
     return container
 end
@@ -364,7 +367,7 @@ function _make_system_expressions!(
     time_mapping = IOM.get_time_mapping(container)
     time_steps = IOM.get_time_steps(time_mapping)
     operational_indexes = get_operational_indexes(time_mapping)
-    container.expressions = Dict(
+    container.expressions = OrderedDict(
         ExpressionKey(EnergyBalance, PSIP.Portfolio) =>
             _make_container_array([SINGLE_REGION], time_steps),
         ExpressionKey(WeightedEnergyDemand, PSIP.Portfolio) =>
@@ -400,7 +403,7 @@ function _make_system_expressions!(
     time_mapping = IOM.get_time_mapping(container)
     time_steps = IOM.get_time_steps(time_mapping)
     operational_indexes = get_operational_indexes(time_mapping)
-    container.expressions = Dict(
+    container.expressions = OrderedDict(
         ExpressionKey(EnergyBalance, PSIP.Portfolio) =>
             _make_container_array(nodes, time_steps),
         ExpressionKey(WeightedEnergyDemand, PSIP.Portfolio) =>

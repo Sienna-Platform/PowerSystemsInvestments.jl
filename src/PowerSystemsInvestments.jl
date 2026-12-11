@@ -171,7 +171,7 @@ export list_parameter_names
 export list_dual_names
 export get_timestamps
 export get_investment_time_stamps
-export get_model_base_power
+export get_global_normalization_constant
 export get_objective_value
 export get_optimizer_stats
 export export_outputs
@@ -207,7 +207,6 @@ import TimeSeries
 import TimerOutputs
 
 const IS = InfrastructureSystems
-const ISOPT = InfrastructureSystems.Optimization
 const IOM = InfrastructureOptimizationModels
 const PSY = PowerSystems
 const MOI = MathOptInterface
@@ -297,7 +296,7 @@ import InfrastructureOptimizationModels:
     get_constraints,
     get_duals,
     get_expressions,
-    get_problem_base_power,
+    get_global_normalization_constant,
     is_milp,
     update_objective_function!
 
@@ -335,6 +334,18 @@ import InfrastructureOptimizationModels:
     list_aux_variable_keys,
     list_dual_keys,
     list_expression_keys,
+    list_parameter_keys,
+    list_variable_names,
+    list_aux_variable_names,
+    list_dual_names,
+    list_expression_names,
+    list_parameter_names,
+    get_variable_values,
+    get_aux_variable_values,
+    get_dual_values,
+    get_expression_values,
+    get_parameter_values,
+    get_objective_value,
     read_variable,
     read_dual,
     read_expression,

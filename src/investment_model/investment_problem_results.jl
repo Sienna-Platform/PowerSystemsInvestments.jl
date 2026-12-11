@@ -21,7 +21,7 @@ function OptimizationProblemOutputs(model::DecisionModel{<:AbstractInvestmentPro
 
     portfolio = get_portfolio(model)
     return OptimizationProblemOutputs(
-        get_problem_base_power(model),
+        get_global_normalization_constant(model),
         timestamps,
         portfolio,
         IOM.get_system_uuid(get_store_params(model)),
@@ -44,12 +44,23 @@ Return the portfolio attached to the outputs or `nothing` when no source is atta
 get_portfolio(results::OptimizationProblemOutputs) = IS.get_source_data(results)
 
 """
-Attach the portfolio used to solve the model.
+Attach a portfolio with the same UUID as the source used to solve the model.
 
 Returns `nothing`.
+
+Throws `ArgumentError` if the portfolio's UUID does not match the outputs' source.
 """
-set_portfolio!(results::OptimizationProblemOutputs, portfolio::PSIP.Portfolio) =
+function set_portfolio!(results::OptimizationProblemOutputs, portfolio::PSIP.Portfolio)
+    uuid = PSIP.get_portfolio_uuid(portfolio)
+    source_uuid = IOM.get_source_data_uuid(results)
+    uuid == source_uuid || throw(
+        ArgumentError(
+            "Portfolio $(PSIP.get_name(portfolio)) has UUID $uuid, but the outputs were produced from $source_uuid",
+        ),
+    )
     IOM.set_source_data!(results, portfolio)
+    return
+end
 
 """
 Results from an investment model with its investment intervals and operational time
@@ -121,7 +132,8 @@ IS.get_source_data(results::InvestmentProblemResults) = get_portfolio(results)
 IOM.get_source_data_uuid(results::InvestmentProblemResults) =
     IOM.get_source_data_uuid(results.results)
 IS.get_timestamp(results::InvestmentProblemResults) = get_timestamps(results)
-IS.get_outputs_base_power(results::InvestmentProblemResults) = get_model_base_power(results)
+IS.get_outputs_base_power(results::InvestmentProblemResults) =
+    get_global_normalization_constant(results)
 IS.get_total_cost(results::InvestmentProblemResults) = get_objective_value(results)
 get_timestamps(results::InvestmentProblemResults) = get_timestamps(results.results)
 
@@ -175,8 +187,8 @@ _requirement_timestamps(
     },
 ) = Dates.DateTime.(first.(get_investment_time_stamps(results)))
 
-get_model_base_power(results::InvestmentProblemResults) =
-    get_model_base_power(results.results)
+get_global_normalization_constant(results::InvestmentProblemResults) =
+    get_global_normalization_constant(results.results)
 get_objective_value(results::InvestmentProblemResults, execution=1) =
     get_objective_value(results.results, execution)
 get_optimizer_stats(results::InvestmentProblemResults) =
@@ -415,7 +427,7 @@ function IOM.read_outputs_with_keys(
                 [key],
                 selected_timestamps,
                 indices,
-                get_model_base_power(results),
+                get_global_normalization_constant(results),
                 timestamps,
                 table_format,
             ),

@@ -187,6 +187,8 @@
     reloaded = OptimizationProblemOutputs(result_dir)
     @test isnothing(get_portfolio(reloaded))
 
+    @test_throws ArgumentError set_portfolio!(reloaded, PSIP.Portfolio())
+    @test isnothing(get_portfolio(reloaded))
     @test isnothing(set_portfolio!(reloaded, p_5bus))
     @test get_portfolio(reloaded) === p_5bus
 

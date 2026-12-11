@@ -1,6 +1,5 @@
 using Test
 import InfrastructureSystems
-import InfrastructureSystems.Optimization
 import InfrastructureOptimizationModels
 using JuMP
 import MathOptInterface

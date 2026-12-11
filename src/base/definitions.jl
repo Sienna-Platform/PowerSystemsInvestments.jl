@@ -34,7 +34,7 @@ const JuMPAffineExpressionVector = Vector{GAE}
 const PROBLEM_LOG_FILENAME = "investment_problem.log"
 
 # Enums
-const ModelBuildStatus = ISOPT.ModelBuildStatus
+const ModelBuildStatus = IOM.ModelBuildStatus
 const RunStatus = IS.Simulation.RunStatus
 
 # PSI-specific: more retries than IOM default

@@ -34,29 +34,37 @@ function IOM.prepare_time_series!(
     return IS.SingleTimeSeries
 end
 
-get_portfolio(model::DecisionModel{<:AbstractInvestmentProblem}) = get_system(model)
+# Investment models run in natural units.
+function DecisionModel{M}(
+    template::InvestmentModelTemplate,
+    portfolio::PSIP.Portfolio,
+    jump_model::Union{Nothing, JuMP.Model}=nothing;
+    name=nothing,
+    kwargs...,
+) where {M <: AbstractInvestmentProblem}
+    return DecisionModel{M}(
+        template,
+        portfolio,
+        Settings(portfolio; kwargs...),
+        jump_model;
+        name=name,
+        global_normalization_constant=1.0,
+        system_uuid=PSIP.get_portfolio_uuid(portfolio),
+    )
+end
 
-# No Base Power for Portfolio models. Always in Natural Units.
-IOM.get_problem_base_power(::DecisionModel{<:AbstractInvestmentProblem}) = 1.0
+get_portfolio(model::DecisionModel{<:AbstractInvestmentProblem}) = get_system(model)
 
 IOM.get_timestamps(model::DecisionModel{<:AbstractInvestmentProblem}) =
     get_timestamps(get_time_mapping(get_optimization_container(model)))
 
-# Called by the DecisionModel constructor. Operational time series are read per
-# representative period during the build, so this only checks that there is data to read.
-function IOM.validate_time_series!(model::DecisionModel{<:AbstractInvestmentProblem})
-    counts = IS.get_time_series_counts(get_portfolio(model).data)
-    if counts.static_time_series_count < 1
-        error(
-            "The portfolio does not contain any time series data. An investment model can't be built.",
-        )
-    end
-    return
-end
+# Called by the DecisionModel constructor. Operational time series are read and checked per
+# representative period during the build (`retrieve_ops_time_series`).
+IOM.validate_time_series!(::DecisionModel{<:AbstractInvestmentProblem}) = nothing
 
 function IOM.init_model_store_params!(model::DecisionModel{<:AbstractInvestmentProblem})
     base_power = 1.0 # Investment Models should default to Natural Units
-    port_uuid = IS.make_uuid()
+    port_uuid = PSIP.get_portfolio_uuid(get_portfolio(model))
     container = get_optimization_container(model)
     time_mapping = IOM.get_time_mapping(container)
     horizon_count = length(get_time_steps(time_mapping))
@@ -196,10 +204,9 @@ function reset!(model::DecisionModel{<:AbstractInvestmentProblem})
     if was_built_for_recurrent_solves
         IOM.set_execution_count!(model, 0)
     end
-    port = get_portfolio(model)
     IOM.set_container!(
         get_internal(model),
-        OptimizationContainer(port, get_settings(model), nothing, IS.SingleTimeSeries),
+        OptimizationContainer(get_portfolio(model), get_settings(model), nothing),
     )
     get_optimization_container(model).built_for_recurrent_solves =
         was_built_for_recurrent_solves
