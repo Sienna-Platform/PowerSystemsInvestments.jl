@@ -204,7 +204,10 @@ function _retirement_retrofit_builds(m, name)
 end
 
 @testset "Named retirement eligibility" begin
-    retirement = PSIP.RetirementPotential(; eligible_generators=["coal2", "coal2"])
+    retirement = PSIP.RetirementPotential(;
+        eligible_generators=["coal2", "coal2"],
+        retirement_cost=LinearCurve(0.0),
+    )
     m = _retirement_model(; retirement)
     portfolio = PSIN.get_portfolio(m)
     coal = PSIP.get_technology(RETIREMENT_THERMAL, portfolio, "coal")
@@ -218,7 +221,11 @@ end
 end
 
 @testset "Operational weights around a scheduled retirement" begin
-    retirement = PSIP.RetirementPotential(; planned_retirement_year=Dict("coal1" => 2032))
+    retirement = PSIP.RetirementPotential(;
+        planned_retirement_year=Dict("coal1" => 2032),
+        eligible_generators=String[],
+        retirement_cost=LinearCurve(0.0),
+    )
     before, next_period = RETIREMENT_DAYS
     after = before .+ Year(2)
     op_days = [
@@ -249,7 +256,11 @@ end
 end
 
 @testset "Dispatch across a scheduled retirement" begin
-    retirement = PSIP.RetirementPotential(; planned_retirement_year=Dict("coal1" => 2032))
+    retirement = PSIP.RetirementPotential(;
+        planned_retirement_year=Dict("coal1" => 2032),
+        eligible_generators=String[],
+        retirement_cost=LinearCurve(0.0),
+    )
     before = DateTime(2031, 12, 31) .+ Hour.(0:23)
     after = DateTime(2032, 2, 1) .+ Hour.(0:23)
     model(offset, weights, operation_formulation=ContinuousThermalCommitment) =
@@ -271,7 +282,11 @@ end
 end
 
 @testset "Minimum capacity after a scheduled retirement" begin
-    retirement = PSIP.RetirementPotential(; planned_retirement_year=Dict("coal1" => 2037))
+    retirement = PSIP.RetirementPotential(;
+        planned_retirement_year=Dict("coal1" => 2037),
+        eligible_generators=String[],
+        retirement_cost=LinearCurve(0.0),
+    )
     m = _retirement_model(;
         retirement,
         source_limits=(min=120.0, max=250.0),
@@ -288,6 +303,7 @@ end
     retirement = PSIP.RetirementPotential(;
         eligible_generators=["coal1", "coal2"],
         planned_retirement_year=Dict("coal1" => 2035),
+        retirement_cost=LinearCurve(0.0),
     )
     m = _retirement_model(;
         retirement,
@@ -316,6 +332,7 @@ end
     retirement = PSIP.RetirementPotential(;
         eligible_generators=["coal2"],
         planned_retirement_year=Dict("coal1" => 2035),
+        retirement_cost=LinearCurve(0.0),
     )
     m = _retirement_model(;
         retirement,
@@ -331,6 +348,7 @@ end
     retirement = PSIP.RetirementPotential(;
         eligible_generators=["coal2"],
         planned_retirement_year=Dict("coal1" => 2035, "coal2" => 2035),
+        retirement_cost=LinearCurve(0.0),
     )
     m = _retirement_model(; retirement)
     portfolio = PSIN.get_portfolio(m)
@@ -359,7 +377,11 @@ end
 end
 
 @testset "Retrofit before a scheduled retirement" begin
-    retirement = PSIP.RetirementPotential(; planned_retirement_year=Dict("coal1" => 2032))
+    retirement = PSIP.RetirementPotential(;
+        planned_retirement_year=Dict("coal1" => 2032),
+        eligible_generators=String[],
+        retirement_cost=LinearCurve(0.0),
+    )
     m = _retirement_model(;
         retirement,
         op_days=[RETIREMENT_DAYS[1], RETIREMENT_DAYS[1] .+ Year(2), RETIREMENT_DAYS[2]],
@@ -411,6 +433,7 @@ end
     retirement = PSIP.RetirementPotential(;
         eligible_generators=["coal1"],
         planned_retirement_year=Dict("coal1" => 2036),
+        retirement_cost=LinearCurve(0.0),
     )
     m = _retirement_model(;
         retirement,
@@ -455,6 +478,7 @@ end
         retirement = PSIP.RetirementPotential(;
             eligible_generators=["coal1"],
             planned_retirement_year=Dict("coal2" => 2035),
+            retirement_cost=LinearCurve(0.0),
         )
         m = _retirement_model(;
             retirement,

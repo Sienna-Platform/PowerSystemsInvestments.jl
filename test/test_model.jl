@@ -112,7 +112,7 @@
     # natural units and one horizon step per time-mapping time step.
     IOM.init_model_store_params!(m)
     params = IOM.get_store_params(m)
-    @test IOM.get_base_power(params) == 1.0
+    @test IOM.get_global_normalization_constant(params) == 1.0
     @test IOM.get_horizon_count(params) == 48
 
     # Storage is indexed by the time mapping's base date and each output gets one row per
@@ -146,7 +146,7 @@
     @test length(IOM.list_variable_names(res)) == 21
     @test length(IOM.list_dual_names(res)) == 0
     @test length(PSIN.get_timestamps(res)) == 48
-    @test get_model_base_power(res) == 1.0
+    @test get_global_normalization_constant(res) == 1.0
     @test isapprox(get_objective_value(res), JuMP.objective_value(PSIN.get_jump_model(m)))
     @test size(get_optimizer_stats(res), 1) == 1
 
@@ -198,14 +198,15 @@
     @test get_timestamps(investment_results) !== get_timestamps(res)
     @test get_portfolio(investment_results) === p_5bus
     @test get_objective_value(investment_results) == get_objective_value(res)
-    @test get_model_base_power(investment_results) == get_model_base_power(res)
+    @test get_global_normalization_constant(investment_results) ==
+          get_global_normalization_constant(res)
     @test isequal(get_optimizer_stats(investment_results), get_optimizer_stats(res))
     time_mapping = IOM.get_time_mapping(container)
     saved_mapping = PSIN.get_time_mapping(investment_results)
     @test PSIN.get_consecutive_slices(saved_mapping) ==
           PSIN.get_consecutive_slices(time_mapping)
-    @test first(PSIN.get_consecutive_slices(saved_mapping)) !==
-          first(PSIN.get_consecutive_slices(time_mapping))
+    @test PSIN.get_consecutive_slices(saved_mapping) !==
+          PSIN.get_consecutive_slices(time_mapping)
     for (values_getter, keys_getter, names_getter) in (
         (get_variable_values, list_variable_keys, list_variable_names),
         (get_expression_values, list_expression_keys, list_expression_names),

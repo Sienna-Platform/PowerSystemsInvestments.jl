@@ -135,8 +135,7 @@ function _retrofit_model(;
                 name="ops_demand",
                 data=TimeArray(RETROFIT_FEASIBILITY_DAY, ones(24)),
             );
-            year="2030",
-            rep_day=length(RETROFIT_DAYS) + 1,
+            features=Dict("year" => "2030", "rep_day" => length(RETROFIT_DAYS) + 1),
         )
     end
 
@@ -382,7 +381,7 @@ end
     PSIP.add_supplemental_attribute!(
         p,
         PSIP.get_technology(RETROFIT_THERMAL, p, "coal"),
-        PSIP.ExistingDevices(; id=3, existing_devices=["coal2"]),
+        PSIP.ExistingDevices(; existing_devices=["coal2"]),
     )
     @test_throws r"coal of retrofit option coal_ccs needs one ExistingDevices" link_error(m)
 end
