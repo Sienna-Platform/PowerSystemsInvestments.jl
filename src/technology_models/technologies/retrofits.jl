@@ -127,7 +127,6 @@ function link_retrofits!(
     time_steps = get_investment_time_steps(time_mapping)
     investment_periods = get_investment_time_stamps(time_mapping)
     jump_model = get_jump_model(container)
-    store_names = get_store_variable_names(get_settings(container))
 
     links = Tuple{String, PSIP.Technology, PSIP.Technology, PSIP.RetrofitPotential}[]
     unit_capacity = Dict{Tuple{String, String}, Float64}()
@@ -206,10 +205,12 @@ function link_retrofits!(
             build_year = Dates.year(first(investment_periods[t]))
             for unit in PSIP.get_eligible_generators(retrofit)
                 key = _generator_result_name(name, unit)
-                base_name = store_names ? "RetrofitAllocationVariable_{$key, $t}" : ""
                 x =
-                    allocation[key, t] =
-                        JuMP.@variable(jump_model, base_name = base_name, lower_bound = 0.0)
+                    allocation[key, t] = JuMP.@variable(
+                        jump_model,
+                        base_name = "RetrofitAllocationVariable_{$key, $t}",
+                        lower_bound = 0.0,
+                    )
                 JuMP.add_to_expression!(allocated, x)
                 source_key = _generator_result_name(source_name, unit)
                 JuMP.add_to_expression!(unit_allocations[source_key, t], x)

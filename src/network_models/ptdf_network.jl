@@ -92,10 +92,12 @@ function _limit_units(
     ::Type{IntegerInvestment},
 )
     if count > MAX_UNIT_LINES
-        error(
-            "Line $(PSIP.get_name(technology)) can build $count units, each a PTDF branch, " *
-            "more than the limit of $(MAX_UNIT_LINES); lower its capacity limit, raise its " *
-            "unit size or use ContinuousInvestment",
+        throw(
+            IS.ConflictingInputsError(
+                "Line $(PSIP.get_name(technology)) can build $count units, each a PTDF " *
+                "branch, more than the limit of $(MAX_UNIT_LINES); lower its capacity " *
+                "limit, raise its unit size or use ContinuousInvestment",
+            ),
         )
     end
     return count
@@ -185,12 +187,12 @@ function PTDFNetworkData(
             c && continue
             unit_size = get_unit_size(BuildCapacity(), technology, line.formulation())
             max_units = (PSIP.get_capacity_limits(technology, u"NU").max - mw) / unit_size
-            count = _limit_units(
+            n_units = _limit_units(
                 technology,
                 max(floor(Int, max_units + 1e-9), 0),
                 line.formulation,
             )
-            for unit in 1:count
+            for unit in 1:n_units
                 push!(
                     unit_lines,
                     UnitLine(
@@ -227,7 +229,7 @@ function PTDFNetworkData(
             Set(c.name for c in merged_corridors if any(in(monitored), _names(c)))
     end
     branches = [merged_corridors; new_corridors; unit_lines]
-    names = [b.name for b in branches]
+    names = String[b.name for b in branches]
     allunique(names) || throw(
         IS.DataFormatError(
             "PTDF branch names $(unique(filter(n -> count(==(n), names) > 1, names)))" *
@@ -238,7 +240,7 @@ function PTDFNetworkData(
     nodes = PSIP.get_model_topologies(portfolio, PSY.ACBus)
     ptdf = PTDF(
         PSY.get_name.(nodes),
-        String[b.name for b in branches],
+        names,
         Tuple{String, String}[b.arc for b in branches],
         Float64[b.susceptance for b in branches];
         reference_nodes=Set(

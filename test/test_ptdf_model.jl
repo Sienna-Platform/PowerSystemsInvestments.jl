@@ -364,7 +364,7 @@ end
 end
 
 @testset "PTDF network branch checks" begin
-    @test_throws ErrorException _ptdf_network_data([
+    @test_throws IS.ConflictingInputsError _ptdf_network_data([
         ("ab", "A", "B", IntegerInvestment, (max_capacity=1e8,)),
     ])
     @test_logs (:error, r"unit size must be finite and positive") match_mode = :any @test_throws IS.InvalidValue _ptdf_network_data([

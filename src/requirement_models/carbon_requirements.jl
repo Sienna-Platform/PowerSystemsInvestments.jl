@@ -189,9 +189,11 @@ function add_expression!(
 }
     for req in requirements
         if isempty(_emitters(p, req))
-            error(
-                "Requirement '$(PSIP.get_name(req))' has no available contributing " *
-                "technology with a fuel curve, so it has no emissions.",
+            throw(
+                IS.DataFormatError(
+                    "Requirement '$(PSIP.get_name(req))' has no available contributing " *
+                    "technology with a fuel curve, so it has no emissions.",
+                ),
             )
         end
     end

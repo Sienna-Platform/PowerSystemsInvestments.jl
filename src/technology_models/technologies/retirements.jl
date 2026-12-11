@@ -7,7 +7,8 @@ function _planned_retirement_years(
         for (unit, year) in PSIP.get_planned_retirement_year(attribute)
             get!(years, unit, year) == year || throw(
                 IS.DataFormatError(
-                    "Conflicting planned retirement years for $unit of $(PSIP.get_name(technology))",
+                    "Conflicting planned retirement years for $unit of " *
+                    "$(PSIP.get_name(technology))",
                 ),
             )
         end
@@ -148,50 +149,20 @@ function _add_supply_retirements!(
     return
 end
 
-function _retirement_weight_message(schedule, boundaries, target, shares)
-    events = map(boundaries[2:(end - 1)]) do year
-        units = sort(schedule[year])
-        verb = length(units) == 1 ? "is" : "are"
-        "$(join(units, ", ", " and ")) $verb scheduled to retire in $year."
-    end
+function _retirement_weight_message(boundaries, target, shares)
     period = "$(first(boundaries))-$(last(boundaries) - 1)"
-    counts = diff(boundaries)
-    years = map(eachindex(counts)) do i
+    retirements = join(boundaries[2:(end - 1)], ", ", " and ")
+    years = map(eachindex(target)) do i
         start_year, end_year = boundaries[i], boundaries[i + 1] - 1
         start_year == end_year ? string(start_year) : "$start_year-$end_year"
     end
     missing = findall(iszero, shares)
     if !isempty(missing)
-        intervals = join(years[missing], ", ", " and ")
-        message = "No operational time steps with positive weight represent $intervals"
-        if length(years) == 2
-            sampled, absent = only(missing) == 2 ? ("before", "after") : ("after", "before")
-            return "$(join(events, " ")) $message, so dispatch $sampled retirement represents the entire $period investment period. " *
-                   "To represent operation $absent retirement, consider including a representative period in $intervals and redistributing the operational weights."
-        end
-        return "$(join(events, " ")) $message, so dispatch during those years is unrepresented. " *
-               "To represent operation throughout the $period investment period, consider including representative periods in $intervals and redistributing the operational weights."
+        return "No operational time steps with positive weight represent " *
+               "$(join(years[missing], ", ", " and ")) in investment period $period, " *
+               "which has scheduled retirements in $retirements"
     end
-
     number(x) = replace(string(round(x; digits=2)), r"\.0$" => "")
-    period_years = sum(counts)
-    calendar = map(eachindex(years)) do i
-        year_word = counts[i] == 1 ? "year" : "years"
-        verb = counts[i] == 1 ? "accounts" : "account"
-        if length(years) == 2 && i == 2
-            return "The $year_word after retirement ($(years[i])) $verb for the remaining $(counts[i]) $year_word ($(number(100 * target[i]))%)."
-        end
-        subject = if length(years) == 2
-            "The $year_word before retirement ($(years[i])) $verb"
-        else
-            "The interval $(years[i]) accounts"
-        end
-        "$subject for $(counts[i]) of the $period_years years in the investment period ($(number(100 * target[i]))%)."
-    end
-    weighted = map(eachindex(years)) do i
-        duration = i == 1 ? " of the weighted duration" : ""
-        "$(number(100 * shares[i]))%$duration to $(years[i])"
-    end
     weights = join(
         (
             "$(number(HOURS_PER_YEAR / 24 * target[i])) in $(years[i])" for
@@ -200,9 +171,9 @@ function _retirement_weight_message(schedule, boundaries, target, shares)
         ", ",
         " and ",
     )
-    return "$(join(events, " ")) $(join(calendar, " ")) " *
-           "The chosen operational weights assign $(join(weighted, ", ", " and ")). " *
-           "If none of the 24-hour representative days spans a scheduled retirement, consider adjusting the weights to total $weights."
+    return "The operational weights of investment period $period do not follow its " *
+           "scheduled retirements in $retirements; one 24-hour representative day per " *
+           "interval would need weights of $weights"
 end
 
 function _check_retirement_weights(container::OptimizationContainer, schedule)
@@ -219,7 +190,8 @@ function _check_retirement_weights(container::OptimizationContainer, schedule)
             if first(steps) < retirement < period_end && !insorted(retirement, steps)
                 throw(
                     IS.DataFormatError(
-                        "An operational time step crosses a scheduled retirement of $(join(units, ", ")) at $retirement; " *
+                        "An operational time step crosses a scheduled retirement of " *
+                        "$(join(units, ", ")) at $retirement; " *
                         "use a time step boundary at the scheduled retirement",
                     ),
                 )
@@ -237,7 +209,8 @@ function _check_retirement_weights(container::OptimizationContainer, schedule)
             weight = get_time_step_weight(container, op_ix)
             isfinite(weight) && weight >= 0 || throw(
                 IS.DataFormatError(
-                    "Operational weights must be finite and nonnegative in investment period $first_year-$last_year",
+                    "Operational weights must be finite and nonnegative in investment " *
+                    "period $first_year-$last_year",
                 ),
             )
             for t in slices[op_ix]
@@ -254,7 +227,7 @@ function _check_retirement_weights(container::OptimizationContainer, schedule)
                 !isapprox(relative_error, OPERATIONAL_WEIGHTS_TOLERANCE)
         end
         if outside_tolerance
-            @warn _retirement_weight_message(schedule, boundaries, target, shares)
+            @warn _retirement_weight_message(boundaries, target, shares)
         end
     end
     return
@@ -313,7 +286,6 @@ function _add_endogenous_retirements!(
     )
     opening = get_expression(container, CumulativeCapacity(), D, meta)
     model = get_jump_model(container)
-    store_names = get_store_variable_names(get_settings(container))
     for (key, generator) in zip(unit_names, eligible)
         (; source, unit, capacity, deadline) = generator
         isfinite(capacity) && capacity > 0 || throw(
@@ -334,8 +306,9 @@ function _add_endogenous_retirements!(
         retired_mw = JuMP.AffExpr(0.0)
         converted_mw = JuMP.AffExpr(0.0)
         for p in periods
-            var_name = store_names ? "RetireUnitVariable_{$key, $p}" : ""
-            close = closure[key, p] = JuMP.@variable(model, base_name = var_name)
+            close =
+                closure[key, p] =
+                    JuMP.@variable(model, base_name = "RetireUnitVariable_{$key, $p}")
             if !isnothing(deadline) && opening_years[p] >= deadline
                 JuMP.fix(close, 0.0)
             else
@@ -346,8 +319,11 @@ function _add_endogenous_retirements!(
                 else
                     # A closing unit retires exactly the MW left after this opening's conversions.
                     JuMP.add_to_expression!(converted_mw, conversions[key, p])
-                    mw_name = store_names ? "EndogenousRetirementCapacity_{$key, $p}" : ""
-                    mw = JuMP.@variable(model, lower_bound = 0.0, base_name = mw_name)
+                    mw = JuMP.@variable(
+                        model,
+                        lower_bound = 0.0,
+                        base_name = "EndogenousRetirementCapacity_{$key, $p}",
+                    )
                     # Retirements and all retrofit options draw from the same original MW.
                     JuMP.set_normalized_coefficient(source_limit, mw, 1.0)
                     JuMP.add_to_expression!(retired[key, p], mw)
@@ -447,11 +423,12 @@ function _limit_replacement_builds!(
                     meta,
                 )
             end
-        store_names = get_store_variable_names(get_settings(container))
-        var_name = store_names ? "ReplacementBuildAllowed_{$name, $period}" : ""
         build_allowed =
-            variables[name, period] =
-                JuMP.@variable(model, binary = true, base_name = var_name)
+            variables[name, period] = JuMP.@variable(
+                model,
+                binary = true,
+                base_name = "ReplacementBuildAllowed_{$name, $period}",
+            )
         limits[name, period, :replacement_build] =
             JuMP.@constraint(model, builds <= headroom * build_allowed)
         limits[name, period, :source_maximum] = JuMP.@constraint(

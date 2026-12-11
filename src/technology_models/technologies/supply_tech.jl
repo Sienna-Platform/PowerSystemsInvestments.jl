@@ -754,8 +754,6 @@ function add_constraints!(
     shut_down_cap = get_variable(container, ShutDownCapacityVariable(), D, tech_model)
     consecutive_slices = get_consecutive_slices(time_mapping)
     stamps = get_timestamps(time_mapping)
-    capacity_limits = nothing
-    post_retirement = nothing
 
     for (ix, d) in enumerate(devices), name in get_variable_names(d)
         min_down_time = PSIP.get_time_limits(d, u"hr").down
@@ -786,8 +784,8 @@ function add_constraints!(
                     closing_year,
                 )
             end
-            restored = isequal(opening, closing) ? nothing : opening - closing
-            if !isnothing(restored) && op_ix in get_operational_indexes(time_mapping)
+            restores = !isequal(opening, closing)
+            if restores && op_ix in get_operational_indexes(time_mapping)
                 throw(
                     IS.DataFormatError(
                         "The operational representative period from $(stamps[first(steps)]) to " *
@@ -798,15 +796,15 @@ function add_constraints!(
             end
             for t in steps
                 window_capacity = capacity[t]
-                if !isnothing(restored)
+                if restores
                     previous =
                         get_previous_time_step(time_mapping, op_ix, t, num_time_steps)
                     wraps = fld(num_time_steps + last(steps) - t, length(steps))
-                    window_capacity = capacity[previous] + wraps * restored
+                    window_capacity = capacity[previous] + wraps * (opening - closing)
                     # A down-time window spanning a retirement can include MW already retired at t.
                     if !isequal(window_capacity, capacity[t])
-                        if isnothing(capacity_limits)
-                            capacity_limits = add_constraints_container!(
+                        has_container_key(container, T, D, "$(tech_model)_capacity") ||
+                            add_constraints_container!(
                                 container,
                                 T(),
                                 D,
@@ -815,7 +813,8 @@ function add_constraints!(
                                 sparse=true,
                                 meta="$(tech_model)_capacity",
                             )
-                        end
+                        capacity_limits =
+                            get_constraint(container, T(), D, "$(tech_model)_capacity")
                         capacity_limits[name, t] = JuMP.@constraint(
                             get_jump_model(container),
                             committed_cap[name, t] <= availability * capacity[t]
@@ -837,13 +836,13 @@ function add_constraints!(
             end
             # Before a wrap, only surviving MW can restart. Commitment tracking and
             # nonnegative starts imply the intermediate bounds up to the end of the slice.
-            isnothing(restored) && continue
+            restores || continue
             for s in (first(steps) + 1):last(steps)
                 isequal(capacity[s - 1], capacity[s]) && continue
                 for lag in (last(steps) - s):length(steps):(num_time_steps - 1)
                     iszero(lag) && continue
-                    if isnothing(post_retirement)
-                        post_retirement = add_constraints_container!(
+                    has_container_key(container, T, D, "$(tech_model)_post_retirement") ||
+                        add_constraints_container!(
                             container,
                             T(),
                             D,
@@ -853,8 +852,10 @@ function add_constraints!(
                             sparse=true,
                             meta="$(tech_model)_post_retirement",
                         )
-                    end
-                    window_capacity = capacity[s] + div(lag, length(steps)) * restored
+                    window_capacity =
+                        capacity[s] + div(lag, length(steps)) * (opening - closing)
+                    post_retirement =
+                        get_constraint(container, T(), D, "$(tech_model)_post_retirement")
                     post_retirement[name, lag, last(steps)] = JuMP.@constraint(
                         get_jump_model(container),
                         committed_cap[name, last(steps)] + get_cyclic_window_sum(

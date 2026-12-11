@@ -4,6 +4,7 @@ pages = [
     "Welcome Page" => "index.md",
     "Quick Start Guide" => "quick_start_guide.md",
     "Tutorials" => "tutorials/intro_page.md",
+    "Scheduled Retirements" => "scheduled_retirements.md",
     "Public API Reference" => "api/public.md",
     "Internal API Reference" => "api/internal.md",
 ]

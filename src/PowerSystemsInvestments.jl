@@ -283,8 +283,7 @@ import InfrastructureOptimizationModels:
     get_resolution,
     get_optimizer,
     get_optimizer_solve_log_print,
-    get_portfolio_to_file,
-    get_store_variable_names
+    get_portfolio_to_file
 
 # ---- Optimization container accessors ----
 import InfrastructureOptimizationModels:

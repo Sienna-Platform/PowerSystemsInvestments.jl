@@ -824,6 +824,5 @@ function serialize_metadata!(container::OptimizationContainer, output_dir::Strin
         IOM.add_container_key!(container.metadata, encoded_key, key)
     end
 
-    filename = IOM._make_metadata_filename(output_dir)
     # TODO: Fix Serialization Metadata
 end

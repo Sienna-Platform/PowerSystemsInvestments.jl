@@ -74,15 +74,12 @@ function _add_reserve_contribution!(
     return
 end
 
-function _get_or_add_hydro_reserve_credit_containers!(
+function _add_hydro_reserve_credit_containers!(
     container::OptimizationContainer,
     ::Type{D},
 ) where {D <: PSIP.SupplyTechnology}
-    if has_container_key(container, HydroReserveCreditVariable, D)
-        return get_variable(container, HydroReserveCreditVariable(), D),
-        get_constraint(container, HydroReserveCreditConstraint(), D)
-    end
-    credit = add_variable_container!(
+    has_container_key(container, HydroReserveCreditVariable, D) && return
+    add_variable_container!(
         container,
         HydroReserveCreditVariable(),
         D,
@@ -91,7 +88,7 @@ function _get_or_add_hydro_reserve_credit_containers!(
         Int[];
         sparse=true,
     )
-    limits = add_constraints_container!(
+    add_constraints_container!(
         container,
         HydroReserveCreditConstraint(),
         D,
@@ -101,7 +98,7 @@ function _get_or_add_hydro_reserve_credit_containers!(
         Int[];
         sparse=true,
     )
-    return credit, limits
+    return
 end
 
 # Bound reserve credit separately so a retirement cannot restrict earlier dispatch.
@@ -139,7 +136,9 @@ function _add_reserve_contribution!(
                 end
                 continue
             end
-            credit, limits = _get_or_add_hydro_reserve_credit_containers!(container, D)
+            _add_hydro_reserve_credit_containers!(container, D)
+            credit = get_variable(container, HydroReserveCreditVariable(), D)
+            limits = get_constraint(container, HydroReserveCreditConstraint(), D)
             # Overlapping reserve requirements share the same credit and energy budget.
             if !haskey(limits, (name, target_year, :budget, op_ix))
                 budget = retrieve_ops_time_series(
