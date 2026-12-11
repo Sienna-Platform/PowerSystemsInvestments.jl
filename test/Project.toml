@@ -31,26 +31,20 @@ TimeSeries = "9e3dc215-6440-5c97-bce1-76c03772f85e"
 Unitful = "1986cc42-f94f-5a68-af5c-568840ba703d"
 
 [sources]
-# The test environment is the active/root project when running `julia --project=test`,
-# so it must declare the same psy6/IS4 transitive pins as the package Project.toml.
+InfrastructureCoreOpenAPIModels = {path = "../../../OpenAPI/PowerOpenAPIModels/InfrastructureCoreOpenAPIModels.jl"}
+InfrastructureOptimizationModels = {rev = "main", url = "https://github.com/Sienna-Platform/InfrastructureOptimizationModels.jl.git"}
+InfrastructureOutputSchemas = {rev = "jd/outputs-network-factors", subdir = "InfrastructureOutputSchemas.jl", url = "https://github.com/Sienna-Platform/PowerAnalytics.jl"}
+InfrastructureSystems = {rev = "IS4", url = "https://github.com/Sienna-Platform/InfrastructureSystems.jl.git"}
+InfrastructureTimeSeriesOpenAPIModels = {path = "../../../OpenAPI/PowerOpenAPIModels/InfrastructureTimeSeriesOpenAPIModels.jl"}
+PowerCoreOpenAPIModels = {path = "../../../OpenAPI/PowerOpenAPIModels/PowerCoreOpenAPIModels.jl"}
+PowerFlowFileParser = {rev = "psy6", url = "https://github.com/Sienna-Platform/PowerFlowFileParser.jl.git"}
+PowerInvestmentsOpenAPIModels = {path = "../../../OpenAPI/PowerOpenAPIModels/PowerInvestmentsOpenAPIModels.jl"}
+PowerOperationsOpenAPIModels = {path = "../../../OpenAPI/PowerOpenAPIModels/PowerOperationsOpenAPIModels.jl"}
+PowerSystemCaseBuilder = {rev = "psy6", url = "https://github.com/Sienna-Platform/PowerSystemCaseBuilder.jl"}
+PowerSystems = {rev = "psy6", url = "https://github.com/Sienna-Platform/PowerSystems.jl.git"}
 PowerSystemsInvestments = {path = ".."}
-InfrastructureSystems = {url = "https://github.com/Sienna-Platform/InfrastructureSystems.jl.git", rev = "IS4"}
-# IS4 transitive pin (its own [sources] are ignored since it is not the root project).
-InfrastructureOutputSchemas = {url = "https://github.com/Sienna-Platform/PowerAnalytics.jl", rev = "jd/outputs-network-factors", subdir = "InfrastructureOutputSchemas.jl"}
-InfrastructureOptimizationModels = {url = "https://github.com/Sienna-Platform/InfrastructureOptimizationModels.jl.git", rev = "main"}
-PowerSystems = {url = "https://github.com/Sienna-Platform/PowerSystems.jl.git", rev = "psy6"}
 PowerSystemsInvestmentsPortfolios = {path = "../../PowerSystemsInvestmentsPortfolios.jl"}
-# PowerSystemCaseBuilder registered release calls PSY APIs removed in psy6; use its psy6 branch.
-PowerSystemCaseBuilder = {url = "https://github.com/Sienna-Platform/PowerSystemCaseBuilder.jl", rev = "psy6"}
-# PSCB psy6 transitive branch-pins (its own [sources] are ignored since it's not the root project).
-PowerFlowFileParser = {url = "https://github.com/Sienna-Platform/PowerFlowFileParser.jl.git", rev = "psy6"}
-PowerTableDataParser = {url = "https://github.com/NLR-Sienna/PowerTableDataParser.jl.git", rev = "psy6"}
-# TODO: temporary, until PowerOpenAPIModels jp/investment_refactor (ProjectedDemand) is released
-InfrastructureCoreOpenAPIModels = {path = "../../../../Repos/OpenAPI/PowerOpenAPIModels/InfrastructureCoreOpenAPIModels.jl"}
-InfrastructureTimeSeriesOpenAPIModels = {path = "../../../../Repos/OpenAPI/PowerOpenAPIModels/InfrastructureTimeSeriesOpenAPIModels.jl"}
-PowerCoreOpenAPIModels = {path = "../../../../Repos/OpenAPI/PowerOpenAPIModels/PowerCoreOpenAPIModels.jl"}
-PowerInvestmentsOpenAPIModels = {path = "../../../../Repos/OpenAPI/PowerOpenAPIModels/PowerInvestmentsOpenAPIModels.jl"}
-PowerOperationsOpenAPIModels = {path = "../../../../Repos/OpenAPI/PowerOpenAPIModels/PowerOperationsOpenAPIModels.jl"}
+PowerTableDataParser = {rev = "psy6", url = "https://github.com/NLR-Sienna/PowerTableDataParser.jl.git"}
 
 [compat]
 OrderedCollections = "2"
