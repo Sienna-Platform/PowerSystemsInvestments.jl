@@ -12,7 +12,7 @@ function add_variable_cost!(
     ::V,
     tech_model::String,
 ) where {
-    T <: PSIP.SupplyTechnology,
+    T <: PSIP.GenerationTechnology,
     U <: Union{
         ActivePowerVariable,
         CommittedCapacityVariable,

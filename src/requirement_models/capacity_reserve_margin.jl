@@ -24,16 +24,17 @@ _names_in_area(technology::PSIP.Technology, area::Set{String}) = [
     region in area
 ]
 
+# TODO: No derating is applied to the contribution of any resource yet.
 function _add_reserve_contribution!(
     reserve::Dict{Int, JuMP.AffExpr},
     container::OptimizationContainer,
-    ::PSIP.SupplyTechnology,
+    ::PSIP.GenerationTechnology,
     names::Vector{String},
     tech_model::TechnologyModel{D},
     ::Vector{Int},
     period::Int,
     target_year::Int,
-) where {D <: PSIP.SupplyTechnology}
+) where {D <: PSIP.GenerationTechnology}
     meta = string(get_investment_formulation(tech_model))
     for name in names
         capacity = _supply_capacity_in_year(container, D, meta, name, period, target_year)
@@ -47,17 +48,19 @@ end
 function _add_reserve_contribution!(
     reserve::Dict{Int, JuMP.AffExpr},
     container::OptimizationContainer,
-    technology::PSIP.SupplyTechnology,
+    technology::PSIP.GenerationTechnology,
     names::Vector{String},
     tech_model::TechnologyModel{D, <:Any, <:Union{BasicDispatch, FixedOutput}},
     indexes::Vector{Int},
     period::Int,
     target_year::Int,
 ) where {
-    D <: PSIP.SupplyTechnology{
-        <:Union{PSY.RenewableDispatch, PSY.RenewableNonDispatch, PSY.HydroDispatch},
+    D <: Union{
+        PSIP.SupplyTechnology{<:Union{PSY.RenewableDispatch, PSY.RenewableNonDispatch}},
+        PSIP.HydroTechnology{PSY.HydroDispatch},
     },
 }
+    # TODO: Run-of-river hydro is credited without its availability, as renewables are.
     time_mapping = IOM.get_time_mapping(container)
     meta = string(get_investment_formulation(tech_model))
     capacity = Dict(
@@ -77,7 +80,7 @@ end
 function _add_hydro_reserve_credit_containers!(
     container::OptimizationContainer,
     ::Type{D},
-) where {D <: PSIP.SupplyTechnology}
+) where {D <: PSIP.HydroTechnology}
     has_container_key(container, HydroReserveCreditVariable, D) && return
     add_variable_container!(
         container,
@@ -105,7 +108,7 @@ end
 function _add_reserve_contribution!(
     reserve::Dict{Int, JuMP.AffExpr},
     container::OptimizationContainer,
-    technology::PSIP.SupplyTechnology,
+    technology::PSIP.HydroTechnology,
     names::Vector{String},
     tech_model::TechnologyModel{
         D,
@@ -115,7 +118,7 @@ function _add_reserve_contribution!(
     indexes::Vector{Int},
     period::Int,
     target_year::Int,
-) where {D <: PSIP.SupplyTechnology}
+) where {D <: PSIP.HydroTechnology}
     time_mapping = IOM.get_time_mapping(container)
     meta = string(get_investment_formulation(tech_model))
     output =

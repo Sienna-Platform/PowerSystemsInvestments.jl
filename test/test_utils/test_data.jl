@@ -592,23 +592,19 @@ function test_hydro_portfolio()
         name="ops_hydro_budget",
     )
 
-    t_hydro = SupplyTechnology{HydroDispatch}(;
+    t_hydro = PSIP.HydroTechnology{HydroDispatch}(;
         prime_mover_type=PrimeMovers.HY,
         capital_costs=PSIP.CapitalCost(LinearCurve(2000.0 * 1000.0), 0.0),
         available=true,
         name="hydro",
-        fuel=[ThermalFuels.OTHER],
         power_systems_type="HydroDispatch",
-        operation_costs=ThermalGenerationCost(
+        operation_costs=HydroGenerationCost(
             variable_operation_cost=CostCurve(LinearCurve(0.0)),
             fixed=0.0,
-            start_up=0.0,
-            shut_down=0.0,
         ),
         capacity_limits=(min=0.0, max=500.0),
         outage_factor=(planned=0.0, forced=0.05),
         region=[z1],
-        unit_size=50.0,
         financial_data=tech_financials(),
     )
 
@@ -705,23 +701,19 @@ function test_hydro_basic_dispatch_portfolio()
         name="ops_variable_cap_factor",
     )
 
-    t_hydro = SupplyTechnology{HydroDispatch}(;
+    t_hydro = PSIP.HydroTechnology{HydroDispatch}(;
         prime_mover_type=PrimeMovers.HY,
         capital_costs=PSIP.CapitalCost(LinearCurve(2000.0 * 1000.0), 0.0),
         available=true,
         name="hydro",
-        fuel=[ThermalFuels.OTHER],
         power_systems_type="HydroDispatch",
-        operation_costs=ThermalGenerationCost(
+        operation_costs=HydroGenerationCost(
             variable_operation_cost=CostCurve(LinearCurve(0.0)),
             fixed=0.0,
-            start_up=0.0,
-            shut_down=0.0,
         ),
         capacity_limits=(min=0.0, max=500.0),
         outage_factor=(planned=0.0, forced=0.05),
         region=[z1],
-        unit_size=50.0,
         financial_data=tech_financials(),
     )
 
@@ -817,23 +809,19 @@ function test_constrained_hydro_portfolio()
         name="ops_hydro_budget",
     )
 
-    t_hydro = SupplyTechnology{HydroDispatch}(;
+    t_hydro = PSIP.HydroTechnology{HydroDispatch}(;
         prime_mover_type=PrimeMovers.HY,
         capital_costs=PSIP.CapitalCost(LinearCurve(2000.0 * 1000.0), 0.0),
         available=true,
         name="hydro",
-        fuel=[ThermalFuels.OTHER],
         power_systems_type="HydroDispatch",
-        operation_costs=ThermalGenerationCost(
+        operation_costs=HydroGenerationCost(
             variable_operation_cost=CostCurve(LinearCurve(0.0)),
             fixed=0.0,
-            start_up=0.0,
-            shut_down=0.0,
         ),
         capacity_limits=(min=0.0, max=500.0),
         outage_factor=(planned=0.0, forced=0.05),
         region=[z1],
-        unit_size=50.0,
         financial_data=tech_financials(),
     )
 

@@ -9,8 +9,11 @@ function add_capital_cost!(
     ::V,
     tech_model::String,
 ) where {
-    T <:
-    Union{PSIP.SupplyTechnology, PSIP.TransmissionTechnology, PSIP.DemandSideTechnology},
+    T <: Union{
+        PSIP.GenerationTechnology,
+        PSIP.TransmissionTechnology,
+        PSIP.DemandSideTechnology,
+    },
     U <: BuildCapacity,
     V <: InvestmentTechnologyFormulation,
 }
@@ -57,7 +60,7 @@ function add_fixed_om_cost!(
     ::V,
     tech_model::String,
 ) where {
-    T <: Union{PSIP.SupplyTechnology, PSIP.DemandSideTechnology},
+    T <: Union{PSIP.GenerationTechnology, PSIP.DemandSideTechnology},
     U <: CumulativeCapacity,
     V <: InvestmentTechnologyFormulation,
 }

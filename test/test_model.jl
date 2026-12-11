@@ -760,7 +760,7 @@ end
     set_technology_model!(
         template,
         ["hydro"],
-        PSIP.SupplyTechnology{PSY.HydroDispatch},
+        PSIP.HydroTechnology{PSY.HydroDispatch},
         ContinuousInvestment,
         BasicDispatchWithBudget,
         BasicDispatchFeasibility,
@@ -785,7 +785,7 @@ end
             IOM.get_constraints(container),
             PSIN.ConstraintKey(
                 PSIN.ActivePowerLimitsConstraint,
-                PSIP.SupplyTechnology{PSY.HydroDispatch},
+                PSIP.HydroTechnology{PSY.HydroDispatch},
                 "BasicDispatchWithBudget",
             ),
         )
@@ -794,7 +794,7 @@ end
             IOM.get_constraints(container),
             PSIN.ConstraintKey(
                 HydroEnergyBudgetConstraint,
-                PSIP.SupplyTechnology{PSY.HydroDispatch},
+                PSIP.HydroTechnology{PSY.HydroDispatch},
                 "BasicDispatchWithBudget",
             ),
         )
@@ -811,7 +811,7 @@ end
             model,
             PSIN.ExpressionKey(
                 CumulativeCapacity,
-                PSIP.SupplyTechnology{PSY.HydroDispatch},
+                PSIP.HydroTechnology{PSY.HydroDispatch},
                 "ContinuousInvestment",
             ),
         )
@@ -820,7 +820,7 @@ end
             model,
             PSIN.VariableKey(
                 ActivePowerVariable,
-                PSIP.SupplyTechnology{PSY.HydroDispatch},
+                PSIP.HydroTechnology{PSY.HydroDispatch},
                 "BasicDispatchWithBudget",
             ),
         )
@@ -831,7 +831,7 @@ end
 
 @testset "Hydro budget constraint satisfied with 0.05 factor" begin
     p_tight, op_days = test_constrained_hydro_portfolio()
-    hydro = PSIP.get_technology(PSIP.SupplyTechnology{PSY.HydroDispatch}, p_tight, "hydro")
+    hydro = PSIP.get_technology(PSIP.HydroTechnology{PSY.HydroDispatch}, p_tight, "hydro")
     PSIP.set_capital_costs!(hydro, PSIP.CapitalCost(LinearCurve(0.0), 0.0))
     weights = [365, 365]
     periods = [
@@ -861,7 +861,7 @@ end
     set_technology_model!(
         template,
         ["hydro"],
-        PSIP.SupplyTechnology{PSY.HydroDispatch},
+        PSIP.HydroTechnology{PSY.HydroDispatch},
         ContinuousInvestment,
         BasicDispatchWithBudget,
         BasicDispatchFeasibility,
@@ -894,7 +894,7 @@ end
             model,
             PSIN.VariableKey(
                 ActivePowerVariable,
-                PSIP.SupplyTechnology{PSY.HydroDispatch},
+                PSIP.HydroTechnology{PSY.HydroDispatch},
                 "BasicDispatchWithBudget",
             ),
         )
@@ -903,7 +903,7 @@ end
             model,
             IOM.ExpressionKey(
                 CumulativeCapacity,
-                PSIP.SupplyTechnology{PSY.HydroDispatch},
+                PSIP.HydroTechnology{PSY.HydroDispatch},
                 "ContinuousInvestment",
             ),
         )
@@ -957,7 +957,7 @@ end
     set_technology_model!(
         template,
         ["hydro"],
-        PSIP.SupplyTechnology{PSY.HydroDispatch},
+        PSIP.HydroTechnology{PSY.HydroDispatch},
         ContinuousInvestment,
         BasicDispatch,
         BasicDispatchFeasibility,
@@ -982,7 +982,7 @@ end
             IOM.get_constraints(container),
             PSIN.ConstraintKey(
                 PSIN.ActivePowerLimitsConstraint,
-                PSIP.SupplyTechnology{PSY.HydroDispatch},
+                PSIP.HydroTechnology{PSY.HydroDispatch},
                 "BasicDispatch",
             ),
         )
@@ -996,7 +996,7 @@ end
             model,
             PSIN.VariableKey(
                 PSIN.ActivePowerVariable,
-                PSIP.SupplyTechnology{PSY.HydroDispatch},
+                PSIP.HydroTechnology{PSY.HydroDispatch},
                 "BasicDispatch",
             ),
         )
@@ -1004,7 +1004,7 @@ end
             model,
             IOM.ExpressionKey(
                 PSIN.CumulativeCapacity,
-                PSIP.SupplyTechnology{PSY.HydroDispatch},
+                PSIP.HydroTechnology{PSY.HydroDispatch},
                 "ContinuousInvestment",
             ),
         )

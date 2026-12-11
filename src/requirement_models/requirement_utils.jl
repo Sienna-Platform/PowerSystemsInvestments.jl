@@ -260,10 +260,10 @@ end
 function _add_eligible_generation!(
     expression::JuMP.AffExpr,
     container::OptimizationContainer,
-    technology::PSIP.SupplyTechnology,
+    technology::PSIP.GenerationTechnology,
     tech_model::TechnologyModel{D},
     op_ix::Int,
-) where {D <: PSIP.SupplyTechnology}
+) where {D <: PSIP.GenerationTechnology}
     meta = string(get_operations_formulation(tech_model))
     generation = get_expression(container, WeightedEnergyGeneration(), D, meta)
     for name in get_variable_names(technology)
@@ -301,7 +301,7 @@ _add_eligible_generation!(
 _add_storage_losses!(
     ::JuMP.AffExpr,
     ::OptimizationContainer,
-    ::PSIP.SupplyTechnology,
+    ::PSIP.GenerationTechnology,
     ::TechnologyModel,
     ::Int,
 ) = nothing

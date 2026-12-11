@@ -1,5 +1,5 @@
 function _planned_retirement_years(
-    technology::PSIP.SupplyTechnology,
+    technology::PSIP.GenerationTechnology,
     attributes=PSIP.get_supplemental_attributes(PSIP.RetirementPotential, technology),
 )
     years = Dict{String, Int}()
@@ -26,7 +26,7 @@ end
 
 function _retirement_generators(
     portfolio::PSIP.Portfolio,
-    technology::PSIP.SupplyTechnology,
+    technology::PSIP.GenerationTechnology,
 )
     retirement = PSIP.get_supplemental_attributes(PSIP.RetirementPotential, technology)
     planned_years = _planned_retirement_years(technology, retirement)
@@ -63,7 +63,7 @@ function _scheduled_retirement_capacity!(
     fleet,
     conversions,
     opening_years,
-) where {D <: PSIP.SupplyTechnology}
+) where {D <: PSIP.GenerationTechnology}
     schedules = filter(entry -> !isempty(last(entry).planned_years), fleet)
     isempty(schedules) && return
     years = sort!(
@@ -108,7 +108,7 @@ function _add_supply_retirements!(
     names,
     formulation,
     retirement_schedule,
-) where {D <: PSIP.SupplyTechnology}
+) where {D <: PSIP.GenerationTechnology}
     fleet = map(names) do name
         technology = PSIP.get_technology(D, portfolio, name)
         units = _retirement_generators(portfolio, technology)
@@ -241,7 +241,7 @@ function _add_endogenous_retirements!(
     conversions,
     opening_years,
     scheduled,
-) where {D <: PSIP.SupplyTechnology}
+) where {D <: PSIP.GenerationTechnology}
     eligible = [
         (;
             source,
@@ -355,7 +355,7 @@ function _endogenous_retirement_capacity_for_limit(
     technology::D,
     meta::String,
     opening_years,
-) where {D <: PSIP.SupplyTechnology}
+) where {D <: PSIP.GenerationTechnology}
     by_period = Dict{Int, JuMP.AffExpr}()
     has_container_key(container, EndogenousRetirementCapacity, D, meta) || return by_period
     attributes = PSIP.get_supplemental_attributes(PSIP.RetirementPotential, technology)
@@ -387,7 +387,7 @@ function _limit_replacement_builds!(
     capacity_without_endogenous_retirement,
     initial_capacity::Float64,
     maximum::Float64,
-) where {D <: PSIP.SupplyTechnology}
+) where {D <: PSIP.GenerationTechnology}
     limits = get_constraint(container, EndogenousRetirementConstraint(), D, meta)
     model = get_jump_model(container)
     if initial_capacity <= maximum
@@ -455,7 +455,7 @@ function _deduct_retired_fixed_om!(
     technology::D,
     annual_cost::Float64,
     meta::String,
-) where {D <: PSIP.SupplyTechnology}
+) where {D <: PSIP.GenerationTechnology}
     has_container_key(container, ScheduledRetirementCapacity, D, meta) || return
     retirements = get_expression(container, ScheduledRetirementCapacity(), D, meta)
     time_mapping = IOM.get_time_mapping(container)
@@ -493,7 +493,7 @@ function _supply_capacity_in_year(
     name::String,
     period::Int,
     year::Int,
-) where {D <: PSIP.SupplyTechnology}
+) where {D <: PSIP.GenerationTechnology}
     capacity = get_expression(container, CumulativeCapacity(), D, meta)[name, period]
     has_container_key(container, ScheduledRetirementCapacity, D, meta) || return capacity
     retirements = get_expression(container, ScheduledRetirementCapacity(), D, meta)
@@ -516,7 +516,7 @@ function _supply_capacity_by_time_step(
     ::Type{D},
     meta::String,
     name::String,
-) where {D <: PSIP.SupplyTechnology}
+) where {D <: PSIP.GenerationTechnology}
     mapping = IOM.get_time_mapping(container)
     stamps = get_timestamps(mapping)
     periods = get_inverse_invest_mapping(mapping)

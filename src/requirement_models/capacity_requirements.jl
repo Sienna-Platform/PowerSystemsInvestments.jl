@@ -14,11 +14,11 @@ get_default_attributes(
 function _add_requirement_capacity!(
     expression::JuMP.AffExpr,
     container::OptimizationContainer,
-    technology::PSIP.SupplyTechnology,
+    technology::PSIP.GenerationTechnology,
     tech_model::TechnologyModel{D},
     period::Int,
     target_year::Int,
-) where {D <: PSIP.SupplyTechnology}
+) where {D <: PSIP.GenerationTechnology}
     investment_meta = string(get_investment_formulation(tech_model))
     for name in get_variable_names(technology)
         capacity = _supply_capacity_in_year(

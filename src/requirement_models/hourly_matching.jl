@@ -7,10 +7,10 @@ get_default_attributes(::Type{<:PSIP.HourlyMatching}, ::Type{RequirementHourlyMa
 function _add_matched_output!(
     expression::JuMP.AffExpr,
     container::OptimizationContainer,
-    technology::PSIP.SupplyTechnology,
+    technology::PSIP.GenerationTechnology,
     tech_model::TechnologyModel{D},
     t::Int,
-) where {D <: PSIP.SupplyTechnology}
+) where {D <: PSIP.GenerationTechnology}
     meta = string(get_operations_formulation(tech_model))
     output = get_variable(container, ActivePowerVariable(), D, meta)
     for name in get_variable_names(technology)
