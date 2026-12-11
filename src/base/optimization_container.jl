@@ -2,28 +2,31 @@
 PSI-specific methods on OptimizationContainer.
 """
 
+# Investment models run in natural units.
 function OptimizationContainer(
     portfolio::PSIP.Portfolio,
     settings::IOM.Settings,
     jump_model::Union{Nothing, JuMP.Model},
 )
-    # Delegate to IOM's constructor, passing the Portfolio as the "system" (Option 1: duck-typed
-    # via `get_base_power`/`stores_time_series_in_memory` methods defined in PSI). This keeps the
-    # container in sync with IOM's struct and keeps IOM free of any portfolio dependency.
-    container =
-        IOM.OptimizationContainer(portfolio, settings, jump_model, PSY.SingleTimeSeries)
-    _register_objective_function!(container.objective_function)
-    return container
+    return _optimization_container(settings, jump_model, PSIP.get_portfolio_uuid(portfolio))
 end
 
-# System-less container (e.g. for objective-function unit tests). Uses IOM's `nothing`-"system"
-# accessor defaults (base_power = 1.0).
-function OptimizationContainer(
+# System-less container (e.g. for objective-function unit tests).
+OptimizationContainer(settings::IOM.Settings, jump_model::Union{Nothing, JuMP.Model}) =
+    _optimization_container(settings, jump_model, IS.make_uuid())
+
+function _optimization_container(
     settings::IOM.Settings,
     jump_model::Union{Nothing, JuMP.Model},
+    system_uuid::Base.UUID,
 )
-    container =
-        IOM.OptimizationContainer(nothing, settings, jump_model, PSY.SingleTimeSeries)
+    container = IOM.OptimizationContainer(
+        settings,
+        jump_model,
+        PSY.SingleTimeSeries;
+        global_normalization_constant=1.0,
+        system_uuid=system_uuid,
+    )
     _register_objective_function!(container.objective_function)
     return container
 end
@@ -238,7 +241,7 @@ function has_container_key(
     ::Type{T},
     ::Type{U},
     meta=IOM.CONTAINER_KEY_EMPTY_META,
-) where {T <: ExpressionType, U <: Union{PSIP.Technology, PSIP.Portfolio}}
+) where {T <: ExpressionType, U <: Union{PSIP.Technology, PSIP.Portfolio, PSIP.Requirement}}
     key = ExpressionKey(T, U, meta)
     return haskey(container.expressions, key)
 end
@@ -248,7 +251,7 @@ function has_container_key(
     ::Type{T},
     ::Type{U},
     meta=IOM.CONTAINER_KEY_EMPTY_META,
-) where {T <: VariableType, U <: Union{PSIP.Technology, PSIP.Portfolio}}
+) where {T <: VariableType, U <: Union{PSIP.Technology, PSIP.Portfolio, PSIP.Requirement}}
     key = VariableKey(T, U, meta)
     return haskey(container.variables, key)
 end
@@ -258,7 +261,10 @@ function has_container_key(
     ::Type{T},
     ::Type{U},
     meta=IOM.CONTAINER_KEY_EMPTY_META,
-) where {T <: AuxVariableType, U <: Union{PSIP.Technology, PSIP.Portfolio}}
+) where {
+    T <: AuxVariableType,
+    U <: Union{PSIP.Technology, PSIP.Portfolio, PSIP.Requirement},
+}
     key = AuxVarKey(T, U, meta)
     return haskey(container.aux_variables, key)
 end
@@ -268,7 +274,7 @@ function has_container_key(
     ::Type{T},
     ::Type{U},
     meta=IOM.CONTAINER_KEY_EMPTY_META,
-) where {T <: ConstraintType, U <: Union{PSIP.Technology, PSIP.Portfolio}}
+) where {T <: ConstraintType, U <: Union{PSIP.Technology, PSIP.Portfolio, PSIP.Requirement}}
     key = ConstraintKey(T, U, meta)
     return haskey(container.constraints, key)
 end
@@ -279,8 +285,7 @@ function add_to_objective_operations_expression!(
     cost_expr::T,
 ) where {T <: Union{Float64, JuMP.AbstractJuMPScalar}}
     _track_objective_operation_terms!(container.objective_function, cost_expr)
-    # Map PSI operation_terms -> IOM variant_terms (AffExpr) where possible.
-    # Quadratic terms are stored in invariant_terms after promoting it to QuadExpr.
+    # variant_terms is an AffExpr, so quadratic terms go to invariant_terms.
     if cost_expr isa JuMP.GenericQuadExpr
         invariant_terms = container.objective_function.invariant_terms
         if invariant_terms isa JuMP.GenericAffExpr
@@ -300,7 +305,6 @@ function add_to_objective_investment_expression!(
     cost_expr::T,
 ) where {T <: Union{Float64, JuMP.AbstractJuMPScalar}}
     _track_objective_capital_terms!(container.objective_function, cost_expr)
-    # Map PSI capital_terms -> IOM invariant_terms
     if cost_expr isa JuMP.GenericQuadExpr
         invariant_terms = container.objective_function.invariant_terms
         if invariant_terms isa JuMP.GenericAffExpr
@@ -311,6 +315,39 @@ function add_to_objective_investment_expression!(
         JuMP.add_to_expression!(container.objective_function.invariant_terms, cost_expr)
     else
         JuMP.add_to_expression!(container.objective_function.invariant_terms, cost_expr)
+    end
+    return
+end
+
+# Hours of a year that each time step of the representative period stands for
+function get_time_step_weight(container::OptimizationContainer, op_ix::Int)
+    return get_operational_weights(container)[op_ix] *
+           get_time_step_length(IOM.get_time_mapping(container), op_ix)
+end
+
+# Weights are per year: the period length is applied when costs are discounted
+function check_operational_weights(time_mapping::InvestmentTimeMapping)
+    operational_weights = get_operational_weights(time_mapping)
+    consecutive_slices = get_consecutive_slices(time_mapping)
+    investment_time_stamps = get_investment_time_stamps(time_mapping)
+    investment_to_operational_ixs = get_investment_map_to_operational_slices(time_mapping)
+    for stage in get_investment_time_steps(time_mapping)
+        stage_operational_indexes = investment_to_operational_ixs[stage]
+        isempty(stage_operational_indexes) && continue
+        represented_hours = 0.0
+        for op_ix in stage_operational_indexes
+            represented_hours +=
+                operational_weights[op_ix] *
+                length(consecutive_slices[op_ix]) *
+                get_time_step_length(time_mapping, op_ix)
+        end
+        represented_years = represented_hours / HOURS_PER_YEAR
+        if abs(represented_years - 1.0) > OPERATIONAL_WEIGHTS_TOLERANCE
+            @warn "The operational weights of investment period $(investment_time_stamps[stage]) " *
+                  "represent $(round(represented_years; digits=3)) years of operation. " *
+                  "The weighted duration of the representative slices of each investment " *
+                  "period should add up to one year."
+        end
     end
     return
 end
@@ -328,10 +365,8 @@ function _make_system_expressions!(
     time_mapping = IOM.get_time_mapping(container)
     time_steps = IOM.get_time_steps(time_mapping)
     operational_indexes = get_operational_indexes(time_mapping)
-    container.expressions = Dict(
+    container.expressions = OrderedDict(
         ExpressionKey(EnergyBalance, PSIP.Portfolio) =>
-            _make_container_array([SINGLE_REGION], time_steps),
-        ExpressionKey(FeasibilitySurplus, PSIP.Portfolio) =>
             _make_container_array([SINGLE_REGION], time_steps),
         ExpressionKey(WeightedEnergyDemand, PSIP.Portfolio) =>
             _make_container_array([SINGLE_REGION], operational_indexes),
@@ -344,14 +379,12 @@ function _make_system_expressions!(
     ::Type{MultiRegionBalanceModel},
     port::PSIP.Portfolio,
 )
-    regions = PSY.get_name.(PSIP.get_regions(PSY.LoadZone, port))
+    regions = PSY.get_name.(PSIP.get_model_topologies(port, PSIP.get_zone_type(port)))
     time_mapping = IOM.get_time_mapping(container)
     time_steps = IOM.get_time_steps(time_mapping)
     operational_indexes = get_operational_indexes(time_mapping)
     container.expressions = OrderedDict(
         ExpressionKey(EnergyBalance, PSIP.Portfolio) =>
-            _make_container_array(regions, time_steps),
-        ExpressionKey(FeasibilitySurplus, PSIP.Portfolio) =>
             _make_container_array(regions, time_steps),
         ExpressionKey(WeightedEnergyDemand, PSIP.Portfolio) =>
             _make_container_array(regions, operational_indexes),
@@ -361,17 +394,15 @@ end
 
 function _make_system_expressions!(
     container::OptimizationContainer,
-    ::Type{NodalBalanceModel},
+    ::Type{<:AbstractNodalTransportAggregation},
     port::PSIP.Portfolio,
 )
-    nodes = PSY.get_name.(PSIP.get_regions(PSY.ACBus, port))
+    nodes = PSY.get_name.(PSIP.get_model_topologies(port, PSY.ACBus))
     time_mapping = IOM.get_time_mapping(container)
     time_steps = IOM.get_time_steps(time_mapping)
     operational_indexes = get_operational_indexes(time_mapping)
-    container.expressions = Dict(
+    container.expressions = OrderedDict(
         ExpressionKey(EnergyBalance, PSIP.Portfolio) =>
-            _make_container_array(nodes, time_steps),
-        ExpressionKey(FeasibilitySurplus, PSIP.Portfolio) =>
             _make_container_array(nodes, time_steps),
         ExpressionKey(WeightedEnergyDemand, PSIP.Portfolio) =>
             _make_container_array(nodes, operational_indexes),
@@ -401,7 +432,7 @@ function initialize_system_expressions!(
     container::OptimizationContainer,
     transport_model::TransportModel{T},
     port::PSIP.Portfolio,
-) where {T <: NodalBalanceModel}
+) where {T <: AbstractNodalTransportAggregation}
     _make_system_expressions!(container, T, port)
     return
 end
@@ -416,11 +447,64 @@ function calculate_aux_variables!(container::OptimizationContainer, port::PSIP.P
     return RunStatus.SUCCESSFULLY_FINALIZED
 end
 
-function _calculate_dual_variables_discrete_model!(
+function _calculate_dual_variables_continuous_model!(
     container::OptimizationContainer,
     ::PSIP.Portfolio,
 )
-    return _process_duals(container, container.settings.optimizer)
+    constraints = get_constraints(container)
+    for key in collect(keys(get_duals(container)))
+        constraint = constraints[key]
+        # Entries without a constraint (e.g. outside a requirement's target period) stay NaN
+        values = DenseAxisArray(fill(NaN, size(constraint)), axes(constraint)...)
+        for i in eachindex(constraint.data)
+            if isassigned(constraint.data, i)
+                values.data[i] = JuMP.dual(constraint.data[i])
+            end
+        end
+        container.duals[key] = values
+    end
+    return RunStatus.SUCCESSFULLY_FINALIZED
+end
+
+# Duals of the LP with the discrete variables fixed, which stay fixed until the next solve
+function _calculate_dual_variables_discrete_model!(
+    container::OptimizationContainer,
+    port::PSIP.Portfolio,
+)
+    jump_model = get_jump_model(container)
+    variables = JuMP.all_variables(jump_model)
+    values = JuMP.value.(variables)
+    jump_model.ext[:unfix_discrete_variables] = JuMP.fix_discrete_variables(jump_model)
+    JuMP.optimize!(jump_model)
+    if JuMP.dual_status(jump_model) == MOI.FEASIBLE_POINT
+        return _calculate_dual_variables_continuous_model!(container, port)
+    end
+    @warn "Duals not computed: the LP with fixed discrete variables returned $(JuMP.termination_status(jump_model))"
+    unfix_discrete_variables!(container)
+    # The MIP start is optional: a solver without it re-solves from scratch.
+    try
+        JuMP.set_start_value.(variables, values)
+    catch err
+        err isa MOI.UnsupportedAttribute || rethrow()
+    end
+    JuMP.optimize!(jump_model)
+    constraints = get_constraints(container)
+    for key in collect(keys(get_duals(container)))
+        constraint = constraints[key]
+        container.duals[key] =
+            DenseAxisArray(fill(NaN, size(constraint)), axes(constraint)...)
+    end
+    if JuMP.primal_status(jump_model) != MOI.FEASIBLE_POINT
+        return RunStatus.FAILED
+    end
+    return RunStatus.SUCCESSFULLY_FINALIZED
+end
+
+function unfix_discrete_variables!(container::OptimizationContainer)
+    unfix = pop!(get_jump_model(container).ext, :unfix_discrete_variables, nothing)
+    isnothing(unfix) && return
+    unfix()
+    return
 end
 
 function calculate_dual_variables!(
@@ -430,11 +514,9 @@ function calculate_dual_variables!(
 )
     isempty(get_duals(container)) && return RunStatus.SUCCESSFULLY_FINALIZED
     if is_milp
-        status = _calculate_dual_variables_discrete_model!(container, port)
-    else
-        status = _calculate_dual_variables_continous_model!(container, port)
+        return _calculate_dual_variables_discrete_model!(container, port)
     end
-    return
+    return _calculate_dual_variables_continuous_model!(container, port)
 end
 
 ##### Build Models #######
@@ -442,30 +524,44 @@ end
 function build_model!(
     container::OptimizationContainer,
     template::InvestmentModelTemplate,
-    port::PSIP.Portfolio,
+    port::PSIP.Portfolio;
+    monitor_iteratively::Bool=false,
 )
     transport_model = get_transport_model(template)
     initialize_system_expressions!(container, transport_model, port)
+    initialize_network!(transport_model, template, port, monitor_iteratively)
+    initialize_demands!(container, port)
 
-    tech_names = collect(values(template.technology_models))
+    tech_names = [
+        collect(values(template.technology_models))
+        collect(values(template.branch_models))
+    ]
 
-    # Check for duplicate technologies
     flattened_list = collect(Iterators.flatten(tech_names))
     if !allunique(flattened_list)
-        error("Multiple technology models defined for the same technology")
+        duplicates = unique(filter(n -> count(==(n), flattened_list) > 1, flattened_list))
+        throw(
+            IS.ConflictingInputsError(
+                "Names used by more than one technology or line model: " *
+                join(duplicates, ", "),
+            ),
+        )
     end
 
-    # Technology Maps #
     type_capital_map, type_operation_map, type_feasibility_map =
         get_type_formulation_to_names_map(template.technology_models, port)
     names_to_model_map = names_to_technology_model_map(template.technology_models)
-    # Branch Technology Maps #
     br_type_capital_map, br_type_operation_map, br_type_feasibility_map =
         get_type_formulation_to_names_map(template.branch_models, port)
     br_names_to_model_map = names_to_technology_model_map(template.branch_models)
+    requirement_names_to_model_map =
+        names_to_requirement_model_map(get_requirement_models(template))
+    requirement_map =
+        get_requirement_formulation_to_names_map(get_requirement_models(template), port)
+    # Requirements can have technologies and lines attached
+    requirement_technology_models = merge(names_to_model_map, br_names_to_model_map)
 
-    # Only build the feasibility model if there are feasibility timesteps
-    if is_feasibility_empty(get_time_mapping(container))
+    if is_feasibility_empty(IOM.get_time_mapping(container))
         models = [template.capital_model, template.operation_model]
         tech_maps = [type_capital_map, type_operation_map]
         br_maps = [br_type_capital_map, br_type_operation_map]
@@ -481,7 +577,6 @@ function build_model!(
     ########################
 
     # Order is required
-    # Arguments for Technologies #
     for (ix, type_map) in enumerate(tech_maps)
         for (tuple, name_list) in type_map
             tech_type, tech_formulation = tuple
@@ -499,19 +594,34 @@ function build_model!(
                 tech_model_vector,
             )
         end
+        # Apply retirements to the surviving original MW before operations use opening capacity.
+        if ix == 1
+            link_retrofits!(container, port, names_to_model_map)
+            retirement_schedule = Dict{Int, Vector{String}}()
+            for ((tech_type, tech_formulation), names) in type_capital_map
+                _add_supply_retirements!(
+                    container,
+                    port,
+                    tech_type,
+                    names,
+                    tech_formulation,
+                    retirement_schedule,
+                )
+            end
+            _check_retirement_weights(container, retirement_schedule)
+        end
     end
 
-    # Requirements (policies spanning multiple technologies/regions) — argument stage
     construct_requirements!(
         container,
         port,
         ArgumentConstructStage(),
-        get_requirement_models(template),
-        names_to_model_map,
+        requirement_map,
+        requirement_names_to_model_map,
+        requirement_technology_models,
         transport_model,
     )
 
-    # Branches Model Arguments #
     for (ix, type_map) in enumerate(br_maps)
         for (tuple, name_list) in type_map
             tech_type, tech_formulation = tuple
@@ -531,14 +641,12 @@ function build_model!(
         end
     end
 
-    # Constructor for transport model, adds EnergyBalanceConstraint
     construct_transport!(container, port, transport_model)
 
     ########################
     ##### Model Stage ######
     ########################
 
-    # Model for Technologies #
     for (ix, type_map) in enumerate(tech_maps)
         for (tuple, name_list) in type_map
             tech_type, tech_formulation = tuple
@@ -558,17 +666,17 @@ function build_model!(
         end
     end
 
-    # Requirements (policies spanning multiple technologies/regions) — model stage
     construct_requirements!(
         container,
         port,
         ModelConstructStage(),
-        get_requirement_models(template),
-        names_to_model_map,
+        requirement_map,
+        requirement_names_to_model_map,
+        requirement_technology_models,
         transport_model,
     )
+    _add_requirement_duals!(container, requirement_map, requirement_names_to_model_map)
 
-    # Branches Model Arguments #
     for (ix, type_map) in enumerate(br_maps)
         for (tuple, name_list) in type_map
             tech_type, tech_formulation = tuple
@@ -601,39 +709,30 @@ end
 """
 Default solve method for OptimizationContainer
 """
-function solve_model!(container::OptimizationContainer, port::PSIP.Portfolio)
+function solve_model!(
+    container::OptimizationContainer,
+    port::PSIP.Portfolio;
+    duals::Bool=true,
+)
+    empty!(container.infeasibility_conflict)
+
     optimizer_stats = get_optimizer_stats(container)
 
     jump_model = get_jump_model(container)
+    unfix_discrete_variables!(container)
 
-    model_status = MOI.NO_SOLUTION::MOI.ResultStatusCode
-    conflict_status = MOI.COMPUTE_CONFLICT_NOT_CALLED
+    _,
+    optimizer_stats.timed_solve_time,
+    optimizer_stats.solve_bytes_alloc,
+    optimizer_stats.sec_in_gc = @timed JuMP.optimize!(jump_model)
+    model_status = JuMP.primal_status(jump_model)
 
-    try_count = 0
-    while model_status != MOI.FEASIBLE_POINT::MOI.ResultStatusCode
-        _,
-        optimizer_stats.timed_solve_time,
-        optimizer_stats.solve_bytes_alloc,
-        optimizer_stats.sec_in_gc = @timed JuMP.optimize!(jump_model)
-        model_status = JuMP.primal_status(jump_model)
-
-        if model_status != MOI.FEASIBLE_POINT::MOI.ResultStatusCode
-            if IOM.get_calculate_conflict(get_settings(container))
-                @warn "Optimizer returned $model_status computing conflict"
-                conflict_status = IOM.compute_conflict!(container)
-                if conflict_status == MOI.CONFLICT_FOUND
-                    return RunStatus.FAILED
-                end
-            else
-                @warn "Optimizer returned $model_status trying optimize! again"
-            end
-
-            try_count += 1
-            if try_count > MAX_OPTIMIZE_TRIES
-                @error "Optimizer returned $model_status after $MAX_OPTIMIZE_TRIES optimize! attempts"
-                return RunStatus.FAILED
-            end
+    if model_status != MOI.FEASIBLE_POINT::MOI.ResultStatusCode
+        @error "Optimizer returned $(model_status) (termination_status = $(JuMP.termination_status(jump_model)))"
+        if IOM.get_calculate_conflict(get_settings(container))
+            compute_conflict!(container)
         end
+        return RunStatus.FAILED
     end
 
     _, optimizer_stats.timed_calculate_aux_variables =
@@ -642,10 +741,9 @@ function solve_model!(container::OptimizationContainer, port::PSIP.Portfolio)
     # Needs to be called here to avoid issues when getting duals from MILPs
     write_optimizer_stats!(container)
 
-    _, optimizer_stats.timed_calculate_dual_variables =
+    duals || return RunStatus.SUCCESSFULLY_FINALIZED
+    status, optimizer_stats.timed_calculate_dual_variables =
         @timed calculate_dual_variables!(container, port, is_milp(container))
-
-    status = RunStatus.SUCCESSFULLY_FINALIZED
 
     return status
 end
@@ -653,18 +751,14 @@ end
 function compute_conflict!(container::OptimizationContainer)
     jump_model = get_jump_model(container)
     settings = get_settings(container)
-    JuMP.unset_silent(jump_model)
+    get_optimizer_solve_log_print(settings) && JuMP.unset_silent(jump_model)
     jump_model.is_model_dirty = false
     conflict = container.infeasibility_conflict
-    empty!(conflict)
     try
         JuMP.compute_conflict!(jump_model)
         conflict_status = MOI.get(jump_model, MOI.ConflictStatus())
         if conflict_status != MOI.CONFLICT_FOUND
             @error "No conflict could be found for the model. Status: $conflict_status"
-            if !get_optimizer_solve_log_print(settings)
-                JuMP.set_silent(jump_model)
-            end
             return conflict_status
         end
 
@@ -680,18 +774,19 @@ function compute_conflict!(container::OptimizationContainer)
 
         msg = IOBuffer()
         for (k, v) in conflict
-            PrettyTables.pretty_table(msg, v; header=[k])
+            _print_conflict_table(msg, k, v)
         end
         @error "Constraints participating in conflict basis (IIS) \n\n$(String(take!(msg)))"
 
         return conflict_status
     catch e
-        jump_model.is_model_dirty = true
         if isa(e, MethodError)
             @info "Can't compute conflict, check that your optimizer supports conflict refining/IIS"
         else
             @error "Can't compute conflict" exception = (e, catch_backtrace())
         end
+    finally
+        get_optimizer_solve_log_print(settings) || JuMP.set_silent(jump_model)
     end
 
     return MOI.NO_CONFLICT_EXISTS
@@ -705,40 +800,12 @@ function get_all_variable_index(container::OptimizationContainer)
     return [IOM.encode_key(v) for v in var_keys]
 end
 
-# Probably a more efficiency way of doing this
 function get_all_variable_keys(container::OptimizationContainer)
     var_index = Vector{VariableKey}()
     for (key, value) in get_variables(container)
         push!(var_index, key)
     end
     return var_index
-end
-
-function check_duplicate_names(
-    names::Vector{String},
-    container::OptimizationContainer,
-    variable_type::T,
-    tech_type::Type{D},
-    meta=IOM.CONTAINER_KEY_EMPTY_META,
-) where {T <: IOM.VariableType, D <: PSIP.Technology}
-    duplicate = false
-    n = ""
-    try
-        variable = get_variable(container, variable_type, tech_type)
-        ax = axes(variable)
-        for name in names
-            if (name * meta in ax[1])
-                duplicate = true
-                n = name
-            end
-        end
-    catch
-        true
-    end
-
-    if duplicate
-        throw(ArgumentError("$n is already being used with another technology model"))
-    end
 end
 
 function serialize_metadata!(container::OptimizationContainer, output_dir::String)
@@ -757,7 +824,5 @@ function serialize_metadata!(container::OptimizationContainer, output_dir::Strin
         IOM.add_container_key!(container.metadata, encoded_key, key)
     end
 
-    filename = IOM._make_metadata_filename(output_dir)
     # TODO: Fix Serialization Metadata
-    #Serialization.serialize(filename, container.metadata)
 end

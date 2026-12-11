@@ -6,6 +6,10 @@ module PowerSystemsInvestments
 export DecisionModel # from InfrastructureOptimizationModels
 export InvestmentModelTemplate
 export SingleInstanceSolve
+export IterativeMonitoring
+export get_monitoring_log
+export get_monitoring_converged
+export get_monitored_corridors
 export TechnologyModel
 export RequirementModel
 export TransportModel
@@ -24,12 +28,19 @@ export RepresentativePeriods
 ### Investment Formulations ###
 export StaticLoadInvestment
 export ContinuousInvestment
+export RetrofitInvestment
 export IntegerInvestment
 export BinaryInvestment
 
 ### Operation Formulations ###
 export BasicDispatch
+export FixedOutput
 export BasicDispatchWithBudget
+export BasicDispatchWithLosses
+export UnservedDemandDispatch
+export FlexibleDemandDispatch
+export EndUseDispatch
+export ContinuousThermalCommitment
 export BasicDispatchFeasibility
 export ChronologicalStorageDispatch
 export CyclicalStorageDispatch
@@ -38,19 +49,45 @@ export CyclicalColocatedDispatch
 
 ### Requirement Formulations ###
 export RequirementEnergyShare
+export RequirementCarbonCapMass
+export RequirementCarbonCapDemandRate
+export RequirementCarbonCapGenerationRate
+export RequirementCarbonTax
+export RequirementCapacityReserveMargin
+export RequirementMinimumCapacity
+export RequirementMaximumCapacity
+export RequirementHourlyMatching
 
 ### Transport Formulations ###
 export SingleRegionBalanceModel
 export MultiRegionBalanceModel
 export NodalBalanceModel
+export NodalPTDFModel
+export RetrofitPotentialConstraint
 
 ### Constraints ###
 export NodalBalanceConstraint
+export IslandBalanceConstraint
+export FlowRateConstraint
+export NetworkFlowConstraint
 export EnergyShareRequirementConstraint
+export CarbonCapConstraint
+export CapacityReserveMarginConstraint
+export CapacityRequirementConstraint
+export HourlyMatchingConstraint
+export DemandBacklogConstraint
+export DemandDelayConstraint
+export DemandAdvanceConstraint
+export DemandDeferralLimitConstraint
+export RequirementSlackVariable
 export HydroEnergyBudgetConstraint
 
 ### Variables ###
 export BuildCapacity
+export UnservedDemandVariable
+export DemandDeferredVariable
+export DemandRecoveredVariable
+export DemandBacklogVariable
 export BuildEnergyCapacity
 export BuildPowerCapacity
 export BuildSupplyCapacity
@@ -63,22 +100,44 @@ export ActivePowerDischargeVariable
 export ActivePowerSupplyVariable
 export StateOfChargeVariable
 export FlowActivePowerVariable
+export FlowActivePowerFromToVariable
+export FlowActivePowerToFromVariable
+export BranchBuiltVariable
+export RetrofitAllocationVariable
+export RetireUnitVariable
+export VirtualTransactionVariable
+export LineFlow
+export BranchFlow
 
 ### Expressions ###
+export CapacityAdditions
+export PowerCapacityAdditions
+export EnergyCapacityAdditions
 export CumulativeCapacity
+export RetrofitCapacity
+export EndogenousRetirementCapacity
 export CumulativePowerCapacity
 export CumulativeEnergyCapacity
 export CumulativeSupplyCapacity
 export CumulativeInverterCapacity
-export CapitalCost
+export CapitalCostExpression
 export TotalCapitalCost
 export FixedOperationModelCost
 export VariableOMCost
+export CurtailmentCost
+export ProductRevenue
+export FuelCost
+export StartUpCost
+export ShutDownCost
+export FuelConsumptionExpression
 export EnergyBalance
+export DemandExpression
+export PTDFBranchFlow
 export WeightedEnergyGeneration
 export WeightedEnergyDemand
 export WeightedEnergyShareGeneration
 export WeightedEnergyShareDemand
+export WeightedCarbonEmissions
 
 ### Functions ###
 # Template
@@ -91,17 +150,48 @@ export serialize_problem
 export optimizer_with_attributes # from JuMP
 # Results
 export OptimizationProblemOutputs
+export InvestmentProblemResults
 export serialize_outputs
+export get_portfolio
+export set_portfolio!
+export get_variable_values
+export get_expression_values
+export get_aux_variable_values
+export get_parameter_values
+export get_dual_values
+export list_variable_keys
+export list_expression_keys
+export list_aux_variable_keys
+export list_parameter_keys
+export list_dual_keys
+export list_variable_names
+export list_expression_names
+export list_aux_variable_names
+export list_parameter_names
+export list_dual_names
+export get_timestamps
+export get_investment_time_stamps
+export get_global_normalization_constant
+export get_objective_value
+export get_optimizer_stats
+export export_outputs
 export read_variable
 export read_expression
+export read_dual
 export read_optimizer_stats
 export get_variable
+export get_variable_names
 export get_constraint
 export get_expression
 
 #### Imports ####
 
 import DataFrames
+import LinearAlgebra
+import SparseArrays
+using Unitful: @u_str
+# `u"NU"` (natural units) only resolves with the unit module that defines it bound here
+import PowerSystems: PerUnit
 import DataStructures
 import Dates
 import InfrastructureOptimizationModels
@@ -117,7 +207,6 @@ import TimeSeries
 import TimerOutputs
 
 const IS = InfrastructureSystems
-const ISOPT = InfrastructureSystems.Optimization
 const IOM = InfrastructureOptimizationModels
 const PSY = PowerSystems
 const MOI = MathOptInterface
@@ -205,7 +294,8 @@ import InfrastructureOptimizationModels:
     get_aux_variables,
     get_constraints,
     get_duals,
-    get_problem_base_power,
+    get_expressions,
+    get_global_normalization_constant,
     is_milp,
     update_objective_function!
 
@@ -230,7 +320,8 @@ import InfrastructureOptimizationModels:
     container_spec,
     sparse_container_spec,
     remove_undef!,
-    add_proportional_to_jump_expression!
+    add_proportional_to_jump_expression!,
+    jump_value
 
 # ---- Results, outputs, serialization ----
 import InfrastructureOptimizationModels:
@@ -242,6 +333,18 @@ import InfrastructureOptimizationModels:
     list_aux_variable_keys,
     list_dual_keys,
     list_expression_keys,
+    list_parameter_keys,
+    list_variable_names,
+    list_aux_variable_names,
+    list_dual_names,
+    list_expression_names,
+    list_parameter_names,
+    get_variable_values,
+    get_aux_variable_values,
+    get_dual_values,
+    get_expression_values,
+    get_parameter_values,
+    get_objective_value,
     read_variable,
     read_dual,
     read_expression,
@@ -285,25 +388,36 @@ include("investment_model/investment_problem_results.jl")
 include("base/serialization.jl")
 # Solve Instance #
 include("model_build/SingleInstanceSolve.jl")
+include("model_build/IterativeMonitoring.jl")
 # Utils #
 include("utils/printing_pt_v3.jl")
 include("utils/psip_utils.jl")
+include("utils/technology_region_utils.jl")
+include("utils/demand_utils.jl")
 # Technology Models #
 include("technology_models/technologies/common/add_variable.jl")
 include("technology_models/technologies/common/add_to_expression.jl")
+include("technology_models/technologies/common/fuel_curve.jl")
 include("technology_models/technologies/supply_tech.jl")
 include("technology_models/technologies/demand_tech.jl")
+include("technology_models/technologies/demand_side_tech.jl")
+include("technology_models/technologies/retrofits.jl")
+include("technology_models/technologies/retirements.jl")
 include("technology_models/technologies/storage_tech.jl")
 include("technology_models/technologies/colocated_tech.jl")
 include("technology_models/technologies/branch_tech.jl")
 # Network #
+include("network_models/network_matrices.jl")
+include("network_models/ptdf_network.jl")
 include("network_models/singleregion_model.jl")
 include("network_models/multiregion_model.jl")
 include("network_models/nodal_model.jl")
+include("network_models/ptdf_model.jl")
 include("network_models/transport_constructor.jl")
 # Constructors #
 include("technology_models/technology_constructors/supply_constructor.jl")
 include("technology_models/technology_constructors/demand_constructor.jl")
+include("technology_models/technology_constructors/demand_side_constructor.jl")
 include("technology_models/technology_constructors/storage_constructor.jl")
 include("technology_models/technology_constructors/colocated_constructor.jl")
 include("technology_models/technology_constructors/branch_constructor.jl")
@@ -312,6 +426,10 @@ include("technology_models/technology_constructors/constructor_validations.jl")
 include("requirement_models/requirement_constructor.jl")
 include("requirement_models/requirement_utils.jl")
 include("requirement_models/energy_share_requirement.jl")
+include("requirement_models/carbon_requirements.jl")
+include("requirement_models/capacity_reserve_margin.jl")
+include("requirement_models/capacity_requirements.jl")
+include("requirement_models/hourly_matching.jl")
 # Objective Function #
 include("technology_models/technologies/common/objective_function/common_financial.jl")
 include("technology_models/technologies/common/objective_function/common_capital.jl")

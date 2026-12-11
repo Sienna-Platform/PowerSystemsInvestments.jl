@@ -6,9 +6,11 @@ Dates = "ade2ca70-3891-5945-98fb-dc099432e06a"
 HiGHS = "87dc4568-4c63-4d18-b0c0-bb2238e4078b"
 InfrastructureCoreOpenAPIModels = "1f5e1c8d-e0cc-4dbf-8c6d-f2a3d2ae70a8"
 InfrastructureOptimizationModels = "bed98974-b02a-5e2f-9ee0-a103f5c45069"
+InfrastructureOutputSchemas = "4c5cfe00-742f-4387-a1ed-0db451bc13e6"
 InfrastructureSystems = "2cd47ed4-ca9b-11e9-27f2-ab636a7671f1"
 InfrastructureTimeSeriesOpenAPIModels = "37a216c8-a490-47cf-89d7-db2cb9618199"
 JuMP = "4076af6c-e467-56ae-b986-b466b2749572"
+Logging = "56ddb016-857b-54e1-b83d-db4d58db5568"
 MathOptInterface = "b8f27783-ece8-5eb3-8dc8-9495eed66fee"
 OrderedCollections = "bac558e1-5e72-5ebc-8fee-abe8a469f55d"
 PowerCoreOpenAPIModels = "b7b40286-e793-417d-a9a0-b1583e4da1cb"
@@ -23,19 +25,27 @@ PowerSystemsInvestments = "bed98974-b02a-5e2f-9ee0-a103f5c450dd"
 PowerSystemsInvestmentsPortfolios = "bed98974-b02a-5e2f-9fe0-a103f8c450dd"
 PowerTableDataParser = "2b750c0e-0bff-11f1-9200-1befd75df6be"
 Revise = "295af30f-e4ad-537b-8983-00126c2a3abe"
+Statistics = "10745b16-79ce-11e8-11f9-7d13ad32a3b2"
 Test = "8dfed614-e22c-5e08-85e1-65c5234f0b40"
 TimeSeries = "9e3dc215-6440-5c97-bce1-76c03772f85e"
+Unitful = "1986cc42-f94f-5a68-af5c-568840ba703d"
 
 [sources]
+InfrastructureCoreOpenAPIModels = {path = "../../../OpenAPI/PowerOpenAPIModels/InfrastructureCoreOpenAPIModels.jl"}
 InfrastructureOptimizationModels = {rev = "main", url = "https://github.com/Sienna-Platform/InfrastructureOptimizationModels.jl.git"}
+InfrastructureOutputSchemas = {rev = "jd/outputs-network-factors", subdir = "InfrastructureOutputSchemas.jl", url = "https://github.com/Sienna-Platform/PowerAnalytics.jl"}
 InfrastructureSystems = {rev = "IS4", url = "https://github.com/Sienna-Platform/InfrastructureSystems.jl.git"}
+InfrastructureTimeSeriesOpenAPIModels = {path = "../../../OpenAPI/PowerOpenAPIModels/InfrastructureTimeSeriesOpenAPIModels.jl"}
+PowerCoreOpenAPIModels = {path = "../../../OpenAPI/PowerOpenAPIModels/PowerCoreOpenAPIModels.jl"}
 PowerFlowFileParser = {rev = "psy6", url = "https://github.com/Sienna-Platform/PowerFlowFileParser.jl.git"}
-PowerSystemCaseBuilder = {rev = "psy6", url = "https://github.com/Sienna-Platform/PowerSystemCaseBuilder.jl.git"}
+PowerInvestmentsOpenAPIModels = {path = "../../../OpenAPI/PowerOpenAPIModels/PowerInvestmentsOpenAPIModels.jl"}
+PowerOperationsOpenAPIModels = {path = "../../../OpenAPI/PowerOpenAPIModels/PowerOperationsOpenAPIModels.jl"}
+PowerSystemCaseBuilder = {rev = "psy6", url = "https://github.com/Sienna-Platform/PowerSystemCaseBuilder.jl"}
 PowerSystems = {rev = "psy6", url = "https://github.com/Sienna-Platform/PowerSystems.jl.git"}
 PowerSystemsInvestments = {path = ".."}
-PowerSystemsInvestmentsPortfolios = {rev = "psy6", url = "https://github.com/Sienna-Platform/PowerSystemsInvestmentsPortfolios.jl"}
+PowerSystemsInvestmentsPortfolios = {path = "../../PowerSystemsInvestmentsPortfolios.jl"}
 PowerTableDataParser = {rev = "psy6", url = "https://github.com/NLR-Sienna/PowerTableDataParser.jl.git"}
 
 [compat]
-OrderedCollections = "1"
-julia = "^1.6"
+OrderedCollections = "2"
+julia = "^1.11"

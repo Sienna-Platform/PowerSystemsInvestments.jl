@@ -19,7 +19,6 @@ function _set_model!(
     B <: OperationsTechnologyFormulation,
     C <: FeasibilityTechnologyFormulation,
 }
-    #key = Symbol(model)
     key = model
     if haskey(dict, key)
         @warn "Overwriting $(D) existing model"
@@ -64,6 +63,31 @@ get_feasibility_formulation(
     C <: FeasibilityTechnologyFormulation,
 } = C
 
+_supported_investment_formulations(::Type{<:PSIP.Technology}) = nothing
+_supported_operation_formulations(::Type{<:PSIP.Technology}) = nothing
+
+function _check_formulation(
+    ::Type{D},
+    ::Type{A},
+    supported_formulations,
+    formulation_kind::String,
+) where {D <: PSIP.Technology, A <: AbstractTechnologyFormulation}
+    isnothing(supported_formulations) && return
+    any(A <: formulation for formulation in supported_formulations) && return
+
+    supported_names = if isempty(supported_formulations)
+        "none"
+    else
+        join(nameof.(supported_formulations), ", ")
+    end
+
+    throw(
+        ArgumentError(
+            "$(nameof(A)) is currently not supported for $(nameof(D)). " *
+            "Supported $formulation_kind formulations: $supported_names.",
+        ),
+    )
+end
 """
 Default (empty) attributes for a technology model. Override per
 `(technology_type, investment, operations, feasibility)` formulation tuple where needed.
@@ -89,14 +113,13 @@ function TechnologyModel(
     B <: OperationsTechnologyFormulation,
     C <: FeasibilityTechnologyFormulation,
 }
+    _check_formulation(D, A, _supported_investment_formulations(D), "investment")
+    _check_formulation(D, B, _supported_operation_formulations(D), "operation")
+
     attributes_ = get_default_attributes(D, A, B, C)
     for (k, v) in attributes
         attributes_[k] = v
     end
 
-    # TODO: Implement check for technologies
-    #_check_technology_formulation(D, A, B, C)
-    # TODO: new is only defined for inner constructors, replace for now but we might want to reorganize this file later
-    #new{D, B, C}(use_slacks, duals, time_series_names, attributes_, nothing)
     return TechnologyModel{D, A, B, C}(use_slacks, duals, attributes_)
 end

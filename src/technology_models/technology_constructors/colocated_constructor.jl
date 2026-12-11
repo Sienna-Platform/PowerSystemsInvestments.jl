@@ -1,4 +1,3 @@
-## For Co-located Technologies: Supply + Storage ##
 function construct_technologies!(
     container::OptimizationContainer,
     p::PSIP.Portfolio,
@@ -16,13 +15,11 @@ function construct_technologies!(
 }
     devices = [PSIP.get_technology(T, p, n) for n in names]
 
-    # BuildCapacity variables
     add_variable!(container, BuildEnergyCapacity(), devices, B())
     add_variable!(container, BuildPowerCapacity(), devices, B())
     add_variable!(container, BuildSupplyCapacity(), devices, B())
     add_variable!(container, BuildInverterCapacity(), devices, B())
 
-    # CumulativeCapacity expressions
     add_expression!(
         container,
         p,
@@ -55,6 +52,9 @@ function construct_technologies!(
         devices,
         B(),
     )
+
+    add_expression!(container, CapitalCostExpression(), devices, B())
+    add_expression!(container, FixedOperationModelCost(), devices, B())
     return
 end
 
@@ -75,17 +75,14 @@ function construct_technologies!(
 }
     devices = [PSIP.get_technology(T, p, n) for n in names]
 
-    #ActivePowerVariables
     add_variable!(container, ActiveInPowerVariable(), devices, C())
     add_variable!(container, ActiveOutPowerVariable(), devices, C())
     add_variable!(container, ActivePowerChargeVariable(), devices, C())
     add_variable!(container, ActivePowerDischargeVariable(), devices, C())
     add_variable!(container, ActivePowerSupplyVariable(), devices, C())
 
-    # StateOfChargeVariable
     add_variable!(container, StateOfChargeVariable(), devices, C())
 
-    # EnergyBalance
     add_to_expression!(
         container,
         EnergyBalance(),
@@ -103,9 +100,9 @@ function construct_technologies!(
         transport_model,
     )
 
-    # WeightedEnergyGeneration
     add_expression!(container, WeightedEnergyGeneration(), devices, C())
 
+    add_expression!(container, VariableOMCost(), devices, C())
     return
 end
 
@@ -124,10 +121,6 @@ function construct_technologies!(
     D <: FeasibilityTechnologyFormulation,
     X <: TechnologyModel,
 }
-    devices = [PSIP.get_technology(T, p, n) for n in names]
-
-    # TODO: Decide if we want different variables or not for feasibility
-    error("Co-located is not supported for Feasibility yet")
     return
 end
 
@@ -148,16 +141,11 @@ function construct_technologies!(
 }
     devices = [PSIP.get_technology(T, p, n) for n in names]
 
-    # Capital Component of objective function
-    objective_function!(container, p, devices, B())
+    objective_function!(container, devices, B())
 
-    # Add objective function from container to JuMP model
-    update_objective_function!(container)
-
-    # Capacity constraints
     add_constraints!(
         container,
-        MaximumCumulativePowerCapacity(),
+        CumulativePowerCapacityLimit(),
         CumulativePowerCapacity(),
         devices,
         B(),
@@ -165,7 +153,7 @@ function construct_technologies!(
 
     add_constraints!(
         container,
-        MaximumCumulativeEnergyCapacity(),
+        CumulativeEnergyCapacityLimit(),
         CumulativeEnergyCapacity(),
         devices,
         B(),
@@ -173,7 +161,7 @@ function construct_technologies!(
 
     add_constraints!(
         container,
-        MaximumCumulativeSupplyCapacity(),
+        CumulativeSupplyCapacityLimit(),
         CumulativeSupplyCapacity(),
         devices,
         B(),
@@ -181,7 +169,7 @@ function construct_technologies!(
 
     add_constraints!(
         container,
-        MaximumCumulativeInverterCapacity(),
+        CumulativeInverterCapacityLimit(),
         CumulativeInverterCapacity(),
         devices,
         B(),
@@ -208,13 +196,8 @@ function construct_technologies!(
 }
     devices = [PSIP.get_technology(T, p, n) for n in names]
 
-    # Operations Component of objective function
-    objective_function!(container, p, devices, C())
+    objective_function!(container, devices, C())
 
-    # Add objective function from container to JuMP model
-    update_objective_function!(container)
-
-    # Dispatch input power constraint
     add_constraints!(
         container,
         InputActivePowerVariableLimitsConstraint(),
@@ -225,7 +208,6 @@ function construct_technologies!(
         tech_model_vector,
     )
 
-    # Dispatch output power constraint
     add_constraints!(
         container,
         OutputActivePowerVariableLimitsConstraint(),
@@ -236,8 +218,6 @@ function construct_technologies!(
         tech_model_vector,
     )
 
-    ### Storage ###
-    # Dispatch discharge power constraint
     add_constraints!(
         container,
         ActivePowerDischargeVariableLimitsConstraint(),
@@ -248,7 +228,6 @@ function construct_technologies!(
         tech_model_vector,
     )
 
-    # Dispatch charge power constraint
     add_constraints!(
         container,
         ActivePowerChargeVariableLimitsConstraint(),
@@ -259,7 +238,6 @@ function construct_technologies!(
         tech_model_vector,
     )
 
-    # Energy storage constraint
     add_constraints!(
         container,
         StateOfChargeLimitsConstraint(),
@@ -270,7 +248,6 @@ function construct_technologies!(
         tech_model_vector,
     )
 
-    #State of charge constraint
     add_constraints!(
         container,
         EnergyBalanceConstraint(),
@@ -279,7 +256,6 @@ function construct_technologies!(
         C(),
     )
 
-    ##### Supply #####
     add_constraints!(
         container,
         ActivePowerSupplyVariableLimitsConstraint(),
@@ -289,7 +265,6 @@ function construct_technologies!(
         C(),
         tech_model_vector,
     )
-    ##### Co-located balance ####
     add_constraints!(container, ColocatedInternalBalanceConstraint(), devices, C())
     return
 end
@@ -309,9 +284,5 @@ function construct_technologies!(
     D <: FeasibilityTechnologyFormulation,
     X <: TechnologyModel,
 }
-    devices = [PSIP.get_technology(T, p, n) for n in names]
-
-    # TODO: Feasibility models
-    error("Feasibility models not supported with colocated technologies")
     return
 end

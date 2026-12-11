@@ -5,8 +5,76 @@ using Statistics
 using InfrastructureSystems
 using TimeSeries
 using Dates
+using Unitful
 const PSIP = PowerSystemsInvestmentsPortfolios
 const IS = InfrastructureSystems
+const PSY = PowerSystems
+
+# Zones and nodes are PowerSystems topology in the portfolio's base system
+test_zone(name) = PSY.Area(; input_basis=u"CU", name=name, base_power=100.0)
+
+test_node(name, number; bus_type=PSY.ACBusTypes.PQ) = PSY.ACBus(;
+    input_basis=u"CU",
+    number=number,
+    name=name,
+    available=true,
+    bustype=bus_type,
+    angle=0.0,
+    magnitude=1.0,
+    voltage_limits=(min=0.9, max=1.1),
+    base_voltage=230.0,
+)
+
+function thermal_test_model(
+    operation_formulation;
+    operation_cost=nothing,
+    time_limits=nothing,
+    ramp_limits=nothing,
+    min_generation_fraction=nothing,
+)
+    p_5bus, op_days = test_2_zone_portfolio()
+    thermal_type = PSIP.SupplyTechnology{PSY.ThermalStandard}
+    thermal = PSIP.get_technology(thermal_type, p_5bus, "expensive_thermal")
+    !isnothing(operation_cost) && PSIP.set_operation_costs!(thermal, operation_cost)
+    !isnothing(time_limits) && PSIP.set_time_limits!(thermal, time_limits)
+    !isnothing(ramp_limits) && PSIP.set_ramp_limits!(thermal, ramp_limits)
+    !isnothing(min_generation_fraction) &&
+        PSIP.set_min_generation_fraction!(thermal, min_generation_fraction)
+
+    periods = [
+        (Date(Month(1), Year(2030)), Date(Month(12), Year(2034))),
+        (Date(Month(1), Year(2035)), Date(Month(12), Year(2039))),
+    ]
+    template = InvestmentModelTemplate(
+        DiscountedCashFlow(Year(2025), periods),
+        OperationalRepresentativeDays(op_days, [365, 365]),
+        RepresentativePeriods(Vector{Vector{DateTime}}()),
+        TransportModel(SingleRegionBalanceModel),
+    )
+    set_technology_model!(
+        template,
+        ["demand1"],
+        PSIP.ProjectedDemand{PSY.PowerLoad},
+        StaticLoadInvestment,
+        BasicDispatch,
+        BasicDispatchFeasibility,
+    )
+    set_technology_model!(
+        template,
+        ["cheap_thermal", "expensive_thermal"],
+        thermal_type,
+        ContinuousInvestment,
+        operation_formulation,
+        BasicDispatchFeasibility,
+    )
+    return DecisionModel{SingleInstanceSolve}(
+        template,
+        p_5bus;
+        optimizer=HiGHS.Optimizer,
+        system_to_file=false,
+        store_variable_names=true,
+    )
+end
 
 function test_2_zone_portfolio()
     ########################
@@ -25,9 +93,9 @@ function test_2_zone_portfolio()
     ###### Zones ######
     ###################
 
-    z1 = LoadZone("Zone_1", 0.0, 0.0)
+    z1 = test_zone("Zone_1")
 
-    z2 = LoadZone("Zone_2", 0.0, 0.0)
+    z2 = test_zone("Zone_2")
 
     ###################
     ### Time Series ###
@@ -89,18 +157,16 @@ function test_2_zone_portfolio()
 
     ts_th_cheap_inv_capex = SingleTimeSeries(
         "inv_capex",
-        TimeArray(tstamp_inv, [1.0, coal_igcc_capex / coal_igcc_capex_2035]),
+        TimeArray(tstamp_inv, [1.0, coal_igcc_capex_2035 / coal_igcc_capex]),
     )
     ts_th_exp_inv_capex = SingleTimeSeries(
         "inv_capex",
-        TimeArray(tstamp_inv, [1.0, coal_new_capex / coal_new_capex_2035]),
+        TimeArray(tstamp_inv, [1.0, coal_new_capex_2035 / coal_new_capex]),
     )
 
     t_th = SupplyTechnology{ThermalStandard}(;
         prime_mover_type=PrimeMovers.ST,
-        capital_costs=PSIP.CapitalCost(;
-            capital_cost=LinearCurve(coal_igcc_capex * 1000.0),
-        ),
+        capital_costs=PSIP.CapitalCost(LinearCurve(coal_igcc_capex * 1000.0), 0.0),
         available=true,
         name="cheap_thermal",
         fuel=[ThermalFuels.COAL],
@@ -110,8 +176,9 @@ function test_2_zone_portfolio()
             fixed=0.0,
             start_up=0.0,
             shut_down=0.0,
-        ),#LinearCurve(0.0),
+        ),
         capacity_limits=(min=0.0, max=1e8),
+        outage_factor=(planned=0.0, forced=0.08),
         region=[z1],
         unit_size=250.0,
         financial_data=tech_financials(),
@@ -119,9 +186,7 @@ function test_2_zone_portfolio()
 
     t_th_mid = SupplyTechnology{ThermalStandard}(;
         prime_mover_type=PrimeMovers.ST,
-        capital_costs=PSIP.CapitalCost(;
-            capital_cost=LinearCurve(coal_igcc_capex * 1000.0),
-        ),
+        capital_costs=PSIP.CapitalCost(LinearCurve(coal_igcc_capex * 1000.0), 0.0),
         available=true,
         name="mid_thermal",
         fuel=[ThermalFuels.COAL],
@@ -131,8 +196,9 @@ function test_2_zone_portfolio()
             fixed=0.0,
             start_up=0.0,
             shut_down=0.0,
-        ),#LinearCurve(0.0),
+        ),
         capacity_limits=(min=0.0, max=1e8),
+        outage_factor=(planned=0.0, forced=0.08),
         region=[z2],
         unit_size=250.0,
         financial_data=tech_financials(),
@@ -140,7 +206,7 @@ function test_2_zone_portfolio()
 
     t_th_exp = SupplyTechnology{ThermalStandard}(;
         prime_mover_type=PrimeMovers.ST,
-        capital_costs=PSIP.CapitalCost(; capital_cost=LinearCurve(coal_new_capex * 1000.0)),
+        capital_costs=PSIP.CapitalCost(LinearCurve(coal_new_capex * 1000.0), 0.0),
         available=true,
         name="expensive_thermal",
         fuel=[ThermalFuels.COAL],
@@ -152,6 +218,7 @@ function test_2_zone_portfolio()
             shut_down=0.0,
         ),
         capacity_limits=(min=0.0, max=1e8),
+        outage_factor=(planned=0.0, forced=0.05),
         region=[z1],
         unit_size=75.0,
         financial_data=tech_financials(),
@@ -173,7 +240,7 @@ function test_2_zone_portfolio()
 
     # From Conservative 2024-ABT CAPEX: year 2030 for Wind Class 4 Technology 1
     wind_capex = 1577.392 # $/kW
-    wind_capex_2035 = 1522.152 #
+    wind_capex_2035 = 1522.152
 
     ts_wind_2030 = zeros(length(tstamp_2030_ops))
     ts_wind_2035 = zeros(length(tstamp_2030_ops))
@@ -192,7 +259,6 @@ function test_2_zone_portfolio()
     ts_wind_2030_data = ts_wind_2030 / initial_cap_wind
     ts_wind_2035_data = ts_wind_2035 / initial_cap_wind
 
-    #ts_wind = SingleTimeSeries("ops_variable_cap_factor", TimeArray(tstamp_ops, vcat(ts_wind_2030, ts_wind_2035)))
     ts_wind_2030 = SingleTimeSeries(;
         data=TimeArray(tstamp_2030_ops, ts_wind_2030_data),
         name="ops_variable_cap_factor",
@@ -204,12 +270,12 @@ function test_2_zone_portfolio()
 
     ts_wind_inv_capex = SingleTimeSeries(
         "inv_capex",
-        TimeArray(tstamp_inv, [1.0, wind_capex / wind_capex_2035]),
+        TimeArray(tstamp_inv, [1.0, wind_capex_2035 / wind_capex]),
     )
 
     t_re = SupplyTechnology{RenewableDispatch}(;
         prime_mover_type=PrimeMovers.WT,
-        capital_costs=PSIP.CapitalCost(; capital_cost=LinearCurve(wind_capex * 1000.0)), # to $/MW
+        capital_costs=PSIP.CapitalCost(LinearCurve(wind_capex * 1000.0), 0.0), # to $/MW
         available=true,
         name="wind",
         fuel=[ThermalFuels.OTHER],
@@ -221,6 +287,7 @@ function test_2_zone_portfolio()
             shut_down=0.0,
         ),
         capacity_limits=(min=0.0, max=1e8),
+        outage_factor=(planned=0.0, forced=0.08),
         region=[z2],
         financial_data=tech_financials(),
     )
@@ -230,7 +297,7 @@ function test_2_zone_portfolio()
     ########################
 
     stor_kw_capex = 1343.15 #$/kW
-    stor_kwh_capex = 745.25 #$/kW
+    stor_kwh_capex = 745.25 # $/kWh
     t_stor = StorageTechnology{EnergyReservoirStorage}(;
         name="test_storage",
         region=[z1],
@@ -238,11 +305,13 @@ function test_2_zone_portfolio()
         capacity_limits_discharge=(min=0.0, max=300.0),
         capacity_limits_energy=(min=0.0, max=1000.0),
         power_systems_type="EnergyReservoirStorage",
-        prime_mover_type=PrimeMovers.BT,
+        prime_mover_type=PrimeMovers.BA,
         available=true,
-        capital_costs=StorageCapitalCost(;
+        capital_costs=PSIP.StorageCapitalCost(
+            charge_capital_cost=LinearCurve(0.0),
             discharge_capital_cost=LinearCurve(stor_kw_capex * 1000),
             energy_capital_cost=LinearCurve(stor_kwh_capex * 1000),
+            interconnection_cost=0.0,
         ),
         operation_costs=StorageCost(
             charge_variable_cost=CostCurve(LinearCurve(0.0)),
@@ -276,26 +345,35 @@ function test_2_zone_portfolio()
         end
     end
 
-    # Data added in MW
-    ts_demand_2030 =
-        SingleTimeSeries("ops_demand", TimeArray(tstamp_2030_ops, ts_load_2030))
-    ts_demand_2035 =
-        SingleTimeSeries("ops_demand", TimeArray(tstamp_2035_ops, ts_load_2035))
+    # Demand is normalized to its peak (MW)
+    peak_load = max(maximum(ts_load_2030), maximum(ts_load_2035))
+    ts_demand_2030 = SingleTimeSeries(
+        "ops_demand",
+        TimeArray(tstamp_2030_ops, ts_load_2030 ./ peak_load),
+    )
+    ts_demand_2035 = SingleTimeSeries(
+        "ops_demand",
+        TimeArray(tstamp_2035_ops, ts_load_2035 ./ peak_load),
+    )
 
-    t_demand1 = DemandRequirement{PowerLoad}(
+    t_demand1 = ProjectedDemand{PowerLoad}(
+        financial_data=tech_financials(),
         name="demand1",
         available=true,
         power_systems_type="PowerLoad",
         region=[z1],
-        value_of_lost_load=0.0,
+        peak_demand_mw=peak_load,
+        conformity=PSY.LoadConformity.NON_CONFORMING,
     )
 
-    t_demand2 = DemandRequirement{PowerLoad}(
+    t_demand2 = ProjectedDemand{PowerLoad}(
+        financial_data=tech_financials(),
         name="demand2",
         available=true,
         power_systems_type="PowerLoad",
         region=[z2],
-        value_of_lost_load=0.0,
+        peak_demand_mw=peak_load,
+        conformity=PSY.LoadConformity.NON_CONFORMING,
     )
 
     ###################################
@@ -304,7 +382,7 @@ function test_2_zone_portfolio()
 
     # From Conservative 2024-ABT CAPEX: year 2024 for Utility PV Class 4 
     pv_capex = 1575.766 # $/kW
-    pv_capex_2035 = 1189.247 #
+    pv_capex_2035 = 1189.247
     ts_solar = zeros(24)
     ts_solar[9] = 0.1
     ts_solar[10] = 0.4
@@ -391,7 +469,7 @@ function test_2_zone_portfolio()
         end_region=z2,
         capacity_limits=(min=0, max=1000),
         line_loss=0.05,
-        capital_costs=PSIP.CapitalCost(; capital_cost=LinearCurve(5000.0)),
+        capital_costs=PSIP.CapitalCost(LinearCurve(5000.0), 0.0),
         available=true,
         power_systems_type="TransportTechnology",
         financial_data=tech_financials(),
@@ -403,8 +481,8 @@ function test_2_zone_portfolio()
     p_5bus = Portfolio()
     PSIP.set_name!(p_5bus, "test")
 
-    add_region!(p_5bus, z1)
-    add_region!(p_5bus, z2)
+    add_topology!(p_5bus, z1)
+    add_topology!(p_5bus, z2)
     add_technology!(p_5bus, t_th)
     add_technology!(p_5bus, t_re)
     add_technology!(p_5bus, t_th_exp)
@@ -502,7 +580,7 @@ function test_hydro_portfolio()
         ),
     )
 
-    z1 = LoadZone("Zone_1", 0.0, 0.0)
+    z1 = test_zone("Zone_1")
 
     hydro_budget_vals = fill(0.5, 24)
     ts_hydro_budget_2030 = SingleTimeSeries(;
@@ -516,7 +594,7 @@ function test_hydro_portfolio()
 
     t_hydro = SupplyTechnology{HydroDispatch}(;
         prime_mover_type=PrimeMovers.HY,
-        capital_costs=PSIP.CapitalCost(; capital_cost=LinearCurve(2000.0 * 1000.0)),
+        capital_costs=PSIP.CapitalCost(LinearCurve(2000.0 * 1000.0), 0.0),
         available=true,
         name="hydro",
         fuel=[ThermalFuels.OTHER],
@@ -528,27 +606,31 @@ function test_hydro_portfolio()
             shut_down=0.0,
         ),
         capacity_limits=(min=0.0, max=500.0),
+        outage_factor=(planned=0.0, forced=0.05),
         region=[z1],
         unit_size=50.0,
         financial_data=tech_financials(),
     )
 
+    # Demand is normalized to its peak (MW)
     ts_demand_2030 =
-        SingleTimeSeries("ops_demand", TimeArray(tstamp_2030_ops, fill(100.0, 24)))
+        SingleTimeSeries("ops_demand", TimeArray(tstamp_2030_ops, fill(100.0 / 120.0, 24)))
     ts_demand_2035 =
-        SingleTimeSeries("ops_demand", TimeArray(tstamp_2035_ops, fill(120.0, 24)))
+        SingleTimeSeries("ops_demand", TimeArray(tstamp_2035_ops, fill(1.0, 24)))
 
-    t_demand = DemandRequirement{PowerLoad}(
+    t_demand = ProjectedDemand{PowerLoad}(
+        financial_data=tech_financials(),
         name="demand",
         available=true,
         power_systems_type="PowerLoad",
         region=[z1],
-        value_of_lost_load=0.0,
+        peak_demand_mw=120.0,
+        conformity=PSY.LoadConformity.NON_CONFORMING,
     )
 
     p = Portfolio()
     PSIP.set_name!(p, "hydro_test")
-    add_region!(p, z1)
+    add_topology!(p, z1)
     add_technology!(p, t_hydro)
     add_technology!(p, t_demand)
 
@@ -610,7 +692,7 @@ function test_hydro_basic_dispatch_portfolio()
         ),
     )
 
-    z1 = LoadZone("Zone_1", 0.0, 0.0)
+    z1 = test_zone("Zone_1")
 
     # Flat 80% cap factor — well within capacity limits so model is always feasible
     cap_factor_vals = fill(0.8, 24)
@@ -625,7 +707,7 @@ function test_hydro_basic_dispatch_portfolio()
 
     t_hydro = SupplyTechnology{HydroDispatch}(;
         prime_mover_type=PrimeMovers.HY,
-        capital_costs=PSIP.CapitalCost(; capital_cost=LinearCurve(2000.0 * 1000.0)),
+        capital_costs=PSIP.CapitalCost(LinearCurve(2000.0 * 1000.0), 0.0),
         available=true,
         name="hydro",
         fuel=[ThermalFuels.OTHER],
@@ -637,27 +719,31 @@ function test_hydro_basic_dispatch_portfolio()
             shut_down=0.0,
         ),
         capacity_limits=(min=0.0, max=500.0),
+        outage_factor=(planned=0.0, forced=0.05),
         region=[z1],
         unit_size=50.0,
         financial_data=tech_financials(),
     )
 
+    # Demand is normalized to its peak (MW)
     ts_demand_2030 =
-        SingleTimeSeries("ops_demand", TimeArray(tstamp_2030_ops, fill(100.0, 24)))
+        SingleTimeSeries("ops_demand", TimeArray(tstamp_2030_ops, fill(100.0 / 120.0, 24)))
     ts_demand_2035 =
-        SingleTimeSeries("ops_demand", TimeArray(tstamp_2035_ops, fill(120.0, 24)))
+        SingleTimeSeries("ops_demand", TimeArray(tstamp_2035_ops, fill(1.0, 24)))
 
-    t_demand = DemandRequirement{PowerLoad}(
+    t_demand = ProjectedDemand{PowerLoad}(
+        financial_data=tech_financials(),
         name="demand",
         available=true,
         power_systems_type="PowerLoad",
         region=[z1],
-        value_of_lost_load=0.0,
+        peak_demand_mw=120.0,
+        conformity=PSY.LoadConformity.NON_CONFORMING,
     )
 
     p = Portfolio()
     PSIP.set_name!(p, "hydro_basic_dispatch_test")
-    add_region!(p, z1)
+    add_topology!(p, z1)
     add_technology!(p, t_hydro)
     add_technology!(p, t_demand)
 
@@ -719,7 +805,7 @@ function test_constrained_hydro_portfolio()
         ),
     )
 
-    z1 = LoadZone("Zone_1", 0.0, 0.0)
+    z1 = test_zone("Zone_1")
 
     hydro_budget_vals = fill(0.05, 24)
     ts_hydro_budget_2030 = SingleTimeSeries(;
@@ -733,7 +819,7 @@ function test_constrained_hydro_portfolio()
 
     t_hydro = SupplyTechnology{HydroDispatch}(;
         prime_mover_type=PrimeMovers.HY,
-        capital_costs=PSIP.CapitalCost(; capital_cost=LinearCurve(2000.0 * 1000.0)),
+        capital_costs=PSIP.CapitalCost(LinearCurve(2000.0 * 1000.0), 0.0),
         available=true,
         name="hydro",
         fuel=[ThermalFuels.OTHER],
@@ -745,6 +831,7 @@ function test_constrained_hydro_portfolio()
             shut_down=0.0,
         ),
         capacity_limits=(min=0.0, max=500.0),
+        outage_factor=(planned=0.0, forced=0.05),
         region=[z1],
         unit_size=50.0,
         financial_data=tech_financials(),
@@ -752,7 +839,7 @@ function test_constrained_hydro_portfolio()
 
     t_thermal = SupplyTechnology{ThermalStandard}(;
         prime_mover_type=PrimeMovers.ST,
-        capital_costs=PSIP.CapitalCost(; capital_cost=LinearCurve(3000.0 * 1000.0)),
+        capital_costs=PSIP.CapitalCost(LinearCurve(3000.0 * 1000.0), 0.0),
         available=true,
         name="backup_thermal",
         fuel=[ThermalFuels.COAL],
@@ -764,27 +851,31 @@ function test_constrained_hydro_portfolio()
             shut_down=0.0,
         ),
         capacity_limits=(min=0.0, max=1e8),
+        outage_factor=(planned=0.0, forced=0.05),
         region=[z1],
         unit_size=100.0,
         financial_data=tech_financials(),
     )
 
+    # Demand is normalized to its peak (MW)
     ts_demand_2030 =
-        SingleTimeSeries("ops_demand", TimeArray(tstamp_2030_ops, fill(100.0, 24)))
+        SingleTimeSeries("ops_demand", TimeArray(tstamp_2030_ops, fill(1.0, 24)))
     ts_demand_2035 =
-        SingleTimeSeries("ops_demand", TimeArray(tstamp_2035_ops, fill(100.0, 24)))
+        SingleTimeSeries("ops_demand", TimeArray(tstamp_2035_ops, fill(1.0, 24)))
 
-    t_demand = DemandRequirement{PowerLoad}(
+    t_demand = ProjectedDemand{PowerLoad}(
+        financial_data=tech_financials(),
         name="demand",
         available=true,
         power_systems_type="PowerLoad",
         region=[z1],
-        value_of_lost_load=0.0,
+        peak_demand_mw=100.0,
+        conformity=PSY.LoadConformity.NON_CONFORMING,
     )
 
     p = Portfolio()
     PSIP.set_name!(p, "hydro_constrained_test")
-    add_region!(p, z1)
+    add_topology!(p, z1)
     add_technology!(p, t_hydro)
     add_technology!(p, t_thermal)
     add_technology!(p, t_demand)

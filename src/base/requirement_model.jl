@@ -1,6 +1,24 @@
 """
 Establishes the model for a particular requirement (policy) specified by type and
-formulation. Mirrors `ServiceModel` in PowerSimulations.jl and `TechnologyModel`.
+formulation. Mirrors `ServiceModel` in PowerSimulations.jl and `TechnologyModel`
+in this package.
+
+# Arguments
+
+  - `::Type{D}`: A `PSIP.Requirement` subtype (e.g. `PSIP.EnergyShareRequirements`)
+  - `::Type{B}`: A `RequirementFormulation` subtype (e.g. `RequirementEnergyShare`)
+  - `use_slacks`: adds a `RequirementSlackVariable` to each requirement's constraint, priced
+    in the objective at the `"slack_penalty"` attribute per unit of shortfall (default
+    `REQUIREMENT_SLACK_PENALTY`, or `CAPACITY_REQUIREMENT_SLACK_PENALTY` per MW-year for
+    capacity requirements)
+  - `duals`: constraint types whose duals are stored with the results, e.g.
+    `[EnergyShareRequirementConstraint]`
+
+# Example
+
+```julia
+requirement = RequirementModel(PSIP.EnergyShareRequirements, RequirementEnergyShare)
+```
 """
 mutable struct RequirementModel{
     D <: IS.InfrastructureSystemsComponent,
@@ -32,13 +50,39 @@ get_default_attributes(
     ::Type{<:RequirementFormulation},
 ) = Dict{String, Any}()
 
+_supported_requirement_formulations(::Type{<:PSIP.Requirement}) = ()
+_supports_slacks(::Type{<:RequirementFormulation}) = true
+
+function _check_requirement_formulation(
+    ::Type{D},
+    ::Type{B},
+) where {D <: PSIP.Requirement, B <: RequirementFormulation}
+    supported_formulations = _supported_requirement_formulations(D)
+    any(B <: formulation for formulation in supported_formulations) && return
+    supported_names = if isempty(supported_formulations)
+        "none"
+    else
+        join(nameof.(supported_formulations), ", ")
+    end
+    throw(
+        ArgumentError(
+            "$(nameof(B)) is not a formulation of $(nameof(D)). " *
+            "Supported requirement formulations: $supported_names.",
+        ),
+    )
+end
+
 function RequirementModel(
     ::Type{D},
     ::Type{B};
     use_slacks=false,
     duals=Vector{DataType}(),
     attributes=Dict{String, Any}(),
-) where {D <: IS.InfrastructureSystemsComponent, B <: RequirementFormulation}
+) where {D <: PSIP.Requirement, B <: RequirementFormulation}
+    _check_requirement_formulation(D, B)
+    if use_slacks && !_supports_slacks(B)
+        throw(ArgumentError("$(nameof(B)) has no constraint to add slacks to."))
+    end
     attributes_ = get_default_attributes(D, B)
     for (k, v) in attributes
         attributes_[k] = v

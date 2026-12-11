@@ -1,0 +1,396 @@
+# "expensive_thermal" has a minimum output of 0.35 and, unless given, minimum up and down
+# times of 3 and 2 hours.
+function _commitment_test_model(
+    operation_cost=nothing;
+    time_limits=(up=3.0u"hr", down=2.0u"hr"),
+    kwargs...,
+)
+    return thermal_test_model(
+        ContinuousThermalCommitment;
+        operation_cost=operation_cost,
+        time_limits=time_limits,
+        min_generation_fraction=0.35,
+        kwargs...,
+    )
+end
+
+@testset "Thermal commitment constraints" begin
+    thermal_type = PSIP.SupplyTechnology{PSY.ThermalStandard}
+    name = "expensive_thermal"
+    m = _commitment_test_model(; ramp_limits=(up=0.3u"MW/hr", down=0.4u"MW/hr"))
+    thermal = PSIP.get_technology(thermal_type, PSIN.get_portfolio(m), name)
+    forced_outage = PSIP.get_outage_factor(thermal).forced
+    @test forced_outage > 0.0
+
+    @test build!(m; output_dir=mktempdir(; cleanup=true)) == IOM.ModelBuildStatus.BUILT
+
+    container = PSIN.get_optimization_container(m)
+    meta = string(ContinuousThermalCommitment)
+    variable(variable_type) =
+        PSIN.get_variable(container, variable_type, thermal_type, meta)
+    constraint(constraint_type, constraint_meta=meta) =
+        PSIN.get_constraint(container, constraint_type, thermal_type, constraint_meta)
+    dispatch = variable(PSIN.ActivePowerVariable())
+    committed = variable(PSIN.CommittedCapacityVariable())
+    start_up = variable(PSIN.StartUpCapacityVariable())
+    shut_down = variable(PSIN.ShutDownCapacityVariable())
+    build = PSIN.get_variable(
+        container,
+        PSIN.BuildCapacity(),
+        thermal_type,
+        "ContinuousInvestment",
+    )
+    coefficient = JuMP.normalized_coefficient
+
+    dispatch_limit = constraint(PSIN.ActivePowerLimitsConstraint())
+    @test coefficient(dispatch_limit[name, 5], dispatch[name, 5]) == 1.0
+    @test coefficient(dispatch_limit[name, 5], committed[name, 5]) == -1.0
+    min_dispatch_limit = constraint(PSIN.ActivePowerLimitsConstraint(), "$(meta)_lb")
+    @test coefficient(min_dispatch_limit[name, 5], dispatch[name, 5]) == 1.0
+    @test coefficient(min_dispatch_limit[name, 5], committed[name, 5]) ≈ -0.35
+    @test coefficient(
+        min_dispatch_limit["cheap_thermal", 5],
+        committed["cheap_thermal", 5],
+    ) == 0.0
+    tracking = constraint(PSIN.CommittedCapacityTrackingConstraint())
+    @test coefficient(tracking[name, 5], committed[name, 4]) == -1.0
+    @test coefficient(tracking[name, 5], start_up[name, 5]) == -1.0
+    @test coefficient(tracking[name, 5], shut_down[name, 5]) == 1.0
+    @test coefficient(tracking[name, 1], committed[name, 24]) == -1.0
+    @test coefficient(tracking[name, 25], committed[name, 48]) == -1.0
+    @test coefficient(tracking[name, 25], committed[name, 24]) == 0.0
+
+    min_up = constraint(PSIN.MinimumUpTimeConstraint())
+    for t in (10, 9, 8)
+        @test coefficient(min_up[name, 10], start_up[name, t]) == -1.0
+    end
+    @test coefficient(min_up[name, 10], start_up[name, 7]) == 0.0
+    for t in (1, 24, 23)
+        @test coefficient(min_up[name, 1], start_up[name, t]) == -1.0
+    end
+    @test coefficient(min_up[name, 1], start_up[name, 22]) == 0.0
+
+    min_down = constraint(PSIN.MinimumDownTimeConstraint())
+    @test coefficient(min_down[name, 1], shut_down[name, 1]) == 1.0
+    @test coefficient(min_down[name, 1], shut_down[name, 24]) == 1.0
+    @test coefficient(min_down[name, 1], shut_down[name, 23]) == 0.0
+    @test coefficient(min_down[name, 1], build[name, 1]) ≈ -(1.0 - forced_outage)
+    @test coefficient(min_down[name, 30], build[name, 2]) ≈ -(1.0 - forced_outage)
+
+    @test coefficient(min_up["cheap_thermal", 10], start_up["cheap_thermal", 10]) == -1.0
+    @test coefficient(min_up["cheap_thermal", 10], start_up["cheap_thermal", 9]) == 0.0
+
+    # Up:   P[t] - P[t-1] <= 0.3 (u - v) + max(0.35, 0.3) v - 0.35 w
+    # Down: P[t-1] - P[t] <= 0.4 (u - v) + max(0.35, 0.4) w - 0.35 v
+    ramp_up = constraint(PSIN.RampRateConstraint(), "$(meta)_up")
+    ramp_down = constraint(PSIN.RampRateConstraint(), "$(meta)_dn")
+    @test coefficient(ramp_up[name, 1], dispatch[name, 1]) == 1.0
+    @test coefficient(ramp_up[name, 1], dispatch[name, 24]) == -1.0
+    @test coefficient(ramp_up[name, 1], committed[name, 1]) ≈ -0.3
+    @test coefficient(ramp_up[name, 1], start_up[name, 1]) ≈ 0.3 - 0.35
+    @test coefficient(ramp_up[name, 1], shut_down[name, 1]) ≈ 0.35
+    @test coefficient(ramp_down[name, 1], dispatch[name, 24]) == 1.0
+    @test coefficient(ramp_down[name, 1], dispatch[name, 1]) == -1.0
+    @test coefficient(ramp_down[name, 1], committed[name, 1]) ≈ -0.4
+    @test coefficient(ramp_down[name, 1], start_up[name, 1]) ≈ 0.4 + 0.35
+    @test coefficient(ramp_down[name, 1], shut_down[name, 1]) ≈ -0.4
+
+    @test coefficient(ramp_up["cheap_thermal", 1], committed["cheap_thermal", 1]) ≈ -1.0
+    @test coefficient(ramp_up["cheap_thermal", 1], start_up["cheap_thermal", 1]) == 0.0
+    @test coefficient(ramp_up["cheap_thermal", 1], shut_down["cheap_thermal", 1]) == 0.0
+
+    @test solve!(m) == PSIN.RunStatus.SUCCESSFULLY_FINALIZED
+
+    values(variable_type) =
+        sort!(
+            filter(
+                r -> r.name == name,
+                read_variable(m, PSIN.VariableKey(variable_type, thermal_type, meta)),
+            ),
+            :time_index,
+        ).value
+    dispatch_values = values(PSIN.ActivePowerVariable)
+    committed_values = values(PSIN.CommittedCapacityVariable)
+    tol = 1e-4
+    @test all(dispatch_values .<= committed_values .+ tol)
+    @test all(dispatch_values .>= 0.35 .* committed_values .- tol)
+end
+
+# Objective and solution of a single region model where both thermal technologies use the
+# commitment formulation with the given ramp limits and start-up cost ($/MW)
+function _ramp_test_solution(ramp_limits, start_up_cost)
+    thermal_type = PSIP.SupplyTechnology{PSY.ThermalStandard}
+    p_5bus, op_days = test_2_zone_portfolio()
+    for name in ("cheap_thermal", "expensive_thermal")
+        thermal = PSIP.get_technology(thermal_type, p_5bus, name)
+        PSIP.set_ramp_limits!(thermal, map(x -> x * u"MW/hr", ramp_limits))
+        PSIP.set_min_generation_fraction!(thermal, 0.35)
+        cost = PSIP.get_operation_costs(thermal, u"NU")
+        PSIP.set_operation_costs!(
+            thermal,
+            ThermalGenerationCost(;
+                variable_operation_cost=PSY.get_variable_operation_cost(cost),
+                fixed=PSY.get_fixed(cost),
+                start_up=start_up_cost,
+                shut_down=0.0,
+            ),
+        )
+    end
+    periods = [
+        (Date(Month(1), Year(2030)), Date(Month(12), Year(2034))),
+        (Date(Month(1), Year(2035)), Date(Month(12), Year(2039))),
+    ]
+    template = InvestmentModelTemplate(
+        DiscountedCashFlow(Year(2025), periods),
+        OperationalRepresentativeDays(op_days, [365, 365]),
+        RepresentativePeriods(Vector{Vector{DateTime}}()),
+        TransportModel(SingleRegionBalanceModel),
+    )
+    set_technology_model!(
+        template,
+        ["demand1"],
+        PSIP.ProjectedDemand{PSY.PowerLoad},
+        StaticLoadInvestment,
+        BasicDispatch,
+        BasicDispatchFeasibility,
+    )
+    set_technology_model!(
+        template,
+        ["cheap_thermal", "expensive_thermal"],
+        thermal_type,
+        ContinuousInvestment,
+        ContinuousThermalCommitment,
+        BasicDispatchFeasibility,
+    )
+    m = DecisionModel{SingleInstanceSolve}(
+        template,
+        p_5bus;
+        optimizer=HiGHS.Optimizer,
+        system_to_file=false,
+    )
+    @test build!(m; output_dir=mktempdir(; cleanup=true)) == IOM.ModelBuildStatus.BUILT
+    @test solve!(m) == PSIN.RunStatus.SUCCESSFULLY_FINALIZED
+    container = PSIN.get_optimization_container(m)
+    meta = string(ContinuousThermalCommitment)
+    values(variable_type) =
+        JuMP.value.(PSIN.get_variable(container, variable_type, thermal_type, meta).data)
+    return (
+        objective=JuMP.objective_value(PSIN.get_jump_model(container)),
+        time_mapping=IOM.get_time_mapping(container),
+        dispatch=values(PSIN.ActivePowerVariable()),
+        committed=values(PSIN.CommittedCapacityVariable()),
+        start_up=values(PSIN.StartUpCapacityVariable()),
+        shut_down=values(PSIN.ShutDownCapacityVariable()),
+    )
+end
+
+@testset "Thermal ramp limits bind" begin
+    for (ramp_limits, loose_limits) in (
+        ((up=0.05, down=1.0), (up=1.0, down=1.0)),
+        ((up=1.0, down=0.05), (up=1.0, down=1.0)),
+    )
+        solution = _ramp_test_solution(ramp_limits, 1000.0)
+        @test solution.objective > _ramp_test_solution(loose_limits, 1000.0).objective
+        largest_excess = -Inf
+        for (op_ix, steps) in ((1, 1:24), (2, 25:48)), t in steps
+            previous = PSIN.get_previous_time_step(solution.time_mapping, op_ix, t)
+            for row in axes(solution.dispatch, 1)
+                P(τ) = solution.dispatch[row, τ]
+                u, v, w = solution.committed[row, t],
+                solution.start_up[row, t],
+                solution.shut_down[row, t]
+                up_excess =
+                    P(t) - P(previous) -
+                    (ramp_limits.up * (u - v) + max(0.35, ramp_limits.up) * v - 0.35 * w)
+                down_excess =
+                    P(previous) - P(t) - (
+                        ramp_limits.down * (u - v) + max(0.35, ramp_limits.down) * w -
+                        0.35 * v
+                    )
+                largest_excess = max(largest_excess, up_excess, down_excess)
+            end
+        end
+        @test largest_excess ≈ 0.0 atol = 1e-4
+    end
+end
+
+@testset "Thermal commitment start-up, shut-down and no-load costs" begin
+    thermal_type = PSIP.SupplyTechnology{PSY.ThermalStandard}
+    name = "expensive_thermal"
+    heat_rate = 10.0
+    no_load_fuel = 4.0
+    fuel_price = 3.0
+    start_up_fuel = 2.0
+    start_up_cost = 50.0
+    shut_down_cost = 20.0
+    m = _commitment_test_model(
+        ThermalGenerationCost(;
+            variable_operation_cost=FuelCurve(;
+                fuel_units=PSIP.MMBtu,
+                value_curve=LinearCurve(heat_rate, no_load_fuel),
+                fuel_cost=fuel_price,
+                startup_fuel_offtake=LinearCurve(start_up_fuel),
+            ),
+            fixed=0.0,
+            start_up=start_up_cost,
+            shut_down=shut_down_cost,
+        ),
+    )
+    @test build!(m; output_dir=mktempdir(; cleanup=true)) == IOM.ModelBuildStatus.BUILT
+
+    container = PSIN.get_optimization_container(m)
+    meta = string(ContinuousThermalCommitment)
+    variable(variable_type) =
+        PSIN.get_variable(container, variable_type, thermal_type, meta)
+    dispatch = variable(PSIN.ActivePowerVariable())
+    committed = variable(PSIN.CommittedCapacityVariable())
+    start_up = variable(PSIN.StartUpCapacityVariable())
+    shut_down = variable(PSIN.ShutDownCapacityVariable())
+    objective = JuMP.objective_function(PSIN.get_jump_model(container))
+    cost(v) = JuMP.coefficient(objective, v)
+
+    for t in (1, 30)
+        weighting = cost(dispatch[name, t]) / (heat_rate * fuel_price)
+        @test weighting > 0.0
+        @test cost(committed[name, t]) ≈ no_load_fuel * fuel_price * weighting
+        @test cost(start_up[name, t]) ≈
+              (start_up_cost + start_up_fuel * fuel_price) * weighting
+        @test cost(shut_down[name, t]) ≈ shut_down_cost * weighting
+        @test cost(committed["cheap_thermal", t]) == 0.0
+        @test cost(start_up["cheap_thermal", t]) == 0.0
+        @test cost(shut_down["cheap_thermal", t]) == 0.0
+    end
+
+    consumption =
+        PSIN.get_expression(container, FuelConsumptionExpression(), thermal_type, meta)
+    @test axes(consumption)[1] == [name]
+    @test JuMP.coefficient(consumption[name, 5], dispatch[name, 5]) == heat_rate
+    @test JuMP.coefficient(consumption[name, 5], committed[name, 5]) == no_load_fuel
+    @test JuMP.coefficient(consumption[name, 5], start_up[name, 5]) == start_up_fuel
+    @test JuMP.coefficient(consumption[name, 5], shut_down[name, 5]) == 0.0
+
+    @test solve!(m) == PSIN.RunStatus.SUCCESSFULLY_FINALIZED
+
+    function result_values(df)
+        return sort!(filter(r -> r.name == name, df), :time_index).value
+    end
+    variable_values(variable_type) =
+        result_values(read_variable(m, PSIN.VariableKey(variable_type, thermal_type, meta)))
+    expression_values(expression_type) = result_values(
+        read_expression(m, PSIN.ExpressionKey(expression_type, thermal_type, meta)),
+    )
+    weighting = [cost(dispatch[name, t]) / (heat_rate * fuel_price) for t in 1:48]
+    start_up_values = variable_values(PSIN.StartUpCapacityVariable)
+    shut_down_values = variable_values(PSIN.ShutDownCapacityVariable)
+    committed_values = variable_values(PSIN.CommittedCapacityVariable)
+    dispatch_values = variable_values(PSIN.ActivePowerVariable)
+    @test expression_values(StartUpCost) ≈ start_up_cost .* weighting .* start_up_values
+    @test expression_values(ShutDownCost) ≈ shut_down_cost .* weighting .* shut_down_values
+    @test expression_values(FuelConsumptionExpression) ≈
+          heat_rate .* dispatch_values .+ no_load_fuel .* committed_values .+
+          start_up_fuel .* start_up_values
+    @test expression_values(FuelCost) ≈
+          fuel_price .* weighting .* expression_values(FuelConsumptionExpression)
+end
+
+@testset "Thermal commitment no-load cost of a cost curve" begin
+    thermal_type = PSIP.SupplyTechnology{PSY.ThermalStandard}
+    name = "expensive_thermal"
+    cost_per_mwh = 30.0
+    no_load_cost = 4.0
+    m = _commitment_test_model(
+        ThermalGenerationCost(;
+            variable_operation_cost=CostCurve(LinearCurve(cost_per_mwh, no_load_cost)),
+            fixed=0.0,
+            start_up=0.0,
+            shut_down=0.0,
+        ),
+    )
+    @test build!(m; output_dir=mktempdir(; cleanup=true)) == IOM.ModelBuildStatus.BUILT
+
+    container = PSIN.get_optimization_container(m)
+    meta = string(ContinuousThermalCommitment)
+    variable(variable_type) =
+        PSIN.get_variable(container, variable_type, thermal_type, meta)
+    objective = JuMP.objective_function(PSIN.get_jump_model(container))
+    vom_cost = PSIN.get_expression(container, VariableOMCost(), thermal_type, meta)
+    for t in (1, 30)
+        dispatch_cost =
+            JuMP.coefficient(objective, variable(PSIN.ActivePowerVariable())[name, t])
+        committed = variable(PSIN.CommittedCapacityVariable())[name, t]
+        @test JuMP.coefficient(objective, committed) ≈
+              dispatch_cost * no_load_cost / cost_per_mwh
+        @test JuMP.coefficient(vom_cost[name, t], committed) ≈
+              JuMP.coefficient(objective, committed)
+        @test JuMP.coefficient(
+            objective,
+            variable(PSIN.StartUpCapacityVariable())[name, t],
+        ) == 0.0
+    end
+    @test !haskey(
+        PSIN.get_expressions(container),
+        PSIN.ExpressionKey(FuelConsumptionExpression, thermal_type, meta),
+    )
+    @test solve!(m) == PSIN.RunStatus.SUCCESSFULLY_FINALIZED
+end
+
+@testset "Minimum up and down times longer than the representative period" begin
+    thermal_type = PSIP.SupplyTechnology{PSY.ThermalStandard}
+    name = "expensive_thermal"
+    m = _commitment_test_model(
+        ThermalGenerationCost(;
+            variable_operation_cost=CostCurve(LinearCurve(30.0)),
+            fixed=0.0,
+            start_up=0.0,
+            shut_down=0.0,
+        );
+        time_limits=(up=30.0u"hr", down=50.0u"hr"),
+    )
+    @test build!(m; output_dir=mktempdir(; cleanup=true)) == IOM.ModelBuildStatus.BUILT
+
+    container = PSIN.get_optimization_container(m)
+    meta = string(ContinuousThermalCommitment)
+    variable(variable_type) =
+        PSIN.get_variable(container, variable_type, thermal_type, meta)
+    constraint(constraint_type) =
+        PSIN.get_constraint(container, constraint_type, thermal_type, meta)
+    start_up = variable(PSIN.StartUpCapacityVariable())
+    shut_down = variable(PSIN.ShutDownCapacityVariable())
+    coefficient = JuMP.normalized_coefficient
+
+    min_up = constraint(PSIN.MinimumUpTimeConstraint())
+    for t in 5:10
+        @test coefficient(min_up[name, 10], start_up[name, t]) == -2.0
+    end
+    for t in (4, 11, 24)
+        @test coefficient(min_up[name, 10], start_up[name, t]) == -1.0
+    end
+    for t in (1, 24, 20)
+        @test coefficient(min_up[name, 1], start_up[name, t]) == -2.0
+    end
+    @test coefficient(min_up[name, 1], start_up[name, 19]) == -1.0
+    @test coefficient(min_up[name, 30], start_up[name, 30]) == -2.0
+    @test coefficient(min_up[name, 30], start_up[name, 10]) == 0.0
+
+    min_down = constraint(PSIN.MinimumDownTimeConstraint())
+    for t in (1, 24)
+        @test coefficient(min_down[name, 1], shut_down[name, t]) == 3.0
+    end
+    for t in (2, 23)
+        @test coefficient(min_down[name, 1], shut_down[name, t]) == 2.0
+    end
+
+    @test solve!(m) == PSIN.RunStatus.SUCCESSFULLY_FINALIZED
+end
+
+@testset "Start-up costs by stages are not supported" begin
+    m = _commitment_test_model(
+        ThermalGenerationCost(;
+            variable_operation_cost=CostCurve(LinearCurve(30.0)),
+            fixed=0.0,
+            start_up=(hot=10.0, warm=20.0, cold=30.0),
+            shut_down=0.0,
+        ),
+    )
+    @test occursin("defines its start-up cost by stages", build_expecting_failure(m))
+end

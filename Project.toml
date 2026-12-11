@@ -14,6 +14,7 @@ InfrastructureSystems = "2cd47ed4-ca9b-11e9-27f2-ab636a7671f1"
 InfrastructureTimeSeriesOpenAPIModels = "37a216c8-a490-47cf-89d7-db2cb9618199"
 JSON3 = "0f8b85d8-7281-11e9-16c2-39a750bddbf1"
 JuMP = "4076af6c-e467-56ae-b986-b466b2749572"
+LinearAlgebra = "37e2e46d-f89d-539d-b4ee-838fcccc9c8e"
 Logging = "56ddb016-857b-54e1-b83d-db4d58db5568"
 MathOptInterface = "b8f27783-ece8-5eb3-8dc8-9495eed66fee"
 OrderedCollections = "bac558e1-5e72-5ebc-8fee-abe8a469f55d"
@@ -24,14 +25,26 @@ PowerSystems = "bcd98974-b02a-5e2f-9ee0-a103f5c450dd"
 PowerSystemsInvestmentsPortfolios = "bed98974-b02a-5e2f-9fe0-a103f8c450dd"
 PrettyTables = "08abe8d2-0d0c-5749-adfa-8a2ac140af0d"
 Serialization = "9e88b42a-f829-5b0c-bbe9-9e923198166b"
+SparseArrays = "2f01184e-e22b-5df5-ae63-d93ebab69eaf"
 TimeSeries = "9e3dc215-6440-5c97-bce1-76c03772f85e"
 TimerOutputs = "a759f4b9-e2f1-59dc-863e-4aeb61b1ea8f"
+Unitful = "1986cc42-f94f-5a68-af5c-568840ba703d"
 
 [sources]
-InfrastructureOptimizationModels = {rev = "main", url = "https://github.com/Sienna-Platform/InfrastructureOptimizationModels.jl.git"}
-InfrastructureSystems = {rev = "IS4", url = "https://github.com/Sienna-Platform/InfrastructureSystems.jl.git"}
-PowerSystems = {rev = "psy6", url = "https://github.com/Sienna-Platform/PowerSystems.jl.git"}
-PowerSystemsInvestmentsPortfolios = {rev = "psy6", url = "https://github.com/Sienna-Platform/PowerSystemsInvestmentsPortfolios.jl"}
+# Branch checkouts required for the psy6 compatibility work. Julia only honors [sources] in
+# the active/root project, so PSIP's own pins (PowerSystems -> psy6, InfrastructureSystems ->
+# IS4) are repeated here.
+InfrastructureSystems = {url = "https://github.com/Sienna-Platform/InfrastructureSystems.jl.git", rev = "IS4"}
+InfrastructureOptimizationModels = {url = "https://github.com/Sienna-Platform/InfrastructureOptimizationModels.jl.git", rev = "main"}
+PowerSystems = {url = "https://github.com/Sienna-Platform/PowerSystems.jl.git", rev = "psy6"}
+PowerSystemsInvestmentsPortfolios = {path = "../PowerSystemsInvestmentsPortfolios.jl"}
+# TODO: temporary, until PowerOpenAPIModels jp/investment_refactor (ProjectedDemand) is released.
+# Overrides PSIP's own OpenAPI paths, which only resolve from ~/Documents/Repos/psy6.
+InfrastructureCoreOpenAPIModels = {path = "../../../Repos/OpenAPI/PowerOpenAPIModels/InfrastructureCoreOpenAPIModels.jl"}
+InfrastructureTimeSeriesOpenAPIModels = {path = "../../../Repos/OpenAPI/PowerOpenAPIModels/InfrastructureTimeSeriesOpenAPIModels.jl"}
+PowerCoreOpenAPIModels = {path = "../../../Repos/OpenAPI/PowerOpenAPIModels/PowerCoreOpenAPIModels.jl"}
+PowerInvestmentsOpenAPIModels = {path = "../../../Repos/OpenAPI/PowerOpenAPIModels/PowerInvestmentsOpenAPIModels.jl"}
+PowerOperationsOpenAPIModels = {path = "../../../Repos/OpenAPI/PowerOpenAPIModels/PowerOperationsOpenAPIModels.jl"}
 
 [compat]
 DataFrames = "1"
@@ -44,9 +57,10 @@ InfrastructureSystems = "3.6.0"
 InfrastructureTimeSeriesOpenAPIModels = "0.5"
 JSON3 = "v1.14.0"
 JuMP = "1"
+LinearAlgebra = "1"
 Logging = "1"
 MathOptInterface = "1"
-OrderedCollections = "1"
+OrderedCollections = "2"
 PowerCoreOpenAPIModels = "0.5"
 PowerInvestmentsOpenAPIModels = "0.5"
 PowerOperationsOpenAPIModels = "0.5"
@@ -54,6 +68,8 @@ PowerSystems = "5.10.0"
 PowerSystemsInvestmentsPortfolios = "0.1.0"
 PrettyTables = "3"
 Serialization = "1"
+SparseArrays = "1"
 TimeSeries = "^0.25"
 TimerOutputs = "0.5.24, 1"
-julia = "^1.6"
+Unitful = "^1.12"
+julia = "^1.11"

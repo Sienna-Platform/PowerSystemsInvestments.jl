@@ -1,63 +1,46 @@
 #! format: off
 
-get_variable_upper_bound(::BuildInvestmentVariableType, d::PSIP.ColocatedSupplyStorageTechnology, ::InvestmentTechnologyFormulation) = nothing
-get_variable_lower_bound(::BuildInvestmentVariableType, d::PSIP.ColocatedSupplyStorageTechnology, ::InvestmentTechnologyFormulation) = 0.0
-get_variable_binary(::BuildInvestmentVariableType, d::PSIP.ColocatedSupplyStorageTechnology, ::ContinuousInvestment) = false
+get_variable_lower_bound(::VariableType, d::PSIP.ColocatedSupplyStorageTechnology, ::AbstractTechnologyFormulation) = 0.0
+get_variable_upper_bound(::VariableType, d::PSIP.ColocatedSupplyStorageTechnology, ::AbstractTechnologyFormulation) = nothing
 
-get_variable_lower_bound(::ActiveInPowerVariable, d::PSIP.ColocatedSupplyStorageTechnology, ::OperationsTechnologyFormulation) = 0.0
-get_variable_upper_bound(::ActiveInPowerVariable, d::PSIP.ColocatedSupplyStorageTechnology, ::OperationsTechnologyFormulation) = nothing
-
-get_variable_lower_bound(::ActiveOutPowerVariable, d::PSIP.ColocatedSupplyStorageTechnology, ::OperationsTechnologyFormulation) = 0.0
-get_variable_upper_bound(::ActiveOutPowerVariable, d::PSIP.ColocatedSupplyStorageTechnology, ::OperationsTechnologyFormulation) = nothing
-
-get_variable_lower_bound(::ActivePowerSupplyVariable, d::PSIP.ColocatedSupplyStorageTechnology, ::OperationsTechnologyFormulation) = 0.0
-get_variable_upper_bound(::ActivePowerSupplyVariable, d::PSIP.ColocatedSupplyStorageTechnology, ::OperationsTechnologyFormulation) = nothing
-
-get_variable_lower_bound(::ActivePowerChargeVariable, d::PSIP.ColocatedSupplyStorageTechnology, ::OperationsTechnologyFormulation) = 0.0
-get_variable_upper_bound(::ActivePowerChargeVariable, d::PSIP.ColocatedSupplyStorageTechnology, ::OperationsTechnologyFormulation) = nothing
-
-get_variable_lower_bound(::ActivePowerDischargeVariable, d::PSIP.ColocatedSupplyStorageTechnology, ::OperationsTechnologyFormulation) = 0.0
-get_variable_upper_bound(::ActivePowerDischargeVariable, d::PSIP.ColocatedSupplyStorageTechnology, ::OperationsTechnologyFormulation) = nothing
-
-get_variable_lower_bound(::StateOfChargeVariable, d::PSIP.ColocatedSupplyStorageTechnology, ::OperationsTechnologyFormulation) = 0.0
-get_variable_upper_bound(::StateOfChargeVariable, d::PSIP.ColocatedSupplyStorageTechnology, ::OperationsTechnologyFormulation) = nothing
-
-get_variable_lower_bound(::ActiveInPowerVariable, d::PSIP.ColocatedSupplyStorageTechnology, ::BasicDispatchFeasibility) = 0.0
-get_variable_upper_bound(::ActiveInPowerVariable, d::PSIP.ColocatedSupplyStorageTechnology, ::BasicDispatchFeasibility) = nothing
-
-get_variable_lower_bound(::ActiveOutPowerVariable, d::PSIP.ColocatedSupplyStorageTechnology, ::BasicDispatchFeasibility) = 0.0
-get_variable_upper_bound(::ActiveOutPowerVariable, d::PSIP.ColocatedSupplyStorageTechnology, ::BasicDispatchFeasibility) = nothing
-
-get_variable_lower_bound(::StateOfChargeVariable, d::PSIP.ColocatedSupplyStorageTechnology, ::BasicDispatchFeasibility) = 0.0
-get_variable_upper_bound(::StateOfChargeVariable, d::PSIP.ColocatedSupplyStorageTechnology, ::BasicDispatchFeasibility) = nothing
-
-get_variable_multiplier(::ActiveInPowerVariable, ::Type{PSIP.ColocatedSupplyStorageTechnology}) = 1.0
-get_variable_multiplier(::ActiveOutPowerVariable, ::Type{PSIP.ColocatedSupplyStorageTechnology}) = 1.0
+get_variable_multiplier(::ActiveInPowerVariable, ::Type{<:PSIP.ColocatedSupplyStorageTechnology}) = 1.0
+get_variable_multiplier(::ActiveOutPowerVariable, ::Type{<:PSIP.ColocatedSupplyStorageTechnology}) = 1.0
 
 get_expression_multiplier(::EnergyBalance, ::ActiveOutPowerVariable, ::PSIP.ColocatedSupplyStorageTechnology, ::OperationsTechnologyFormulation) = 1.0
 get_expression_multiplier(::EnergyBalance, ::ActiveInPowerVariable, ::PSIP.ColocatedSupplyStorageTechnology, ::OperationsTechnologyFormulation) = -1.0
 get_expression_multiplier(::WeightedEnergyGeneration, ::ActiveOutPowerVariable, ::PSIP.ColocatedSupplyStorageTechnology, ::OperationsTechnologyFormulation) = 1.0
 get_expression_multiplier(::WeightedEnergyGeneration, ::ActiveInPowerVariable, ::PSIP.ColocatedSupplyStorageTechnology, ::OperationsTechnologyFormulation) = -1.0
-get_expression_multiplier(::FeasibilitySurplus, ::ActiveOutPowerVariable, ::PSIP.ColocatedSupplyStorageTechnology, ::OperationsTechnologyFormulation) = 1.0
-get_expression_multiplier(::FeasibilitySurplus, ::ActiveInPowerVariable, ::PSIP.ColocatedSupplyStorageTechnology, ::OperationsTechnologyFormulation) = -1.0
 
-# Storage and supply data come from the technologies the co-located technology wraps
-get_max_cap(d::PSIP.ColocatedSupplyStorageTechnology, ::CumulativePowerCapacity) = PSIP.get_capacity_limits_discharge(PSIP.get_storage_technology(d), IS.NU).max
-get_max_cap(d::PSIP.ColocatedSupplyStorageTechnology, ::CumulativeEnergyCapacity) = PSIP.get_capacity_limits_energy(PSIP.get_storage_technology(d), IS.NU).max
-get_max_cap(d::PSIP.ColocatedSupplyStorageTechnology, ::CumulativeSupplyCapacity) = PSIP.get_capacity_limits(PSIP.get_supply_technology(d), IS.NU).max
-get_max_cap(d::PSIP.ColocatedSupplyStorageTechnology, ::CumulativeInverterCapacity) = PSIP.get_inverter_capacity_limits(d, IS.NU).max
+get_cumulative_limits(d::PSIP.ColocatedSupplyStorageTechnology, ::CumulativePowerCapacity) = PSIP.get_capacity_limits_discharge(PSIP.get_storage_technology(d), u"NU")
+get_cumulative_limits(d::PSIP.ColocatedSupplyStorageTechnology, ::CumulativeEnergyCapacity) = PSIP.get_capacity_limits_energy(PSIP.get_storage_technology(d), u"NU")
+get_cumulative_limits(d::PSIP.ColocatedSupplyStorageTechnology, ::CumulativeSupplyCapacity) = PSIP.get_capacity_limits(PSIP.get_supply_technology(d), u"NU")
+get_cumulative_limits(d::PSIP.ColocatedSupplyStorageTechnology, ::CumulativeInverterCapacity) = PSIP.get_inverter_capacity_limits(d, u"NU")
 
-get_init_cap(d::PSIP.ColocatedSupplyStorageTechnology, ::CumulativeInvestmentExpressionType, p::PSIP.Portfolio) = PSIP.get_existing_capacity_mw(p, d)
+get_capital_cost_data(d::PSIP.ColocatedSupplyStorageTechnology, ::BuildPowerCapacity) = (get_power_capital_cost(d, PSIP.get_capital_costs(PSIP.get_storage_technology(d))), PSIP.get_interconnection_cost(PSIP.get_capital_costs(PSIP.get_storage_technology(d)), u"NU"))
+get_capital_cost_data(d::PSIP.ColocatedSupplyStorageTechnology, ::BuildEnergyCapacity) = (PSIP.get_energy_capital_cost(PSIP.get_capital_costs(PSIP.get_storage_technology(d)), u"NU"), 0.0)
+get_capital_cost_data(d::PSIP.ColocatedSupplyStorageTechnology, ::BuildSupplyCapacity) = (PSIP.get_capital_cost(PSIP.get_capital_costs(PSIP.get_supply_technology(d)), u"NU"), PSIP.get_interconnection_cost(PSIP.get_capital_costs(PSIP.get_supply_technology(d)), u"NU"))
+get_capital_cost_data(d::PSIP.ColocatedSupplyStorageTechnology, ::BuildInverterCapacity) = (PSIP.get_capital_cost(PSIP.get_capital_costs_inverter(d), u"NU"), PSIP.get_interconnection_cost(PSIP.get_capital_costs_inverter(d), u"NU"))
 
-get_capital_cost_data(d::PSIP.ColocatedSupplyStorageTechnology, ::BuildPowerCapacity) = PSIP.get_discharge_capital_cost(PSIP.get_capital_costs(PSIP.get_storage_technology(d)))
-get_capital_cost_data(d::PSIP.ColocatedSupplyStorageTechnology, ::BuildEnergyCapacity) = PSIP.get_energy_capital_cost(PSIP.get_capital_costs(PSIP.get_storage_technology(d)))
-get_capital_cost_data(d::PSIP.ColocatedSupplyStorageTechnology, ::BuildSupplyCapacity) = PSIP.get_capital_cost(PSIP.get_capital_costs(PSIP.get_supply_technology(d)))
-get_capital_cost_data(d::PSIP.ColocatedSupplyStorageTechnology, ::BuildInverterCapacity) = PSIP.get_capital_cost(PSIP.get_capital_costs_inverter(d))
 
-get_operation_cost_data(d::PSIP.ColocatedSupplyStorageTechnology, ::Union{BuildPowerCapacity, BuildEnergyCapacity, ActivePowerChargeVariable, ActivePowerDischargeVariable}) = PSIP.get_operation_costs(PSIP.get_storage_technology(d), IS.NU)
-get_operation_cost_data(d::PSIP.ColocatedSupplyStorageTechnology, ::Union{BuildSupplyCapacity, ActivePowerSupplyVariable}) = PSIP.get_operation_costs(PSIP.get_supply_technology(d), IS.NU)
-get_operation_cost_data(d::PSIP.ColocatedSupplyStorageTechnology, ::BuildInverterCapacity) = PSIP.get_operation_costs_inverter(d, IS.NU)
+get_operation_cost_data(d::PSIP.ColocatedSupplyStorageTechnology, ::CumulativePowerCapacity) = PSIP.get_operation_costs(PSIP.get_storage_technology(d), u"NU")
+get_operation_cost_data(d::PSIP.ColocatedSupplyStorageTechnology, ::CumulativeSupplyCapacity) = PSIP.get_operation_costs(PSIP.get_supply_technology(d), u"NU")
+
+get_operation_cost_data(d::PSIP.ColocatedSupplyStorageTechnology, ::Union{ActivePowerChargeVariable, ActivePowerDischargeVariable}) = PSIP.get_operation_costs(PSIP.get_storage_technology(d), u"NU")
+get_operation_cost_data(d::PSIP.ColocatedSupplyStorageTechnology, ::ActivePowerSupplyVariable) = get_supply_operation_costs(PSIP.get_supply_technology(d))
 #! format: on
+
+function get_inverter_efficiency(d::PSIP.ColocatedSupplyStorageTechnology)
+    efficiency = PSIP.get_inverter_efficiency(d)
+    if !(0.0 < efficiency <= 1.0)
+        throw(
+            IS.InvalidValue(
+                "Technology $(PSIP.get_name(d)) has inverter efficiency $efficiency, which " *
+                "must be in (0, 1]",
+            ),
+        )
+    end
+    return efficiency
+end
 
 function get_default_time_series_names(
     ::Type{U},
@@ -87,7 +70,7 @@ function add_expression!(
     container::OptimizationContainer,
     portfolio::PSIP.Portfolio,
     expression_type::T,
-    ::S, # variable type
+    ::S,
     devices::U,
     formulation::V,
 ) where {
@@ -96,7 +79,7 @@ function add_expression!(
     U <: Vector{D},
     V <: AbstractTechnologyFormulation,
 } where {D <: PSIP.ColocatedSupplyStorageTechnology}
-    @assert !isempty(devices)
+    IS.@assert_op length(devices) > 0
     time_mapping = IOM.get_time_mapping(container)
     time_steps = get_investment_time_steps(time_mapping)
     tech_model = string(V)
@@ -112,19 +95,18 @@ function add_expression!(
         meta=tech_model,
     )
 
-    for t in time_steps, d in devices
+    for d in devices
         name = PSIP.get_name(d)
-        init_cap = get_init_cap(d, T(), portfolio)
-        expression[name, t] = JuMP.@expression(
-            get_jump_model(container),
-            init_cap + sum(var[name, t_p] for t_p in time_steps if t_p <= t),
-        )
+        init_cap = PSIP.get_existing_capacity_mw(portfolio, d)
+        running = JuMP.AffExpr(init_cap)
+        for t in time_steps
+            JuMP.add_to_expression!(running, var[name, t])
+            expression[name, t] = copy(running)
+        end
     end
 
     return
 end
-
-### Add to Expression to Energy Balance in Storage Methods ###
 
 ################### Constraints ##################
 
@@ -135,7 +117,7 @@ function add_constraints!(
     devices::U,
     formulation::S,
 ) where {
-    T <: MaximumCumulativeInvestmentConstraint,
+    T <: CumulativeInvestmentLimitConstraint,
     U <: Vector{D},
     V <: CumulativeInvestmentExpressionType,
     S <: InvestmentTechnologyFormulation,
@@ -145,7 +127,7 @@ function add_constraints!(
     tech_model = string(S)
 
     device_names = PSIP.get_name.(devices)
-    con_ub = add_constraints_container!(
+    con = add_constraints_container!(
         container,
         T(),
         D,
@@ -158,14 +140,15 @@ function add_constraints!(
 
     for d in devices
         name = PSIP.get_name(d)
-        max_capacity = get_max_cap(d, V())
+        limits = get_cumulative_limits(d, V())
         for t in time_steps
-            con_ub[name, t] = JuMP.@constraint(
+            con[name, t] = JuMP.@constraint(
                 get_jump_model(container),
-                installed_cap[name, t] <= max_capacity
+                limits.min <= installed_cap[name, t] <= limits.max
             )
         end
     end
+    return
 end
 
 # TODO: ActivePowerLimits for each type
@@ -200,7 +183,7 @@ function add_constraints!(
     )
 
     active_power = get_variable(container, V(), D, tech_model)
-    operational_indexes = get_operational_indexes(time_mapping)
+    operational_indexes = get_all_indexes(time_mapping)
     consecutive_slices = get_consecutive_slices(time_mapping)
     inverse_invest_mapping = get_inverse_invest_mapping(time_mapping)
 
@@ -220,9 +203,10 @@ function add_constraints!(
             end
         end
     end
+    return
 end
 
-# Supply output limited by its capacity factor #
+# Supply output limited by its capacity factor
 function add_constraints!(
     container::OptimizationContainer,
     ::T,
@@ -256,7 +240,6 @@ function add_constraints!(
     operational_indexes = get_all_indexes(time_mapping)
     consecutive_slices = get_consecutive_slices(time_mapping)
     inverse_invest_mapping = get_inverse_invest_mapping(time_mapping)
-    time_stamps = get_timestamps(time_mapping)
 
     for (ix, d) in enumerate(devices)
         name = PSIP.get_name(d)
@@ -267,14 +250,7 @@ function add_constraints!(
             time_slices = consecutive_slices[op_ix]
             ts_name = get_default_time_series_names(D, V())
             time_series = retrieve_ops_time_series(d, op_ix, time_mapping, ts_name)
-            ts_data = TimeSeries.values(time_series.data)
-            first_tstamp = time_stamps[first(time_slices)]
-            first_ts_tstamp = IS.get_initial_timestamp(time_series)
-            if first_tstamp != first_ts_tstamp
-                @error(
-                    "Initial timestamp of timeseries $(IS.get_name(time_series)) of technology $name does not match with the expected representative day $op_ix"
-                )
-            end
+            ts_data = TimeSeries.values(IS.get_data(time_series))
             time_step_inv = inverse_invest_mapping[op_ix]
             for (ix, t) in enumerate(time_slices)
                 con_ub[name, t] = JuMP.@constraint(
@@ -329,20 +305,24 @@ function add_constraints!(
     active_power_supply =
         get_variable(container, ActivePowerSupplyVariable(), D, tech_model)
 
+    # Everything the plant exchanges with the grid passes through its inverter
     for d in devices
         name = PSIP.get_name(d)
+        efficiency = get_inverter_efficiency(d)
         for t in time_steps
             con_out[name, t] = JuMP.@constraint(
                 get_jump_model(container),
                 active_power_out[name, t] ==
-                active_power_discharge[name, t] + active_power_supply[name, t]
+                efficiency *
+                (active_power_discharge[name, t] + active_power_supply[name, t])
             )
             con_in[name, t] = JuMP.@constraint(
                 get_jump_model(container),
-                active_power_in[name, t] == active_power_charge[name, t]
+                active_power_charge[name, t] == efficiency * active_power_in[name, t]
             )
         end
     end
+    return
 end
 
 ### Storage Balance ####
@@ -377,7 +357,6 @@ function add_constraints!(
 
     investment_to_operational_ixs = get_investment_map_to_operational_slices(time_mapping)
     consecutive_slices = get_consecutive_slices(time_mapping)
-    time_stamps = get_timestamps(time_mapping)
 
     for d in devices
         name = PSIP.get_name(d)
@@ -391,15 +370,8 @@ function add_constraints!(
             first_operational_index = first(stage_operational_indexes)
             for op_ix in stage_operational_indexes
                 time_slices = consecutive_slices[op_ix]
-                if length(time_slices) == 1
-                    fraction_of_hour = 1.0
-                else
-                    tstamp_first = time_stamps[time_slices[1]]
-                    tstamp_second = time_stamps[time_slices[2]]
-                    fraction_of_hour = Dates.Hour(tstamp_second - tstamp_first).value
-                end
+                time_step_length = get_time_step_length(time_mapping, op_ix)
                 for (ix, t) in enumerate(time_slices)
-                    # First representative day and first time point
                     if first_operational_index == op_ix && ix == 1
                         con_soc[name, t] = JuMP.@constraint(
                             get_jump_model(container),
@@ -408,7 +380,7 @@ function add_constraints!(
                             (
                                 efficiency_in * charge[name, t] -
                                 discharge[name, t] / efficiency_out
-                            ) * fraction_of_hour
+                            ) * time_step_length
                         )
                         # In Chronological Days, for each period/stage the state of charge is passed directly to the next representative day
                     else
@@ -419,13 +391,14 @@ function add_constraints!(
                             (
                                 efficiency_in * charge[name, t] -
                                 discharge[name, t] / efficiency_out
-                            ) * fraction_of_hour
+                            ) * time_step_length
                         )
                     end
                 end
             end
         end
     end
+    return
 end
 
 function add_constraints!(
@@ -459,7 +432,6 @@ function add_constraints!(
 
     operational_indexes = get_all_indexes(time_mapping)
     consecutive_slices = get_consecutive_slices(time_mapping)
-    time_stamps = get_timestamps(time_mapping)
 
     for d in devices
         name = PSIP.get_name(d)
@@ -468,55 +440,34 @@ function add_constraints!(
         efficiency_out = efficiency.out
         for op_ix in operational_indexes
             time_slices = consecutive_slices[op_ix]
-            if length(time_slices) == 1
-                fraction_of_hour = 1.0
-            else
-                tstamp_first = time_stamps[time_slices[1]]
-                tstamp_second = time_stamps[time_slices[2]]
-                fraction_of_hour = Dates.Hour(tstamp_second - tstamp_first).value
-            end
-            first_time = first(time_slices)
-            last_time = last(time_slices)
+            time_step_length = get_time_step_length(time_mapping, op_ix)
             for t in time_slices
-                if t == first_time
-                    con_soc[name, t] = JuMP.@constraint(
-                        get_jump_model(container),
-                        storage_state[name, t] ==
-                        storage_state[name, last_time] +
-                        (
-                            efficiency_in * charge[name, t] -
-                            discharge[name, t] / efficiency_out
-                        ) * fraction_of_hour
-                    )
-                else
-                    con_soc[name, t] = JuMP.@constraint(
-                        get_jump_model(container),
-                        storage_state[name, t] ==
-                        storage_state[name, t - 1] +
-                        (
-                            efficiency_in * charge[name, t] -
-                            discharge[name, t] / efficiency_out
-                        ) * fraction_of_hour
-                    )
-                end
+                previous_t = get_previous_time_step(time_mapping, op_ix, t)
+                con_soc[name, t] = JuMP.@constraint(
+                    get_jump_model(container),
+                    storage_state[name, t] ==
+                    storage_state[name, previous_t] +
+                    (
+                        efficiency_in * charge[name, t] -
+                        discharge[name, t] / efficiency_out
+                    ) * time_step_length
+                )
             end
         end
     end
+    return
 end
 
 ########################### Objective Function Calls#############################################
-# These functions are custom implementations of the cost data. In the file objective_functions.jl there are default implementations. Define these only if needed.
 
 function objective_function!(
     container::OptimizationContainer,
-    port::PSIP.Portfolio,
     devices::Vector{T},
     formulation::S,
 ) where {T <: PSIP.ColocatedSupplyStorageTechnology, S <: OperationsColocatedFormulation}
     tech_model = string(S)
     add_variable_cost!(
         container,
-        port,
         ActivePowerDischargeVariable(),
         devices,
         formulation,
@@ -524,7 +475,6 @@ function objective_function!(
     )
     add_variable_cost!(
         container,
-        port,
         ActivePowerChargeVariable(),
         devices,
         formulation,
@@ -532,7 +482,6 @@ function objective_function!(
     )
     add_variable_cost!(
         container,
-        port,
         ActivePowerSupplyVariable(),
         devices,
         formulation,
@@ -543,71 +492,24 @@ end
 
 function objective_function!(
     container::OptimizationContainer,
-    port::PSIP.Portfolio,
     devices::Vector{T},
     formulation::S,
 ) where {T <: PSIP.ColocatedSupplyStorageTechnology, S <: InvestmentTechnologyFormulation}
     tech_model = string(S)
-    add_capital_cost!(
+    add_capital_cost!(container, BuildEnergyCapacity(), devices, formulation, tech_model)
+    add_capital_cost!(container, BuildPowerCapacity(), devices, formulation, tech_model)
+    add_capital_cost!(container, BuildSupplyCapacity(), devices, formulation, tech_model)
+    add_capital_cost!(container, BuildInverterCapacity(), devices, formulation, tech_model)
+    add_fixed_om_cost!(
         container,
-        port,
-        BuildEnergyCapacity(),
-        devices,
-        formulation,
-        tech_model,
-    )
-    add_capital_cost!(
-        container,
-        port,
-        BuildPowerCapacity(),
-        devices,
-        formulation,
-        tech_model,
-    )
-    add_capital_cost!(
-        container,
-        port,
-        BuildSupplyCapacity(),
-        devices,
-        formulation,
-        tech_model,
-    )
-    add_capital_cost!(
-        container,
-        port,
-        BuildInverterCapacity(),
+        CumulativePowerCapacity(),
         devices,
         formulation,
         tech_model,
     )
     add_fixed_om_cost!(
         container,
-        port,
-        BuildEnergyCapacity(),
-        devices,
-        formulation,
-        tech_model,
-    )
-    add_fixed_om_cost!(
-        container,
-        port,
-        BuildPowerCapacity(),
-        devices,
-        formulation,
-        tech_model,
-    )
-    add_fixed_om_cost!(
-        container,
-        port,
-        BuildSupplyCapacity(),
-        devices,
-        formulation,
-        tech_model,
-    )
-    add_fixed_om_cost!(
-        container,
-        port,
-        BuildInverterCapacity(),
+        CumulativeSupplyCapacity(),
         devices,
         formulation,
         tech_model,

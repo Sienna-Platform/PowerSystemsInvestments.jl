@@ -1,16 +1,26 @@
 ### Investment Constraints ###
 
-abstract type MaximumCumulativeInvestmentConstraint <: ConstraintType end
+abstract type CumulativeInvestmentLimitConstraint <: ConstraintType end
 
-struct MaximumCumulativeCapacity <: MaximumCumulativeInvestmentConstraint end
+struct CumulativeCapacityLimit <: CumulativeInvestmentLimitConstraint end
 
-struct MaximumCumulativePowerCapacity <: MaximumCumulativeInvestmentConstraint end
+struct SingleUnitInvestmentConstraint <: ConstraintType end
+struct MinimumCumulativeCapacity <: ConstraintType end
 
-struct MaximumCumulativeEnergyCapacity <: MaximumCumulativeInvestmentConstraint end
+struct RetrofitPotentialConstraint <: ConstraintType end
+struct EndogenousRetirementConstraint <: ConstraintType end
 
-struct MaximumCumulativeSupplyCapacity <: MaximumCumulativeInvestmentConstraint end
+struct CumulativePowerCapacityLimit <: CumulativeInvestmentLimitConstraint end
 
-struct MaximumCumulativeInverterCapacity <: MaximumCumulativeInvestmentConstraint end
+struct CumulativeEnergyCapacityLimit <: CumulativeInvestmentLimitConstraint end
+
+struct CumulativeSupplyCapacityLimit <: CumulativeInvestmentLimitConstraint end
+
+struct CumulativeInverterCapacityLimit <: CumulativeInvestmentLimitConstraint end
+
+struct StorageDurationLowerBoundConstraint <: ConstraintType end
+
+struct StorageDurationUpperBoundConstraint <: ConstraintType end
 
 ### Operations Constraints ###
 
@@ -22,9 +32,22 @@ struct SingleRegionBalanceConstraint <: ConstraintType end
 
 struct MultiRegionBalanceConstraint <: ConstraintType end
 
-struct NodalBalanceConstraint <: ISOPT.ConstraintType end
+struct NodalBalanceConstraint <: ConstraintType end
+
+struct IslandBalanceConstraint <: ConstraintType end
+
+struct NetworkFlowConstraint <: ConstraintType end
+
+struct FlowRateConstraint <: ConstraintType end
+
+struct NewCorridorBuiltConstraint <: ConstraintType end
+
+struct VirtualTransactionLimitConstraint <: ConstraintType end
+
+struct UnitLineBuiltConstraint <: ConstraintType end
 
 struct ActivePowerLimitsConstraint <: OperationVariableLimitsConstraintType end
+
 struct HydroEnergyBudgetConstraint <: OperationVariableLimitsConstraintType end
 
 struct FlowActivePowerLowerBoundConstraint <: OperationVariableLimitsConstraintType end
@@ -47,8 +70,32 @@ struct ColocatedInternalBalanceConstraint <: ConstraintType end
 
 struct EnergyBalanceConstraint <: ConstraintType end
 
-struct SingleRegionBalanceFeasibilityConstraint <: ConstraintType end
+struct MinimumUpTimeConstraint <: OperationVariableLimitsConstraintType end
+
+struct MinimumDownTimeConstraint <: OperationVariableLimitsConstraintType end
+
+struct RampRateConstraint <: OperationVariableLimitsConstraintType end
+
+struct CommittedCapacityTrackingConstraint <: OperationVariableLimitsConstraintType end
+
+struct DemandBacklogConstraint <: ConstraintType end
+
+struct DemandDelayConstraint <: ConstraintType end
+
+struct DemandAdvanceConstraint <: ConstraintType end
+
+struct DemandDeferralLimitConstraint <: ConstraintType end
 
 ### Requirement Constraints ###
 
 struct EnergyShareRequirementConstraint <: ConstraintType end
+
+struct CarbonCapConstraint <: ConstraintType end
+
+struct CapacityReserveMarginConstraint <: ConstraintType end
+
+struct HydroReserveCreditConstraint <: ConstraintType end
+
+struct CapacityRequirementConstraint <: ConstraintType end
+
+struct HourlyMatchingConstraint <: ConstraintType end

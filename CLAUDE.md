@@ -31,7 +31,8 @@ cd docs && julia --project make.jl
 PowerSystemsInvestments.jl is a capacity expansion / investment planning optimizer built on JuMP. It sits on top of:
 - **PowerSystemsInvestmentsPortfolios.jl** (`PSIP`) — defines the `Portfolio` and `Technology` types that describe what can be built
 - **PowerSystems.jl** (`PSY`) — provides the underlying component types (e.g. `ThermalStandard`, `RenewableDispatch`)
-- **InfrastructureSystems.jl** (`IS`) / `IS.Optimization` (`ISOPT`) — provides shared optimization infrastructure: container keys, store, results, logging
+- **InfrastructureOptimizationModels.jl** (`IOM`) — provides the shared optimization infrastructure: `DecisionModel`, container, container keys, store, outputs
+- **InfrastructureSystems.jl** (`IS`) — base types, time series and errors
 
 ### Core data flow
 
@@ -82,7 +83,7 @@ DecisionModel{SingleInstanceSolve}(template, portfolio; optimizer=...)   # IOM.D
 - `common/objective_function/` — reusable pieces for capital, financial, and operations costs
 
 ### Naming conventions
-- Module aliases: `IS`, `ISOPT`, `PSY`, `MOI`, `PSIP`, `PM` — defined in `src/PowerSystemsInvestments.jl`
-- Container keys are typed structs (`VariableKey`, `ConstraintKey`, `ExpressionKey`) from `ISOPT`
-- All optimization variables/expressions are in natural units (base power = 1.0 for investment models)
-- `PrettyTables` version is detected at load time; `printing_pt_v2.jl` vs `printing_pt_v3.jl` is selected via `pkgversion`
+- Module aliases: `IS`, `IOM`, `PSY`, `MOI`, `PSIP` — defined in `src/PowerSystemsInvestments.jl`
+- Container keys are typed structs (`VariableKey`, `ConstraintKey`, `ExpressionKey`) from `IOM`
+- All optimization variables/expressions are in natural units (IOM's `global_normalization_constant` is 1.0 for investment models)
+- Printing uses PrettyTables 3 (`utils/printing_pt_v3.jl`)

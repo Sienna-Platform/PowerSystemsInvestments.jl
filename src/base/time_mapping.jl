@@ -12,6 +12,26 @@ struct OperationalPeriods
     operational_indexes::Vector{Int}
     # One per slice; feasibility slices weigh 0.0 since they add nothing to annual totals
     weights::Vector{Float64}
+    time_step_lengths::Vector{Float64}
+end
+
+# In hours
+function _get_time_step_length(time_stamps::Vector{Dates.DateTime})
+    if length(time_stamps) == 1
+        @warn "The representative period starting at $(first(time_stamps)) has a single " *
+              "time stamp and is assumed to last one hour."
+        return 1.0
+    end
+    steps = diff(time_stamps)
+    if first(steps) <= Dates.Millisecond(0) || !all(==(first(steps)), steps)
+        throw(
+            IS.DataFormatError(
+                "The time stamps of the representative period starting at " *
+                "$(first(time_stamps)) must be strictly increasing and evenly spaced.",
+            ),
+        )
+    end
+    return Dates.value(Dates.Millisecond(first(steps))) / MILLISECONDS_IN_HOUR
 end
 
 # Investment intervals (upper periods) containing operational and feasibility slices (blocks)
@@ -41,6 +61,7 @@ function InvestmentTimeMapping(
     time_stamps = Vector{Dates.DateTime}()
     consecutive_slices = Vector{UnitRange{Int}}(undef, total_slice_count)
     inverse_invest_mapping = Vector{Int}(undef, total_slice_count)
+    time_step_lengths = Vector{Float64}(undef, total_slice_count)
     map_to_operational_slices =
         Dict{Int, Vector{Int}}(i => Vector{Int}() for i in 1:length(investment_intervals))
     map_to_feasibility_slices =
@@ -70,6 +91,7 @@ function InvestmentTimeMapping(
         end
         inverse_invest_mapping[sx] = ivx
         consecutive_slices[sx] = range(length(time_stamps) + 1; length=length(slice))
+        time_step_lengths[sx] = _get_time_step_length(slice)
         append!(time_stamps, slice)
     end
 
@@ -86,6 +108,7 @@ function InvestmentTimeMapping(
             collect((op_index_last_slice + 1):total_slice_count),
             collect(1:op_index_last_slice),
             [operational_weights; zeros(length(feasibility_periods))],
+            time_step_lengths,
         ),
         base_year,
     )
@@ -117,7 +140,7 @@ get_inverse_invest_mapping(tm::InvestmentTimeMapping) = IOM.get_block_period_ind
 get_investment_time_steps(tm::InvestmentTimeMapping) = IOM.get_periods(tm)
 get_operational_weights(tm::InvestmentTimeMapping) = IOM.get_block_weights(tm)
 get_operational_weights(container::OptimizationContainer) =
-    get_operational_weights(get_time_mapping(container))
+    get_operational_weights(IOM.get_time_mapping(container))
 
 get_operational_indexes(tm::InvestmentTimeMapping) = tm.operation.operational_indexes
 get_feasibility_indexes(tm::InvestmentTimeMapping) = tm.operation.feasibility_indexes
@@ -128,6 +151,9 @@ get_base_year(tm::InvestmentTimeMapping) = tm.base_year
 get_investment_map_to_operational_slices(tm::InvestmentTimeMapping) =
     tm.investment.map_to_operational_slices
 is_feasibility_empty(tm::InvestmentTimeMapping) = isempty(tm.operation.feasibility_indexes)
+get_time_step_length(tm::InvestmentTimeMapping, op_ix::Int) =
+    tm.operation.time_step_lengths[op_ix]
+get_total_period_count(tm::InvestmentTimeMapping) = length(get_timestamps(tm))
 
 IOM.get_base_date(tm::InvestmentTimeMapping) = first(tm.investment.time_stamps)[1]
 function IOM.get_total_operation_period_count(tm::InvestmentTimeMapping)
@@ -137,3 +163,21 @@ function IOM.get_total_operation_period_count(tm::InvestmentTimeMapping)
 end
 get_feasibility_time_steps(tm::InvestmentTimeMapping) =
     (get_total_operation_period_count(tm) + 1):length(get_timestamps(tm))
+get_operational_time_steps(tm::InvestmentTimeMapping) =
+    1:get_total_operation_period_count(tm)
+get_investment_map_to_feasibility_slices(tm::InvestmentTimeMapping) =
+    tm.investment.map_to_feasibility_slices
+
+# Representative periods are cyclic: the time step before the first one is the last one
+function get_previous_time_step(
+    tm::InvestmentTimeMapping,
+    op_ix::Int,
+    t::Int,
+    steps_back::Int=1,
+)
+    time_slices = get_consecutive_slices(tm)[op_ix]
+    position = t - first(time_slices) + 1
+    IS.@assert_op position >= 1
+    IS.@assert_op position <= length(time_slices)
+    return time_slices[mod1(position - steps_back, length(time_slices))]
+end

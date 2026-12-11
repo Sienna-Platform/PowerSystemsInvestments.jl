@@ -34,31 +34,38 @@ function IOM.prepare_time_series!(
     return IS.SingleTimeSeries
 end
 
-get_portfolio(model::DecisionModel{<:AbstractInvestmentProblem}) = get_system(model)
+# Investment models run in natural units.
+function DecisionModel{M}(
+    template::InvestmentModelTemplate,
+    portfolio::PSIP.Portfolio,
+    jump_model::Union{Nothing, JuMP.Model}=nothing;
+    name=nothing,
+    kwargs...,
+) where {M <: AbstractInvestmentProblem}
+    return DecisionModel{M}(
+        template,
+        portfolio,
+        Settings(portfolio; kwargs...),
+        jump_model;
+        name=name,
+        global_normalization_constant=1.0,
+        system_uuid=PSIP.get_portfolio_uuid(portfolio),
+    )
+end
 
-# No Base Power for Portfolio models. Always in Natural Units.
-IOM.get_problem_base_power(::DecisionModel{<:AbstractInvestmentProblem}) = 1.0
+get_portfolio(model::DecisionModel{<:AbstractInvestmentProblem}) = get_system(model)
 
 IOM.get_timestamps(model::DecisionModel{<:AbstractInvestmentProblem}) =
     get_timestamps(get_time_mapping(get_optimization_container(model)))
 
-# Called by the DecisionModel constructor. Operational time series are read per
-# representative period during the build, so this only checks that there is data to read.
-function IOM.validate_time_series!(model::DecisionModel{<:AbstractInvestmentProblem})
-    counts = IS.get_time_series_counts(get_portfolio(model).data)
-    if counts.static_time_series_count < 1
-        error(
-            "The portfolio does not contain any time series data. An investment model can't be built.",
-        )
-    end
-    return
-end
+# Time series are checked when the build reads them (`retrieve_ops_time_series`).
+IOM.validate_time_series!(::DecisionModel{<:AbstractInvestmentProblem}) = nothing
 
 function IOM.init_model_store_params!(model::DecisionModel{<:AbstractInvestmentProblem})
-    base_power = 1.0 # Investment Models should default to Natural Units
-    port_uuid = IS.make_uuid()
+    base_power = 1.0
+    port_uuid = PSIP.get_portfolio_uuid(get_portfolio(model))
     container = get_optimization_container(model)
-    time_mapping = get_time_mapping(container)
+    time_mapping = IOM.get_time_mapping(container)
     horizon_count = length(get_time_steps(time_mapping))
     resolution = get_resolution(model)
     interval = resolution
@@ -86,7 +93,7 @@ shape `write_output!` stores it in.
 function IOM.initialize_storage!(model::DecisionModel{<:AbstractInvestmentProblem})
     store = get_store(model)
     container = get_optimization_container(model)
-    time_mapping = get_time_mapping(container)
+    time_mapping = IOM.get_time_mapping(container)
     if isempty(get_time_steps(time_mapping))
         error("The time step count in the optimization container is not defined")
     end
@@ -119,14 +126,11 @@ _storage_row_count(array) =
 function build_pre_step!(model::DecisionModel{<:AbstractInvestmentProblem})
     TimerOutputs.@timeit BUILD_PROBLEMS_TIMER "Build pre-step" begin
         # TODO: add template validation
-        #validate_template(model)
         if !isempty(model)
             @info "OptimizationProblem status not ModelBuildStatus.EMPTY. Resetting"
 
             reset!(model)
         end
-        # Initial time are set here because the information is specified in the
-        # Simulation Sequence object and not at the problem creation.
         @info "Initializing Optimization Container For an investment model"
         container = get_optimization_container(model)
         IOM.init_optimization_container!(
@@ -134,7 +138,9 @@ function build_pre_step!(model::DecisionModel{<:AbstractInvestmentProblem})
             get_template(model),
             get_portfolio(model),
         )
-        set_time_mapping!(container, InvestmentTimeMapping(get_template(model)))
+        time_mapping = InvestmentTimeMapping(get_template(model))
+        check_operational_weights(time_mapping)
+        set_time_mapping!(container, time_mapping)
         @info "Initializing ModelStoreParams"
         init_model_store_params!(model)
         set_status!(model, ModelBuildStatus.IN_PROGRESS)
@@ -194,10 +200,9 @@ function reset!(model::DecisionModel{<:AbstractInvestmentProblem})
     if was_built_for_recurrent_solves
         IOM.set_execution_count!(model, 0)
     end
-    port = get_portfolio(model)
     IOM.set_container!(
         get_internal(model),
-        OptimizationContainer(port, get_settings(model), nothing, IS.SingleTimeSeries),
+        OptimizationContainer(get_portfolio(model), get_settings(model), nothing),
     )
     get_optimization_container(model).built_for_recurrent_solves =
         was_built_for_recurrent_solves
@@ -215,7 +220,7 @@ function solve!(
     console_level=Logging.Error,
     file_level=Logging.Info,
     disable_timer_outputs=false,
-    export_optimization_problem=true,
+    export_optimization_problem=false,
     kwargs...,
 )
     build_if_not_already_built!(
@@ -236,13 +241,15 @@ function solve!(
     try
         Logging.with_logger(logger) do
             try
-                initialize_storage!(model)
                 TimerOutputs.@timeit RUN_OPERATION_MODEL_TIMER "Solve" begin
                     @warn "todo: add pre-solve model check back in"
-                    #_pre_solve_model_checks(model, optimizer)
+                    # Results of an earlier solve are dropped, so a failed solve leaves none
+                    empty!(get_store(model))
                     solve_impl!(model)
+                    # After solve_impl!, which can add to the model
+                    initialize_storage!(model)
                     container = get_optimization_container(model)
-                    time_mapping = get_time_mapping(container)
+                    time_mapping = IOM.get_time_mapping(container)
                     current_time = get_base_date(time_mapping)
 
                     timestamp = Dates.DateTime(current_time)
@@ -261,7 +268,7 @@ function solve!(
                     end
                 end
                 TimerOutputs.@timeit RUN_OPERATION_MODEL_TIMER "Results processing" begin
-                    results = OptimizationProblemOutputs(model)
+                    results = InvestmentProblemResults(model)
                     serialize_outputs(results, get_output_dir(model))
                     export_problem_results && export_outputs(results)
                 end
@@ -282,21 +289,27 @@ end
 function solve_impl!(model::DecisionModel{<:AbstractInvestmentProblem})
     container = get_optimization_container(model)
     status = solve_model!(container, get_portfolio(model))
-    set_run_status!(model, status)
-    if status != RunStatus.SUCCESSFULLY_FINALIZED
-        model_name = IOM.get_name(model)
-        ts = get_initial_time(model)
-        settings = get_settings(model)
-        output_dir = get_output_dir(model)
-        infeasible_opt_path = joinpath(output_dir, "infeasible_$(model_name).json")
-        @error("Serializing Infeasible Problem at $(infeasible_opt_path)")
-        serialize_optimization_model(container, infeasible_opt_path)
-        if !get_allow_fails(settings)
-            error("Solving model $(model_name) failed at $(ts)")
-        else
-            @error "Solving model $(model_name) failed at $(ts). Failure Allowed"
-        end
+    if status == RunStatus.SUCCESSFULLY_FINALIZED
+        calculate_network_values!(
+            container,
+            get_transport_model(get_template(model)),
+            get_portfolio(model),
+        )
     end
+    set_run_status!(model, status)
+    status == RunStatus.SUCCESSFULLY_FINALIZED || _solve_failed(model)
+    return
+end
+
+function _solve_failed(model::DecisionModel{<:AbstractInvestmentProblem})
+    model_name = IOM.get_name(model)
+    ts = get_initial_time(model)
+    infeasible_opt_path = joinpath(get_output_dir(model), "infeasible_$(model_name).json")
+    @error("Serializing Infeasible Problem at $(infeasible_opt_path)")
+    serialize_optimization_model(get_optimization_container(model), infeasible_opt_path)
+    get_allow_fails(get_settings(model)) ||
+        error("Solving model $(model_name) failed at $(ts)")
+    @error "Solving model $(model_name) failed at $(ts). Failure Allowed"
     return
 end
 
@@ -328,12 +341,10 @@ function _read_results(
 )
     arr = IOM.read_outputs(get_store(model), key)
     col_names = string.(_read_col_name(axes(arr)))
-    df_wide = DataFrames.DataFrame(permutedims(arr.data), col_names)
-    df_wide.time_index = 1:size(arr.data, 2)
-    return DataFrames.stack(
-        df_wide,
-        DataFrames.Not(:time_index);
-        variable_name=:name,
-        value_name=:value,
+    n_times = size(arr.data, 2)
+    return DataFrames.DataFrame(;
+        time_index=repeat(1:n_times, length(col_names)),
+        name=repeat(col_names; inner=n_times),
+        value=vec(permutedims(arr.data)),
     )
 end
