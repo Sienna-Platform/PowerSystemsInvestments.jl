@@ -142,12 +142,12 @@ end
         [
             (Date(Month(1), Year(2030)), Date(Month(12), Year(2034))),
             (Date(Month(1), Year(2035)), Date(Month(12), Year(2039))),
-        ], # Vector of Period Duration
+        ],
     )
 
     weights = [365, 365] # Per-year weights: each period is represented by one day
     operations = PSIN.OperationalRepresentativeDays(op_days, weights)
-    feasibility = RepresentativePeriods(Vector{Vector{Dates}}()) # Empty Feasibility
+    feasibility = RepresentativePeriods(Vector{Vector{Dates}}())
 
     template = InvestmentModelTemplate(
         capital,
@@ -167,7 +167,6 @@ end
     PSIN.initialize_system_expressions!(container, transport_model, p_5bus)
     PSIN.initialize_demands!(container, p_5bus)
 
-    #Define technology models
     demand_model = PSIN.TechnologyModel(
         PSIP.ProjectedDemand{PSY.PowerLoad},
         PSIN.StaticLoadInvestment,
@@ -210,9 +209,6 @@ end
     storage = PSIP.get_technology(storage_type, p_5bus, "test_storage")
     PSIP.set_duration_limits!(storage, (min=2.0u"hr", max=4.0u"hr"))
 
-    # Argument Stage
-
-    #ProjectedDemands
     PSIN.construct_technologies!(
         container,
         p_5bus,
@@ -236,13 +232,11 @@ end
         [demand_model],
     )
 
-    # System expressions: EnergyBalance, WeightedEnergyDemand, and
-    # DemandExpression from initialize_demands!.
-    # The demand argument stage only populates these existing containers.
+    # EnergyBalance, WeightedEnergyDemand and DemandExpression (from initialize_demands!);
+    # the demand argument stage only fills these.
     @test length(container.expressions) == 3
     @test length(container.variables) == 0
 
-    #SupplyTechnology{RenewableDispatch}
     PSIN.construct_technologies!(
         container,
         p_5bus,
@@ -295,7 +289,6 @@ end
     @test length(e["wind", :]) ==
           length(PSIN.get_investment_time_steps(container.time_mapping))
 
-    #SupplyTechnology{ThermalStandard}
     PSIN.construct_technologies!(
         container,
         p_5bus,
@@ -353,7 +346,6 @@ end
     @test length(e["cheap_thermal", :]) ==
           length(PSIN.get_investment_time_steps(container.time_mapping))
 
-    # StorageTechnology{EnergyReservoirStorage}
     PSIN.construct_technologies!(
         container,
         p_5bus,
@@ -366,9 +358,6 @@ end
         [storage_model],
     )
 
-    # Model Stage
-
-    #ProjectedDemand{PowerLoad}
     PSIN.construct_technologies!(
         container,
         p_5bus,
@@ -394,7 +383,6 @@ end
 
     @test length(container.constraints) == 0
 
-    #SupplyTechnology{RenewableDispatch}
     PSIN.construct_technologies!(
         container,
         p_5bus,
@@ -462,7 +450,6 @@ end
     @test JuMP.coefficient(operation_terms, wind_build["wind", 1]) ≈
           sum(JuMP.coefficient(cost, wind_build["wind", 1]) for cost in curtailment_cost)
 
-    #SupplyTechnology{ThermalStandard}
     PSIN.construct_technologies!(
         container,
         p_5bus,
@@ -531,7 +518,6 @@ end
     PSIP.set_outage_factor!(thermal, (planned=0.0, forced=1.1))
     @test_throws IS.InvalidValue PSIN.get_availability(thermal)
 
-    # StorageTechnology{EnergyReservoirStorage}
     PSIN.construct_technologies!(
         container,
         p_5bus,

@@ -9,9 +9,8 @@ struct EnergyBalance <: OperationsExpressionType end
 struct DemandExpression <: OperationsExpressionType end
 struct PTDFBranchFlow <: OperationsExpressionType end
 
-# Weighted (representative-day) energy expressions. Always created (where
-# applicable) so users can inspect them in the results and requirement models can
-# reuse them. See `src/requirement_models/energy_share_requirement.jl`.
+# Always created, so they can be read from the results and reused by requirement models
+# (see `requirement_models/energy_share_requirement.jl`)
 struct WeightedEnergyGeneration <: OperationsExpressionType end
 struct WeightedEnergyDemand <: OperationsExpressionType end
 struct WeightedEnergyShareGeneration <: OperationsExpressionType end

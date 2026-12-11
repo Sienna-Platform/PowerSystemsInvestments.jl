@@ -106,43 +106,6 @@ function Base.show(
     _show_method(io, input.template, :html; stand_alone=false, table_format=tf_html_simple)
 end
 
-# function _show_method(
-#     io::IO,
-#     results::T,
-#     backend::Symbol;
-#     kwargs...,
-# ) where {T <: OptimizationProblemOutputs}
-#     values = Dict{String, Vector{String}}(
-#         "Variables" => list_variable_names(results),
-#         "Auxiliary variables" => list_aux_variable_names(results),
-#         "Duals" => list_dual_names(results),
-#         "Expressions" => list_expression_names(results),
-#     )
-
-#     if hasfield(T, :problem)
-#         name = results.problem
-#     else
-#         name = "PowerSystemsInvestments"
-#     end
-
-#     extra = backend == :auto ? (; display_size=(-1, -1)) : (;)
-#     for (k, val) in values
-#         if !isempty(val)
-#             println(io)
-#             PrettyTables.pretty_table(
-#                 io,
-#                 val;
-#                 show_column_labels=false,
-#                 backend=backend,
-#                 title="$name Problem $k Results",
-#                 alignment=:l,
-#                 extra...,
-#                 kwargs...,
-#             )
-#         end
-#     end
-# end
-
 function Base.show(io::IO, ::MIME"text/plain", input::InvestmentProblemResults)
     _show_method(io, input, :auto)
 end

@@ -176,7 +176,7 @@ function test_2_zone_portfolio()
             fixed=0.0,
             start_up=0.0,
             shut_down=0.0,
-        ),#LinearCurve(0.0),
+        ),
         capacity_limits=(min=0.0, max=1e8),
         outage_factor=(planned=0.0, forced=0.08),
         region=[z1],
@@ -196,7 +196,7 @@ function test_2_zone_portfolio()
             fixed=0.0,
             start_up=0.0,
             shut_down=0.0,
-        ),#LinearCurve(0.0),
+        ),
         capacity_limits=(min=0.0, max=1e8),
         outage_factor=(planned=0.0, forced=0.08),
         region=[z2],
@@ -240,7 +240,7 @@ function test_2_zone_portfolio()
 
     # From Conservative 2024-ABT CAPEX: year 2030 for Wind Class 4 Technology 1
     wind_capex = 1577.392 # $/kW
-    wind_capex_2035 = 1522.152 #
+    wind_capex_2035 = 1522.152
 
     ts_wind_2030 = zeros(length(tstamp_2030_ops))
     ts_wind_2035 = zeros(length(tstamp_2030_ops))
@@ -259,7 +259,6 @@ function test_2_zone_portfolio()
     ts_wind_2030_data = ts_wind_2030 / initial_cap_wind
     ts_wind_2035_data = ts_wind_2035 / initial_cap_wind
 
-    #ts_wind = SingleTimeSeries("ops_variable_cap_factor", TimeArray(tstamp_ops, vcat(ts_wind_2030, ts_wind_2035)))
     ts_wind_2030 = SingleTimeSeries(;
         data=TimeArray(tstamp_2030_ops, ts_wind_2030_data),
         name="ops_variable_cap_factor",
@@ -298,7 +297,7 @@ function test_2_zone_portfolio()
     ########################
 
     stor_kw_capex = 1343.15 #$/kW
-    stor_kwh_capex = 745.25 #$/kW
+    stor_kwh_capex = 745.25 # $/kWh
     t_stor = StorageTechnology{EnergyReservoirStorage}(;
         name="test_storage",
         region=[z1],
@@ -383,7 +382,7 @@ function test_2_zone_portfolio()
 
     # From Conservative 2024-ABT CAPEX: year 2024 for Utility PV Class 4 
     pv_capex = 1575.766 # $/kW
-    pv_capex_2035 = 1189.247 #
+    pv_capex_2035 = 1189.247
     ts_solar = zeros(24)
     ts_solar[9] = 0.1
     ts_solar[10] = 0.4

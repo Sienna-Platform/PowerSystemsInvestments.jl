@@ -62,7 +62,7 @@ IOM.get_timestamps(model::DecisionModel{<:AbstractInvestmentProblem}) =
 IOM.validate_time_series!(::DecisionModel{<:AbstractInvestmentProblem}) = nothing
 
 function IOM.init_model_store_params!(model::DecisionModel{<:AbstractInvestmentProblem})
-    base_power = 1.0 # Investment Models should default to Natural Units
+    base_power = 1.0
     port_uuid = PSIP.get_portfolio_uuid(get_portfolio(model))
     container = get_optimization_container(model)
     time_mapping = IOM.get_time_mapping(container)
@@ -126,14 +126,11 @@ _storage_row_count(array) =
 function build_pre_step!(model::DecisionModel{<:AbstractInvestmentProblem})
     TimerOutputs.@timeit BUILD_PROBLEMS_TIMER "Build pre-step" begin
         # TODO: add template validation
-        #validate_template(model)
         if !isempty(model)
             @info "OptimizationProblem status not ModelBuildStatus.EMPTY. Resetting"
 
             reset!(model)
         end
-        # Initial time are set here because the information is specified in the
-        # Simulation Sequence object and not at the problem creation.
         @info "Initializing Optimization Container For an investment model"
         container = get_optimization_container(model)
         IOM.init_optimization_container!(
@@ -246,7 +243,6 @@ function solve!(
             try
                 TimerOutputs.@timeit RUN_OPERATION_MODEL_TIMER "Solve" begin
                     @warn "todo: add pre-solve model check back in"
-                    #_pre_solve_model_checks(model, optimizer)
                     # Results of an earlier solve are dropped, so a failed solve leaves none
                     empty!(get_store(model))
                     solve_impl!(model)

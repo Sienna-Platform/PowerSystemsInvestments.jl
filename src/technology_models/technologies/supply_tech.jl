@@ -39,8 +39,6 @@ function get_default_attributes(
     return Dict{String, Any}()
 end
 
-################### Variables ####################
-
 ################## Expressions ###################
 
 function add_expression!(
@@ -434,7 +432,6 @@ function add_constraints!(
     return
 end
 
-# Generation equals the available capacity profile #
 function add_constraints!(
     container::OptimizationContainer,
     ::T,
@@ -1062,7 +1059,6 @@ function add_constraints!(
 end
 
 ########################### Objective Function Calls#############################################
-# These functions are custom implementations of the cost data. In the file objective_functions.jl there are default implementations. Define these only if needed.
 
 function objective_function!(
     container::OptimizationContainer,
@@ -1131,16 +1127,6 @@ end
 get_curtailment_cost(curve::PSY.CostCurve{PSY.LinearCurve}) =
     PSY.get_proportional_term(PSY.get_value_curve(curve)) +
     PSY.get_proportional_term(PSY.get_vom_cost(curve))
-
-function add_curtailment_cost!(
-    ::OptimizationContainer,
-    ::PSIP.Portfolio,
-    ::Vector{<:PSIP.SupplyTechnology},
-    ::OperationsTechnologyFormulation,
-    ::Vector{<:TechnologyModel},
-)
-    return
-end
 
 function add_curtailment_cost!(
     container::OptimizationContainer,

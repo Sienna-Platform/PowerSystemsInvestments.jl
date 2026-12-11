@@ -180,6 +180,7 @@ function _add_corridors!(
         add_monitored_corridors!(container, transport_model, portfolio, names)
         return
     end
+    # Warm starts are optional: a solver without MIP starts or bases solves from scratch.
     variables = JuMP.all_variables(jump_model)
     basis = nothing
     if is_milp(container)

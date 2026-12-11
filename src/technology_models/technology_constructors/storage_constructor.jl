@@ -15,14 +15,12 @@ function construct_technologies!(
 }
     devices = [PSIP.get_technology(T, p, n) for n in names]
 
-    # BuildCapacity variables
     add_variable!(container, BuildEnergyCapacity(), devices, B())
     add_variable!(container, BuildPowerCapacity(), devices, B())
 
     add_expression!(container, PowerCapacityAdditions(), devices, B())
     add_expression!(container, EnergyCapacityAdditions(), devices, B())
 
-    # CumulativeCapacity expressions
     add_expression!(container, p, CumulativePowerCapacity(), devices, B())
     add_expression!(container, p, CumulativeEnergyCapacity(), devices, B())
 
@@ -48,14 +46,11 @@ function construct_technologies!(
 }
     devices = [PSIP.get_technology(T, p, n) for n in names]
 
-    #ActivePowerVariables
     add_variable!(container, ActiveInPowerVariable(), devices, C())
     add_variable!(container, ActiveOutPowerVariable(), devices, C())
 
-    # StateOfChargeVariable
     add_variable!(container, StateOfChargeVariable(), devices, C())
 
-    # EnergyBalance
     add_to_expression!(
         container,
         EnergyBalance(),
@@ -73,7 +68,6 @@ function construct_technologies!(
         transport_model,
     )
 
-    # WeightedEnergyGeneration
     add_expression!(container, WeightedEnergyGeneration(), devices, C())
 
     add_expression!(container, VariableOMCost(), devices, C())
@@ -115,10 +109,8 @@ function construct_technologies!(
 }
     devices = [PSIP.get_technology(T, p, n) for n in names]
 
-    # Capital Component of objective function
     objective_function!(container, devices, B())
 
-    # Capacity constraints
     add_constraints!(
         container,
         CumulativePowerCapacityLimit(),
@@ -135,7 +127,6 @@ function construct_technologies!(
         B(),
     )
 
-    # Duration constraints
     add_constraints!(container, StorageDurationLowerBoundConstraint(), devices, B())
     add_constraints!(container, StorageDurationUpperBoundConstraint(), devices, B())
     return
@@ -158,10 +149,8 @@ function construct_technologies!(
 }
     devices = [PSIP.get_technology(T, p, n) for n in names]
 
-    # Operations Component of objective function
     objective_function!(container, devices, C())
 
-    # Dispatch input power constraint
     add_constraints!(
         container,
         InputActivePowerVariableLimitsConstraint(),
@@ -171,7 +160,6 @@ function construct_technologies!(
         tech_model_vector,
     )
 
-    # Dispatch output power constraint
     add_constraints!(
         container,
         OutputActivePowerVariableLimitsConstraint(),
@@ -181,7 +169,6 @@ function construct_technologies!(
         tech_model_vector,
     )
 
-    # Energy storage constraint
     add_constraints!(
         container,
         StateOfChargeLimitsConstraint(),
@@ -191,7 +178,6 @@ function construct_technologies!(
         tech_model_vector,
     )
 
-    #State of charge constraint
     add_constraints!(
         container,
         EnergyBalanceConstraint(),

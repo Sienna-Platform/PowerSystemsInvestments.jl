@@ -1,6 +1,6 @@
 abstract type AbstractInvestmentProblem <: IOM.AbstractOptimizationProblem end
 
-# Implementation of the build and solve algorithm is done in the respective folders.
+# Built and solved in src/model_build/SingleInstanceSolve.jl
 struct SingleInstanceSolve <: AbstractInvestmentProblem end
 
 """

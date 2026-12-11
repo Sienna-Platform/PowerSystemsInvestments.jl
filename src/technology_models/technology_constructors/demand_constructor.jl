@@ -156,7 +156,6 @@ function construct_technologies!(
     transport_model::TransportModel{<:AbstractTransportAggregation},
     tech_model_vector::Vector{X},
 ) where {T <: PSIP.ProjectedDemand, C <: BasicDispatch, X <: TechnologyModel}
-    # Do nothing for loads
     return
 end
 
@@ -211,6 +210,5 @@ function construct_technologies!(
     D <: FeasibilityTechnologyFormulation,
     X <: TechnologyModel,
 }
-    # Do nothing for loads
     return
 end

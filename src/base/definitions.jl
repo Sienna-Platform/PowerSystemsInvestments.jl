@@ -21,24 +21,19 @@ const PTDF_ZERO_TOL = 1e-9
 const MAX_UNIT_LINES = 50
 const SUSCEPTANCE_PER_MW_TOLERANCE = 0.1
 
-# Timers
 const BUILD_PROBLEMS_TIMER = TimerOutputs.TimerOutput()
 const RUN_OPERATION_MODEL_TIMER = TimerOutputs.TimerOutput()
 
-# Type Alias for JuMP containers
 const GAE = JuMP.GenericAffExpr{Float64, JuMP.VariableRef}
 const JuMPAffineExpressionArray = Matrix{GAE}
 const JuMPAffineExpressionVector = Vector{GAE}
 
-# File definitions
 const PROBLEM_LOG_FILENAME = "investment_problem.log"
 
-# Enums
 const ModelBuildStatus = IOM.ModelBuildStatus
 const RunStatus = IS.Simulation.RunStatus
 
-# PSI-specific: more retries than IOM default
+# More retries than the IOM default
 const MAX_OPTIMIZE_TRIES = 10
 
-# Import shared name delimiter
 const PSI_NAME_DELIMITER = "__"

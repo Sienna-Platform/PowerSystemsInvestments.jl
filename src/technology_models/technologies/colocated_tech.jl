@@ -1,6 +1,5 @@
 #! format: off
 
-# Variables are non-negative and unbounded above
 get_variable_lower_bound(::VariableType, d::PSIP.ColocatedSupplyStorageTechnology, ::AbstractTechnologyFormulation) = 0.0
 get_variable_upper_bound(::VariableType, d::PSIP.ColocatedSupplyStorageTechnology, ::AbstractTechnologyFormulation) = nothing
 
@@ -12,7 +11,6 @@ get_expression_multiplier(::EnergyBalance, ::ActiveInPowerVariable, ::PSIP.Coloc
 get_expression_multiplier(::WeightedEnergyGeneration, ::ActiveOutPowerVariable, ::PSIP.ColocatedSupplyStorageTechnology, ::OperationsTechnologyFormulation) = 1.0
 get_expression_multiplier(::WeightedEnergyGeneration, ::ActiveInPowerVariable, ::PSIP.ColocatedSupplyStorageTechnology, ::OperationsTechnologyFormulation) = -1.0
 
-# Storage and supply data come from the technologies the co-located technology wraps
 get_cumulative_limits(d::PSIP.ColocatedSupplyStorageTechnology, ::CumulativePowerCapacity) = PSIP.get_capacity_limits_discharge(PSIP.get_storage_technology(d), u"NU")
 get_cumulative_limits(d::PSIP.ColocatedSupplyStorageTechnology, ::CumulativeEnergyCapacity) = PSIP.get_capacity_limits_energy(PSIP.get_storage_technology(d), u"NU")
 get_cumulative_limits(d::PSIP.ColocatedSupplyStorageTechnology, ::CumulativeSupplyCapacity) = PSIP.get_capacity_limits(PSIP.get_supply_technology(d), u"NU")
@@ -72,7 +70,7 @@ function add_expression!(
     container::OptimizationContainer,
     portfolio::PSIP.Portfolio,
     expression_type::T,
-    ::S, # variable type
+    ::S,
     devices::U,
     formulation::V,
 ) where {
@@ -109,8 +107,6 @@ function add_expression!(
 
     return
 end
-
-### Add to Expression to Energy Balance in Storage Methods ###
 
 ################### Constraints ##################
 
@@ -210,7 +206,7 @@ function add_constraints!(
     return
 end
 
-# Supply output limited by its capacity factor #
+# Supply output limited by its capacity factor
 function add_constraints!(
     container::OptimizationContainer,
     ::T,
@@ -376,7 +372,6 @@ function add_constraints!(
                 time_slices = consecutive_slices[op_ix]
                 time_step_length = get_time_step_length(time_mapping, op_ix)
                 for (ix, t) in enumerate(time_slices)
-                    # First representative day and first time point
                     if first_operational_index == op_ix && ix == 1
                         con_soc[name, t] = JuMP.@constraint(
                             get_jump_model(container),
@@ -464,7 +459,6 @@ function add_constraints!(
 end
 
 ########################### Objective Function Calls#############################################
-# These functions are custom implementations of the cost data. In the file objective_functions.jl there are default implementations. Define these only if needed.
 
 function objective_function!(
     container::OptimizationContainer,

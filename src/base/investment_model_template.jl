@@ -226,7 +226,6 @@ function get_type_formulation_to_names_map(models_dict::Dict, port::PSIP.Portfol
             end
         end
     end
-    # Remove unavailable names
     all_maps = [type_capital_map, type_operation_map, type_feasibility_map]
     for used_map in all_maps
         for (tuple, existing_names) in used_map
@@ -248,7 +247,6 @@ function get_type_formulation_to_names_map(models_dict::Dict, port::PSIP.Portfol
             deleteat!(existing_names, ixs_to_delete)
         end
     end
-    # Delete empty technologies maps
     for used_map in all_maps
         for (k, v) in used_map
             if isempty(v)

@@ -1,5 +1,4 @@
 #! format: off
-# Investment variables are continuous unless the investment formulation is discrete.
 get_variable_binary(::InvestmentVariableType, ::PSIP.Technology, ::InvestmentTechnologyFormulation) = false
 get_variable_binary(::InvestmentVariableType, ::PSIP.Technology, ::BinaryInvestment) = true
 get_variable_integer(::InvestmentVariableType, ::PSIP.Technology, ::InvestmentTechnologyFormulation) = false

@@ -2,17 +2,15 @@
     p_5bus, op_days = test_2_zone_portfolio()
     # 2 representative days (24 hours each), one per period, with per-year weights
     weights = [365, 365]
-    # 2 periods: 2030-2035, 2035-2040
     periods = [
         (Date(Month(1), Year(2030)), Date(Month(12), Year(2034))),
         (Date(Month(1), Year(2035)), Date(Month(12), Year(2039))),
     ]
     capital = DiscountedCashFlow(
         Year(2025), # base year
-        periods, # vector of periods
+        periods,
     )
     operations = OperationalRepresentativeDays(op_days, weights)
-    # no feasibility
     feasibility = RepresentativePeriods(Vector{Vector{Dates}}())
 
     template = InvestmentModelTemplate(
@@ -115,9 +113,8 @@
     @test IOM.get_global_normalization_constant(params) == 1.0
     @test IOM.get_horizon_count(params) == 48
 
-    # Storage is indexed by the time mapping's base date and each output gets one row per
-    # entry of its container's last axis: operational time steps (2 days x 24 h) for
-    # dispatch, investment periods (2) for builds.
+    # Keyed by the time mapping's base date, one row per entry of the container's last axis:
+    # time steps (2 days x 24 h) for dispatch, investment periods (2) for builds.
     IOM.initialize_storage!(m)
     store = IOM.get_store(m)
     container = IOM.get_optimization_container(m)
@@ -890,7 +887,6 @@ end
 
     mktempdir() do path
         build!(model; output_dir=path)
-        # @show model.internal.container.expressions
         run_status = solve!(model; output_dir=path)
         @test run_status == PSIN.RunStatus.SUCCESSFULLY_FINALIZED
 
@@ -1031,10 +1027,8 @@ end
 @testset "Build and solve 2 Zone Portfolio with EnergyShareRequirement" begin
     p_5bus, op_days = test_2_zone_portfolio()
 
-    # Attach energy-share policies to the existing portfolio: wind must supply at
-    # least 150% (2030) and 160% (2035) of demand2. The requirement is attached
-    # to the contributing technologies (wind on the generation side, demand2 on the
-    # demand side) via each technology's `requirements` field (PSIP PR #94 model).
+    # Wind must supply at least 150% (2030) and 160% (2035) of demand2. Policies are
+    # attached to wind and demand2 through their `requirements` field.
     wind = PSIP.get_technology(PSIP.SupplyTechnology{PSY.RenewableDispatch}, p_5bus, "wind")
     demand2 = PSIP.get_technology(PSIP.ProjectedDemand{PSY.PowerLoad}, p_5bus, "demand2")
 
@@ -1108,8 +1102,7 @@ end
         BasicDispatchFeasibility,
     )
 
-    # Register the requirement models. Models of the same type and formulation are merged
-    # at build time.
+    # Models of the same type and formulation are merged at build time.
     set_requirement_model!(
         template,
         ["wind_share"],
@@ -1172,11 +1165,8 @@ end
         ),
     )
 
-    # The policy targets target_year=2030, which maps to the first investment period
-    # (2030-2034) -> operational slice op_ix=1 -> time steps 1:24. Both sides of the
-    # constraint carry the same representative-day weight for op_ix=1, so the weight
-    # cancels and the check reduces to comparing 2030 wind generation against the
-    # 2030 Zone_2 demand.
+    # target_year 2030 is op_ix=1 (time steps 1:24); both sides carry the same weight, so
+    # 2030 wind generation is compared with the 2030 Zone_2 demand.
     wind_df = read_variable(
         m,
         PSIN.VariableKey(
@@ -1212,7 +1202,6 @@ end
           sum(TimeSeries.values(d_2035.data)) *
           PSIP.get_peak_demand_mw(demand2, u"NU") rtol = 1e-6
 
-    # --- Weighted-energy expressions -------------------------------------------------
     # op_ix=1 (2030 representative day) carries the per-year weight 365.
     weight_1 = 365
 

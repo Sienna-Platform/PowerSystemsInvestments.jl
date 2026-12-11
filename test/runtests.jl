@@ -104,7 +104,6 @@ function run_tests()
             IS.set_group_levels!(multi_logger, config.group_levels)
         end
 
-        # Testing Topological components of the schema
         @time @testset "Begin PowerSystemsInvestments tests" begin
             @includetests ARGS
         end

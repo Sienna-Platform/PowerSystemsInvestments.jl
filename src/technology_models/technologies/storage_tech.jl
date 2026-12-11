@@ -2,7 +2,6 @@
 
 _supported_investment_formulations(::Type{<:PSIP.StorageTechnology}) = (ContinuousInvestment, IntegerInvestment)
 
-# Variables are non-negative and unbounded above
 get_variable_lower_bound(::VariableType, d::PSIP.StorageTechnology, ::AbstractTechnologyFormulation) = 0.0
 get_variable_upper_bound(::VariableType, d::PSIP.StorageTechnology, ::AbstractTechnologyFormulation) = nothing
 
@@ -36,8 +35,6 @@ function get_default_attributes(
 }
     return Dict{String, Any}()
 end
-
-################### Variables ####################
 
 ################## Expressions ###################
 
@@ -195,9 +192,8 @@ function add_expression!(
     return
 end
 
-# Weighted (representative-day) net-discharge energy per operational index for
-# storage and co-located technologies. Net discharge = out - in. Created for
-# every such technology regardless of whether any requirement uses it.
+# Weighted (representative-day) net-discharge energy (out - in) per operational index,
+# created for every storage and co-located technology whether or not a requirement uses it
 function add_expression!(
     container::OptimizationContainer,
     expression_type::T,
@@ -303,7 +299,6 @@ function add_to_expression!(
 
     for d in devices, t in time_steps
         name = PSIP.get_name(d)
-        # Only 1 region (node) supported
         region = PSY.get_name(only(PSIP.get_region(d)))
         add_proportional_to_jump_expression!(
             expression[region, t],
@@ -339,7 +334,6 @@ function add_to_expression!(
 
     for d in devices, t in time_steps
         name = PSIP.get_name(d)
-        # Only 1 region supported
         region = PSY.get_name(only(PSIP.get_region(d)))
         add_proportional_to_jump_expression!(
             expression[region, t],
@@ -504,7 +498,6 @@ function add_constraints!(
                 time_slices = consecutive_slices[op_ix]
                 time_step_length = get_time_step_length(time_mapping, op_ix)
                 for (ix, t) in enumerate(time_slices)
-                    # First representative day and first time point
                     if first_operational_index == op_ix && ix == 1
                         con_soc[name, t] = JuMP.@constraint(
                             get_jump_model(container),
@@ -590,7 +583,6 @@ function add_constraints!(
     return
 end
 
-# Storage duration constraints
 function add_constraints!(
     container::OptimizationContainer,
     ::StorageDurationLowerBoundConstraint,
@@ -705,7 +697,6 @@ function add_constraints!(
 end
 
 ########################### Objective Function Calls#############################################
-# These functions are custom implementations of the cost data. In the file objective_functions.jl there are default implementations. Define these only if needed.
 
 function objective_function!(
     container::OptimizationContainer,

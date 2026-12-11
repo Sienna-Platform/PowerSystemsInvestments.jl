@@ -1,12 +1,5 @@
-# Unit tests for capital cost calculation in the investment objective, exercising
-# the CapitalCost / StorageCapitalCost structs with and without interconnection costs.
-#
-# The capital cost pipeline adds, to the objective's capital terms, the term
-#   npv_proportional_term(t) * BuildVar[name, t]
-# for each investment step t, where npv_proportional_term(t) is the amortized,
-# net-present-value capital cost per MW. We recover npv_proportional_term(t) with
-# JuMP.coefficient and assert on it directly, which is independent of the (constant)
-# amortization/discount factors shared across otherwise-identical technologies.
+# Capital terms of the objective are the amortized NPV cost per MW times BuildVar[name, t];
+# the tests read that coefficient with JuMP.coefficient.
 
 function _capital_cost_template(op_days)
     capital = DiscountedCashFlow(
@@ -181,7 +174,6 @@ const EXPENSIVE_THERMAL_CAPEX = [1.0, 3664.307 / 3823.56]
             "cheap_thermal",
         )
 
-        # Same capital curve, but now with a nonzero interconnection cost ($/MW).
         cheap = PSIP.get_technology(tech_type, p, "cheap_thermal")
         curve = PSIP.get_capital_cost(PSIP.get_capital_costs(cheap), u"NU")
         slope = _curve_slope(curve)
@@ -300,7 +292,6 @@ const EXPENSIVE_THERMAL_CAPEX = [1.0, 3664.307 / 3823.56]
         cheap = PSIP.get_technology(tech_type, p, "cheap_thermal")
         slope = _curve_slope(PSIP.get_capital_cost(PSIP.get_capital_costs(cheap), u"NU"))
 
-        # Without interconnection: amortized/discounted term is driven by the curve slope.
         container =
             _build_capital_container(p, template, capital, tech_type, tm, ["cheap_thermal"])
         coef = _capital_coefficients(
@@ -313,7 +304,6 @@ const EXPENSIVE_THERMAL_CAPEX = [1.0, 3664.307 / 3823.56]
         @test coef ≈ _hand_capital_coefficients(slope, CHEAP_THERMAL_CAPEX)
         @test coef ≈ [4.40955631e6, 3.11308409e6] rtol = 1e-8
 
-        # With interconnection: the amortized/discounted term uses slope + interconnection.
         interconnection = 1234.5
         PSIP.set_capital_costs!(
             cheap,

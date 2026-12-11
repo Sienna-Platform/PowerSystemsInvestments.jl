@@ -285,8 +285,7 @@ function add_to_objective_operations_expression!(
     cost_expr::T,
 ) where {T <: Union{Float64, JuMP.AbstractJuMPScalar}}
     _track_objective_operation_terms!(container.objective_function, cost_expr)
-    # Map PSI operation_terms -> IOM variant_terms (AffExpr) where possible.
-    # Quadratic terms are stored in invariant_terms after promoting it to QuadExpr.
+    # variant_terms is an AffExpr, so quadratic terms go to invariant_terms.
     if cost_expr isa JuMP.GenericQuadExpr
         invariant_terms = container.objective_function.invariant_terms
         if invariant_terms isa JuMP.GenericAffExpr
@@ -306,7 +305,6 @@ function add_to_objective_investment_expression!(
     cost_expr::T,
 ) where {T <: Union{Float64, JuMP.AbstractJuMPScalar}}
     _track_objective_capital_terms!(container.objective_function, cost_expr)
-    # Map PSI capital_terms -> IOM invariant_terms
     if cost_expr isa JuMP.GenericQuadExpr
         invariant_terms = container.objective_function.invariant_terms
         if invariant_terms isa JuMP.GenericAffExpr
@@ -483,6 +481,7 @@ function _calculate_dual_variables_discrete_model!(
     end
     @warn "Duals not computed: the LP with fixed discrete variables returned $(JuMP.termination_status(jump_model))"
     unfix_discrete_variables!(container)
+    # The MIP start is optional: a solver without it re-solves from scratch.
     try
         JuMP.set_start_value.(variables, values)
     catch err
@@ -538,7 +537,6 @@ function build_model!(
         collect(values(template.branch_models))
     ]
 
-    # Check for duplicate technologies
     flattened_list = collect(Iterators.flatten(tech_names))
     if !allunique(flattened_list)
         duplicates = unique(filter(n -> count(==(n), flattened_list) > 1, flattened_list))
@@ -550,15 +548,12 @@ function build_model!(
         )
     end
 
-    # Technology Maps #
     type_capital_map, type_operation_map, type_feasibility_map =
         get_type_formulation_to_names_map(template.technology_models, port)
     names_to_model_map = names_to_technology_model_map(template.technology_models)
-    # Branch Technology Maps #
     br_type_capital_map, br_type_operation_map, br_type_feasibility_map =
         get_type_formulation_to_names_map(template.branch_models, port)
     br_names_to_model_map = names_to_technology_model_map(template.branch_models)
-    # Requirement Maps #
     requirement_names_to_model_map =
         names_to_requirement_model_map(get_requirement_models(template))
     requirement_map =
@@ -566,7 +561,6 @@ function build_model!(
     # Requirements can have technologies and lines attached
     requirement_technology_models = merge(names_to_model_map, br_names_to_model_map)
 
-    # Only build the feasibility model if there are feasibility timesteps
     if is_feasibility_empty(IOM.get_time_mapping(container))
         models = [template.capital_model, template.operation_model]
         tech_maps = [type_capital_map, type_operation_map]
@@ -583,7 +577,6 @@ function build_model!(
     ########################
 
     # Order is required
-    # Arguments for Technologies #
     for (ix, type_map) in enumerate(tech_maps)
         for (tuple, name_list) in type_map
             tech_type, tech_formulation = tuple
@@ -619,7 +612,6 @@ function build_model!(
         end
     end
 
-    # Requirements (policies spanning multiple technologies/regions) — argument stage
     construct_requirements!(
         container,
         port,
@@ -630,7 +622,6 @@ function build_model!(
         transport_model,
     )
 
-    # Branches Model Arguments #
     for (ix, type_map) in enumerate(br_maps)
         for (tuple, name_list) in type_map
             tech_type, tech_formulation = tuple
@@ -650,14 +641,12 @@ function build_model!(
         end
     end
 
-    # Constructor for transport model, adds EnergyBalanceConstraint
     construct_transport!(container, port, transport_model)
 
     ########################
     ##### Model Stage ######
     ########################
 
-    # Model for Technologies #
     for (ix, type_map) in enumerate(tech_maps)
         for (tuple, name_list) in type_map
             tech_type, tech_formulation = tuple
@@ -677,7 +666,6 @@ function build_model!(
         end
     end
 
-    # Requirements (policies spanning multiple technologies/regions) — model stage
     construct_requirements!(
         container,
         port,
@@ -689,7 +677,6 @@ function build_model!(
     )
     _add_requirement_duals!(container, requirement_map, requirement_names_to_model_map)
 
-    # Branches Model Arguments #
     for (ix, type_map) in enumerate(br_maps)
         for (tuple, name_list) in type_map
             tech_type, tech_formulation = tuple
@@ -813,7 +800,6 @@ function get_all_variable_index(container::OptimizationContainer)
     return [IOM.encode_key(v) for v in var_keys]
 end
 
-# Probably a more efficiency way of doing this
 function get_all_variable_keys(container::OptimizationContainer)
     var_index = Vector{VariableKey}()
     for (key, value) in get_variables(container)
@@ -840,5 +826,4 @@ function serialize_metadata!(container::OptimizationContainer, output_dir::Strin
 
     filename = IOM._make_metadata_filename(output_dir)
     # TODO: Fix Serialization Metadata
-    #Serialization.serialize(filename, container.metadata)
 end

@@ -42,10 +42,8 @@ function construct_technologies!(
 
     add_variable!(container, ActivePowerVariable(), devices, C())
 
-    # EnergyBalance
     add_to_expression!(container, EnergyBalance(), devices, C(), transport_model)
 
-    # WeightedEnergyGeneration
     add_expression!(container, WeightedEnergyGeneration(), devices, C())
 
     add_expression!(container, FuelConsumptionExpression(), devices, C())
@@ -160,10 +158,8 @@ function construct_technologies!(
 }
     devices = [PSIP.get_technology(T, p, n) for n in names]
 
-    # Capital Component of objective function
     objective_function!(container, devices, B())
 
-    # Capacity constraint
     add_constraints!(
         container,
         CumulativeCapacityLimit(),
@@ -201,10 +197,36 @@ function construct_technologies!(
 ) where {T <: PSIP.SupplyTechnology, C <: BasicDispatch, X <: TechnologyModel}
     devices = [PSIP.get_technology(T, p, n) for n in names]
 
-    # Operations Component of objective function
     objective_function!(container, devices, C())
 
-    # Dispatch constraint
+    add_constraints!(
+        container,
+        ActivePowerLimitsConstraint(),
+        ActivePowerVariable(),
+        devices,
+        C(),
+        tech_model_vector,
+    )
+    return
+end
+
+function construct_technologies!(
+    container::OptimizationContainer,
+    p::PSIP.Portfolio,
+    names::Vector{String},
+    ::ModelConstructStage,
+    model::OperationCostModel,
+    tech_type::Type{T},
+    tech_formulation::Type{C},
+    transport_model::TransportModel{<:AbstractTransportAggregation},
+    tech_model_vector::Vector{X},
+) where {
+    T <: PSIP.SupplyTechnology{PSY.RenewableDispatch},
+    C <: BasicDispatch,
+    X <: TechnologyModel,
+}
+    devices = [PSIP.get_technology(T, p, n) for n in names]
+    objective_function!(container, devices, C())
     add_constraints!(
         container,
         ActivePowerLimitsConstraint(),
@@ -237,10 +259,8 @@ function construct_technologies!(
 }
     devices = [PSIP.get_technology(T, p, n) for n in names]
 
-    # Operations Component of objective function
     objective_function!(container, devices, C())
 
-    # Dispatch constraint
     add_constraints!(
         container,
         ActivePowerLimitsConstraint(),
@@ -357,7 +377,6 @@ function construct_technologies!(
 
     add_to_expression!(container, EnergyBalance(), devices, C(), transport_model)
 
-    # WeightedEnergyGeneration
     add_expression!(container, WeightedEnergyGeneration(), devices, C())
 
     add_expression!(container, FuelConsumptionExpression(), devices, C())

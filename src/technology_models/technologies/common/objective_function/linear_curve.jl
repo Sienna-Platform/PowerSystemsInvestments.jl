@@ -1,18 +1,5 @@
-############ FOR REFERENCE #####################
-
-# The methods for adding to the objective function are:
-# objective_function! is dispatched for technology type and formulations
-# objective_function! calls add_variable_cost!, or add_capital_cost! or add_fixed_om_cost!
-# add_variable_cost!, add_capital_cost! and add_fixed_om_cost! calls _add_cost_to_objective!
-# _add_cost_to_objective! based on the VariableType and CostType calls _add_linearcurve_cost!
-# _add_linearcurve_cost! transform cost terms, via amortized lump sums and net-present value to base year
-# _add_linearcurve_cost! calls _add_linearcurve_variable_term_to_model!
-# _add_linearcurve_variable_term_to_model! calls _add_proportional_term! to add terms to objective function
-# _add_linearcurve_variable_term_to_model! also calls add_to_expression to add terms to Cost Expressions
-# _add_proportional_term! calls add_to_objective_operations_expression! to add operation costs to objective function (using JuMP)
-# _add_proportional_term! calls add_to_objective_investment_expression! to add capital terms to objective function (using JuMP)
-
-################################################
+# Call chain: objective_function! -> add_*_cost! -> _add_cost_to_objective! ->
+# _add_linearcurve_cost! (discounting) -> _add_linearcurve_variable_term_to_model!
 
 """
 Adds to the cost function cost terms for sum of variables with common factor to be used for cost expression for optimization_container model.
@@ -34,9 +21,8 @@ function _add_cost_to_objective!(
     interconnection_cost::Float64=0.0,
 ) where {T <: VariableType, U <: AbstractTechnologyFormulation}
     cost_component = PSY.get_function_data(value_curve)
-    # Overnight capital and last-mile interconnection costs are both in \$/MW,
-    # so the interconnection term is added directly to the proportional term.
-    # Costs are per MW, so they are scaled by the capacity that one unit of the variable adds.
+    # Overnight capital and interconnection costs are both in \$/MW, scaled by the capacity
+    # that one unit of the variable adds.
     proportional_term =
         (PSY.get_proportional_term(cost_component) + interconnection_cost) *
         get_variable_multiplier(T(), technology, U())
@@ -53,7 +39,6 @@ function _add_cost_to_objective!(
     return
 end
 
-#Fixed OM calculated from cumulative capacity
 function _add_cost_to_objective!(
     container::OptimizationContainer,
     ::T,
@@ -75,7 +60,6 @@ function _add_cost_to_objective!(
     return
 end
 
-#Variable OM from dispatch
 function _add_cost_to_objective!(
     container::OptimizationContainer,
     ::T,
@@ -168,7 +152,6 @@ function _add_variable_cost_to_objective!(
     return
 end
 
-#Storage Charge cost
 function _add_cost_to_objective!(
     container::OptimizationContainer,
     ::T,
@@ -213,7 +196,6 @@ function _add_cost_to_objective!(
     return
 end
 
-#Storage Discharge cost
 function _add_cost_to_objective!(
     container::OptimizationContainer,
     ::T,
@@ -237,7 +219,6 @@ function _add_cost_to_objective!(
     return
 end
 
-# LinearCurve costs for overnight costs and investment decisions
 function _add_linearcurve_cost!(
     container::OptimizationContainer,
     ::T,
@@ -296,9 +277,8 @@ function _add_linearcurve_cost!(
     return
 end
 
-# LinearCurve costs for fixed annual costs. The annual payments on the cumulative capacity of
-# each investment period are converted to a lump sum at the start of the period and then
-# discounted to the base year.
+# Annual payments on the cumulative capacity of each period become a lump sum at the start
+# of the period, discounted to the base year.
 function _add_linearcurve_cost!(
     container::OptimizationContainer,
     ::T,

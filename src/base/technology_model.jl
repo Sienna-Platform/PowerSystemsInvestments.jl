@@ -19,7 +19,6 @@ function _set_model!(
     B <: OperationsTechnologyFormulation,
     C <: FeasibilityTechnologyFormulation,
 }
-    #key = Symbol(model)
     key = model
     if haskey(dict, key)
         @warn "Overwriting $(D) existing model"
@@ -122,7 +121,5 @@ function TechnologyModel(
         attributes_[k] = v
     end
 
-    # TODO: new is only defined for inner constructors, replace for now but we might want to reorganize this file later
-    #new{D, B, C}(use_slacks, duals, time_series_names, attributes_, nothing)
     return TechnologyModel{D, A, B, C}(use_slacks, duals, attributes_)
 end
