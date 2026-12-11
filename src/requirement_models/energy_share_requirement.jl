@@ -23,7 +23,7 @@ function construct_requirement!(
 }
     requirements = [PSIP.get_requirement(T, p, n) for n in names]
     for req in requirements
-        _check_contributors(p, req; demands=true, end_use_demand=true)
+        _check_contributors(p, req, names_to_model_map; demands=true, end_use_demand=true)
     end
     add_expression!(
         container,
@@ -71,7 +71,6 @@ function construct_requirement!(
     return
 end
 
-# Eligible generation of each policy in each representative period
 function add_expression!(
     container::OptimizationContainer,
     ::WeightedEnergyShareGeneration,
@@ -106,7 +105,6 @@ function add_expression!(
     return
 end
 
-# Demand plus storage losses of each policy in each representative period
 function add_expression!(
     container::OptimizationContainer,
     ::WeightedEnergyShareDemand,
@@ -155,25 +153,30 @@ function add_constraints!(
     share_gen = get_expression(container, WeightedEnergyShareGeneration(), T)
     share_demand = get_expression(container, WeightedEnergyShareDemand(), T)
     map_to_op = get_investment_map_to_operational_slices(time_mapping)
-    _add_requirement_slacks!(container, p, requirements, requirement_model_vector)
-    slacks = if has_container_key(container, RequirementSlackVariable, T)
-        get_variable(container, RequirementSlackVariable(), T)
-    else
-        nothing
-    end
-
+    slacks = _add_slack_container!(
+        container,
+        requirements,
+        requirement_model_vector,
+        get_investment_time_steps(time_mapping),
+    )
     con = add_constraints_container!(
         container,
         EnergyShareRequirementConstraint(),
         T,
         PSIP.get_name.(requirements),
+        get_investment_time_steps(time_mapping),
     )
-    for req in requirements
+    for (req, model) in zip(requirements, requirement_model_vector)
         req_name = PSIP.get_name(req)
-        op_indexes = map_to_op[_target_investment_period(time_mapping, req)]
+        period = _target_investment_period(time_mapping, req)
+        op_indexes = map_to_op[period]
         lhs = JuMP.AffExpr(0.0)
-        if !isnothing(slacks) && req_name in axes(slacks, 1)
-            JuMP.add_to_expression!(lhs, slacks[req_name])
+        if get_use_slacks(model)
+            cost =
+                get_attributes(model)["slack_penalty"] *
+                _period_cost_factor(container, _slack_discount_rate(p, req), period)
+            _add_requirement_slack!(lhs, container, slacks, cost, req_name, period)
+            _fix_unused_slacks!(container, slacks, req_name, [period])
         end
         for op_ix in op_indexes
             JuMP.add_to_expression!(lhs, share_gen[req_name, op_ix])
@@ -181,7 +184,7 @@ function add_constraints!(
         rhs =
             PSIP.get_generation_fraction_requirement(req) *
             sum(share_demand[req_name, op_ix] for op_ix in op_indexes)
-        con[req_name] = JuMP.@constraint(jump_model, lhs >= rhs)
+        con[req_name, period] = JuMP.@constraint(jump_model, lhs >= rhs)
     end
     return
 end

@@ -56,18 +56,7 @@ end
 _constant_emission_rate(::IS.ValueCurve, name) =
     error("The CO2 emission rate of technology $name must be constant.")
 
-function _check_emitters(p::PSIP.Portfolio, requirement::PSIP.Requirement)
-    if isempty(_emitters(p, requirement))
-        error(
-            "Requirement '$(PSIP.get_name(requirement))' has no available contributing " *
-            "technology with a fuel curve, so it has no emissions.",
-        )
-    end
-    return
-end
-
-# The demand rate cap is set by the policy's demand
-_uses_demands(::Type{<:RequirementFormulation}) = false
+_uses_demands(::Type{<:CarbonCapFormulation}) = false
 _uses_demands(::Type{RequirementCarbonCapDemandRate}) = true
 
 function construct_requirement!(
@@ -79,16 +68,43 @@ function construct_requirement!(
     ::Type{B},
     ::TransportModel{<:AbstractTransportAggregation},
     names_to_model_map::Dict{String, TechnologyModel},
-    requirement_model_vector::Vector{X},
-) where {
-    T <: Union{PSIP.CarbonCaps, PSIP.CarbonTax},
-    B <: Union{CarbonCapFormulation, RequirementCarbonTax},
-    X <: RequirementModel,
-}
+    ::Vector{X},
+) where {T <: PSIP.CarbonCaps, B <: CarbonCapFormulation, X <: RequirementModel}
     requirements = [PSIP.get_requirement(T, p, n) for n in names]
     for req in requirements
-        _check_emitters(p, req)
-        _check_contributors(p, req; demands=_uses_demands(B), end_use_demand=true)
+        _check_contributors(
+            p,
+            req,
+            names_to_model_map;
+            demands=_uses_demands(B),
+            end_use_demand=true,
+        )
+    end
+    add_expression!(
+        container,
+        WeightedCarbonEmissions(),
+        p,
+        requirements,
+        B(),
+        names_to_model_map,
+    )
+    return
+end
+
+function construct_requirement!(
+    container::OptimizationContainer,
+    p::PSIP.Portfolio,
+    names::Vector{String},
+    ::ArgumentConstructStage,
+    ::Type{T},
+    ::Type{B},
+    ::TransportModel{<:AbstractTransportAggregation},
+    names_to_model_map::Dict{String, TechnologyModel},
+    ::Vector{X},
+) where {T <: PSIP.CarbonTax, B <: RequirementCarbonTax, X <: RequirementModel}
+    requirements = [PSIP.get_requirement(T, p, n) for n in names]
+    for req in requirements
+        _check_contributors(p, req, names_to_model_map; demands=false)
     end
     add_expression!(
         container,
@@ -140,7 +156,8 @@ function construct_requirement!(
     map_to_op = get_investment_map_to_operational_slices(time_mapping)
     for name in names
         req = PSIP.get_requirement(T, p, name)
-        op_indexes = map_to_op[_target_investment_period(time_mapping, req)]
+        period = _target_investment_period(time_mapping, req)
+        op_indexes = map_to_op[period]
         tax = PSIP.get_tax_dollars_per_ton(req, u"NU")
         cost = JuMP.AffExpr(0.0)
         _add_technology_emissions!(
@@ -150,7 +167,7 @@ function construct_requirement!(
             names_to_model_map,
             op_indexes,
         ) do d, _, coefficient, fuel
-            factor = tax * _target_period_cost_factor(container, d, req)
+            factor = tax * _period_cost_factor(container, d, period)
             JuMP.add_to_expression!(cost, factor * coefficient, fuel)
         end
         add_to_objective_operations_expression!(container, cost)
@@ -158,8 +175,7 @@ function construct_requirement!(
     return
 end
 
-# Yearly emissions of each policy in each representative period: carbon intensity times
-# fuel consumption of its technologies with fuel curves
+# Yearly emissions of each policy per representative period: intensity times fuel use
 function add_expression!(
     container::OptimizationContainer,
     ::WeightedCarbonEmissions,
@@ -167,7 +183,18 @@ function add_expression!(
     requirements::Vector{T},
     ::B,
     names_to_model_map::Dict{String, TechnologyModel},
-) where {T <: PSIP.Requirement, B <: RequirementFormulation}
+) where {
+    T <: Union{PSIP.CarbonCaps, PSIP.CarbonTax},
+    B <: Union{CarbonCapFormulation, RequirementCarbonTax},
+}
+    for req in requirements
+        if isempty(_emitters(p, req))
+            error(
+                "Requirement '$(PSIP.get_name(req))' has no available contributing " *
+                "technology with a fuel curve, so it has no emissions.",
+            )
+        end
+    end
     operational_indexes = get_operational_indexes(IOM.get_time_mapping(container))
     expression = add_expression_container!(
         container,
@@ -228,7 +255,6 @@ function _add_technology_emissions!(
     return
 end
 
-# Yearly emission limit of a carbon cap in the operational indexes of its target period
 function _add_carbon_limit!(
     limit::JuMP.AffExpr,
     ::OptimizationContainer,
@@ -310,28 +336,25 @@ function add_constraints!(
     map_to_op = get_investment_map_to_operational_slices(time_mapping)
     meta = string(B)
     emissions = get_expression(container, WeightedCarbonEmissions(), T, meta)
-    _add_requirement_slacks!(
+    slacks = _add_slack_container!(
         container,
-        p,
         requirements,
-        requirement_model_vector;
+        requirement_model_vector,
+        get_investment_time_steps(time_mapping);
         meta=meta,
     )
-    slacks = if has_container_key(container, RequirementSlackVariable, T, meta)
-        get_variable(container, RequirementSlackVariable(), T, meta)
-    else
-        nothing
-    end
     con = add_constraints_container!(
         container,
         CarbonCapConstraint(),
         T,
-        PSIP.get_name.(requirements);
+        PSIP.get_name.(requirements),
+        get_investment_time_steps(time_mapping);
         meta=meta,
     )
-    for req in requirements
+    for (req, model) in zip(requirements, requirement_model_vector)
         req_name = PSIP.get_name(req)
-        op_indexes = map_to_op[_target_investment_period(time_mapping, req)]
+        period = _target_investment_period(time_mapping, req)
+        op_indexes = map_to_op[period]
         limit = JuMP.AffExpr(0.0)
         _add_carbon_limit!(
             limit,
@@ -342,10 +365,14 @@ function add_constraints!(
             names_to_model_map,
             op_indexes,
         )
-        if !isnothing(slacks) && req_name in axes(slacks, 1)
-            JuMP.add_to_expression!(limit, slacks[req_name])
+        if get_use_slacks(model)
+            cost =
+                get_attributes(model)["slack_penalty"] *
+                _period_cost_factor(container, _slack_discount_rate(p, req), period)
+            _add_requirement_slack!(limit, container, slacks, cost, req_name, period)
+            _fix_unused_slacks!(container, slacks, req_name, [period])
         end
-        con[req_name] = JuMP.@constraint(
+        con[req_name, period] = JuMP.@constraint(
             jump_model,
             sum(emissions[req_name, op_ix] for op_ix in op_indexes) <= limit
         )

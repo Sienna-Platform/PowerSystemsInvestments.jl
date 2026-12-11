@@ -1,13 +1,14 @@
 ### Investment Constraints ###
 
-# Minimum and maximum of a cumulative capacity in every investment period
 abstract type CumulativeInvestmentLimitConstraint <: ConstraintType end
 
 struct CumulativeCapacityLimit <: CumulativeInvestmentLimitConstraint end
 
 struct SingleUnitInvestmentConstraint <: ConstraintType end
+struct MinimumCumulativeCapacity <: ConstraintType end
 
 struct RetrofitPotentialConstraint <: ConstraintType end
+struct EndogenousRetirementConstraint <: ConstraintType end
 
 struct CumulativePowerCapacityLimit <: CumulativeInvestmentLimitConstraint end
 
@@ -69,12 +70,6 @@ struct ColocatedInternalBalanceConstraint <: ConstraintType end
 
 struct EnergyBalanceConstraint <: ConstraintType end
 
-struct SingleRegionBalanceFeasibilityConstraint <: ConstraintType end
-
-struct MultiRegionBalanceFeasibilityConstraint <: ConstraintType end
-
-struct CommittedCapacityLimitConstraint <: OperationVariableLimitsConstraintType end
-
 struct MinimumUpTimeConstraint <: OperationVariableLimitsConstraintType end
 
 struct MinimumDownTimeConstraint <: OperationVariableLimitsConstraintType end
@@ -98,6 +93,8 @@ struct EnergyShareRequirementConstraint <: ConstraintType end
 struct CarbonCapConstraint <: ConstraintType end
 
 struct CapacityReserveMarginConstraint <: ConstraintType end
+
+struct HydroReserveCreditConstraint <: ConstraintType end
 
 struct CapacityRequirementConstraint <: ConstraintType end
 

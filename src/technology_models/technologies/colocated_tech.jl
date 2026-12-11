@@ -11,8 +11,6 @@ get_expression_multiplier(::EnergyBalance, ::ActiveOutPowerVariable, ::PSIP.Colo
 get_expression_multiplier(::EnergyBalance, ::ActiveInPowerVariable, ::PSIP.ColocatedSupplyStorageTechnology, ::OperationsTechnologyFormulation) = -1.0
 get_expression_multiplier(::WeightedEnergyGeneration, ::ActiveOutPowerVariable, ::PSIP.ColocatedSupplyStorageTechnology, ::OperationsTechnologyFormulation) = 1.0
 get_expression_multiplier(::WeightedEnergyGeneration, ::ActiveInPowerVariable, ::PSIP.ColocatedSupplyStorageTechnology, ::OperationsTechnologyFormulation) = -1.0
-get_expression_multiplier(::FeasibilitySurplus, ::ActiveOutPowerVariable, ::PSIP.ColocatedSupplyStorageTechnology, ::FeasibilityTechnologyFormulation) = 1.0
-get_expression_multiplier(::FeasibilitySurplus, ::ActiveInPowerVariable, ::PSIP.ColocatedSupplyStorageTechnology, ::FeasibilityTechnologyFormulation) = -1.0
 
 # Storage and supply data come from the technologies the co-located technology wraps
 get_cumulative_limits(d::PSIP.ColocatedSupplyStorageTechnology, ::CumulativePowerCapacity) = PSIP.get_capacity_limits_discharge(PSIP.get_storage_technology(d), u"NU")
@@ -36,9 +34,11 @@ get_operation_cost_data(d::PSIP.ColocatedSupplyStorageTechnology, ::ActivePowerS
 function get_inverter_efficiency(d::PSIP.ColocatedSupplyStorageTechnology)
     efficiency = PSIP.get_inverter_efficiency(d)
     if !(0.0 < efficiency <= 1.0)
-        error(
-            "Technology $(PSIP.get_name(d)) has inverter efficiency $efficiency, which must " *
-            "be in (0, 1].",
+        throw(
+            IS.InvalidValue(
+                "Technology $(PSIP.get_name(d)) has inverter efficiency $efficiency, which " *
+                "must be in (0, 1]",
+            ),
         )
     end
     return efficiency
@@ -145,7 +145,6 @@ function add_constraints!(
     for d in devices
         name = PSIP.get_name(d)
         limits = get_cumulative_limits(d, V())
-        _check_cumulative_limits(d, limits)
         for t in time_steps
             con[name, t] = JuMP.@constraint(
                 get_jump_model(container),
@@ -188,7 +187,7 @@ function add_constraints!(
     )
 
     active_power = get_variable(container, V(), D, tech_model)
-    operational_indexes = get_operational_indexes(time_mapping)
+    operational_indexes = get_all_indexes(time_mapping)
     consecutive_slices = get_consecutive_slices(time_mapping)
     inverse_invest_mapping = get_inverse_invest_mapping(time_mapping)
 
@@ -245,7 +244,6 @@ function add_constraints!(
     operational_indexes = get_all_indexes(time_mapping)
     consecutive_slices = get_consecutive_slices(time_mapping)
     inverse_invest_mapping = get_inverse_invest_mapping(time_mapping)
-    time_stamps = get_timestamps(time_mapping)
 
     for (ix, d) in enumerate(devices)
         name = PSIP.get_name(d)
@@ -257,7 +255,6 @@ function add_constraints!(
             ts_name = get_default_time_series_names(D, V())
             time_series = retrieve_ops_time_series(d, op_ix, time_mapping, ts_name)
             ts_data = TimeSeries.values(IS.get_data(time_series))
-            check_initial_timestamp(time_series, d, time_stamps[first(time_slices)], op_ix)
             time_step_inv = inverse_invest_mapping[op_ix]
             for (ix, t) in enumerate(time_slices)
                 con_ub[name, t] = JuMP.@constraint(
@@ -364,7 +361,6 @@ function add_constraints!(
 
     investment_to_operational_ixs = get_investment_map_to_operational_slices(time_mapping)
     consecutive_slices = get_consecutive_slices(time_mapping)
-    time_stamps = get_timestamps(time_mapping)
 
     for d in devices
         name = PSIP.get_name(d)
@@ -441,7 +437,6 @@ function add_constraints!(
 
     operational_indexes = get_all_indexes(time_mapping)
     consecutive_slices = get_consecutive_slices(time_mapping)
-    time_stamps = get_timestamps(time_mapping)
 
     for d in devices
         name = PSIP.get_name(d)
@@ -452,7 +447,6 @@ function add_constraints!(
             time_slices = consecutive_slices[op_ix]
             time_step_length = get_time_step_length(time_mapping, op_ix)
             for t in time_slices
-                # The state of charge of the first time step follows the last one
                 previous_t = get_previous_time_step(time_mapping, op_ix, t)
                 con_soc[name, t] = JuMP.@constraint(
                     get_jump_model(container),

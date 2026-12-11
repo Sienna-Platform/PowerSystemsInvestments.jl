@@ -1,4 +1,3 @@
-# Nodal power balance model: energy balance constraint at each bus (node).
 function add_constraints!(
     container::OptimizationContainer,
     ::Type{T},

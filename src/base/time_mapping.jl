@@ -15,16 +15,20 @@ struct OperationalPeriods
     time_step_lengths::Vector{Float64}
 end
 
-# Hours per time step. A period with a single time step is assumed to last one hour.
+# In hours
 function _get_time_step_length(time_stamps::Vector{Dates.DateTime})
     if length(time_stamps) == 1
+        @warn "The representative period starting at $(first(time_stamps)) has a single " *
+              "time stamp and is assumed to last one hour."
         return 1.0
     end
     steps = diff(time_stamps)
-    if !all(==(first(steps)), steps)
-        error(
-            "The time stamps of the representative period starting at " *
-            "$(first(time_stamps)) are not evenly spaced.",
+    if first(steps) <= Dates.Millisecond(0) || !all(==(first(steps)), steps)
+        throw(
+            IS.DataFormatError(
+                "The time stamps of the representative period starting at " *
+                "$(first(time_stamps)) must be strictly increasing and evenly spaced.",
+            ),
         )
     end
     return Dates.value(Dates.Millisecond(first(steps))) / MILLISECONDS_IN_HOUR
@@ -161,6 +165,8 @@ get_feasibility_time_steps(tm::InvestmentTimeMapping) =
     (get_total_operation_period_count(tm) + 1):length(get_timestamps(tm))
 get_operational_time_steps(tm::InvestmentTimeMapping) =
     1:get_total_operation_period_count(tm)
+get_investment_map_to_feasibility_slices(tm::InvestmentTimeMapping) =
+    tm.investment.map_to_feasibility_slices
 
 # Representative periods are cyclic: the time step before the first one is the last one
 function get_previous_time_step(

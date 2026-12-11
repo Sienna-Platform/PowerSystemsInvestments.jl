@@ -55,6 +55,16 @@ function _test_multi_region_wind(model::DecisionModel, region_names::Vector{Stri
         PSIN.get_variable(container, PSIN.ActivePowerVariable(), wind_type, "BasicDispatch")
     @test sort(axes(build)[1]) == sort(wind_names)
     @test sort(axes(dispatch)[1]) == sort(wind_names)
+    additions = PSIN.get_expression(
+        container,
+        PSIN.CapacityAdditions(),
+        wind_type,
+        "ContinuousInvestment",
+    )
+    @test sort(axes(additions)[1]) == sort(wind_names)
+    for t in PSIN.get_investment_time_steps(time_mapping), wind_name in wind_names
+        @test JuMP.coefficient(additions[wind_name, t], build[wind_name, t]) == 1.0
+    end
 
     balance = PSIN.get_expression(container, PSIN.EnergyBalance(), PSIP.Portfolio)
     for t in PSIN.get_time_steps(time_mapping)
@@ -78,6 +88,33 @@ function _test_multi_region_wind(model::DecisionModel, region_names::Vector{Stri
         @test JuMP.normalized_coefficient(max_capacity["wind", t], build[wind_name, 1]) ==
               1.0
     end
+
+    cost_expression(expression_type, meta) =
+        PSIN.get_expression(container, expression_type(), wind_type, meta)
+    capital_cost = cost_expression(PSIN.CapitalCostExpression, "ContinuousInvestment")
+    fixed_cost = cost_expression(FixedOperationModelCost, "ContinuousInvestment")
+    for (expression_type, meta) in (
+        (PSIN.CapitalCostExpression, "ContinuousInvestment"),
+        (FixedOperationModelCost, "ContinuousInvestment"),
+        (VariableOMCost, "BasicDispatch"),
+    )
+        @test sort(axes(cost_expression(expression_type, meta))[1]) == sort(wind_names)
+    end
+    objective = JuMP.objective_function(PSIN.get_jump_model(container))
+    investment_steps = PSIN.get_investment_time_steps(time_mapping)
+    for wind_name in wind_names, other_name in wind_names
+        reported =
+            JuMP.coefficient(capital_cost[wind_name, 1], build[other_name, 1]) + sum(
+                JuMP.coefficient(fixed_cost[wind_name, t], build[other_name, 1]) for
+                t in investment_steps
+            )
+        expected = 0.0
+        if other_name == wind_name
+            expected = JuMP.coefficient(objective, build[wind_name, 1])
+        end
+        @test reported ≈ expected
+    end
+    @test JuMP.coefficient(objective, build[first(wind_names), 1]) > 0.0
     return
 end
 
@@ -216,7 +253,6 @@ end
     @test isnothing(PSIN.check_multi_region_technology(wind, 0.0))
     # Existing capacity cannot be assigned to a region.
     @test_throws ErrorException PSIN.check_multi_region_technology(wind, 100.0)
-    # A minimum capacity limit applies to the total over the regions, so it is allowed.
     PSIP.set_capacity_limits!(wind, (min=10.0u"MW", max=1e8u"MW"))
     @test isnothing(PSIN.check_multi_region_technology(wind, 0.0))
 end

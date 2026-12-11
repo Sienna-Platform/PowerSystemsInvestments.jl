@@ -55,6 +55,9 @@ function construct_technologies!(
         devices,
         B(),
     )
+
+    add_expression!(container, CapitalCostExpression(), devices, B())
+    add_expression!(container, FixedOperationModelCost(), devices, B())
     return
 end
 
@@ -106,6 +109,7 @@ function construct_technologies!(
     # WeightedEnergyGeneration
     add_expression!(container, WeightedEnergyGeneration(), devices, C())
 
+    add_expression!(container, VariableOMCost(), devices, C())
     return
 end
 
@@ -124,10 +128,6 @@ function construct_technologies!(
     D <: FeasibilityTechnologyFormulation,
     X <: TechnologyModel,
 }
-    devices = [PSIP.get_technology(T, p, n) for n in names]
-
-    # TODO: Decide if we want different variables or not for feasibility
-    error("Co-located is not supported for Feasibility yet")
     return
 end
 
@@ -303,9 +303,5 @@ function construct_technologies!(
     D <: FeasibilityTechnologyFormulation,
     X <: TechnologyModel,
 }
-    devices = [PSIP.get_technology(T, p, n) for n in names]
-
-    # TODO: Feasibility models
-    error("Feasibility models not supported with colocated technologies")
     return
 end

@@ -25,6 +25,57 @@ test_node(name, number; bus_type=PSY.ACBusTypes.PQ) = PSY.ACBus(;
     base_voltage=230.0,
 )
 
+function thermal_test_model(
+    operation_formulation;
+    operation_cost=nothing,
+    time_limits=nothing,
+    ramp_limits=nothing,
+    min_generation_fraction=nothing,
+)
+    p_5bus, op_days = test_2_zone_portfolio()
+    thermal_type = PSIP.SupplyTechnology{PSY.ThermalStandard}
+    thermal = PSIP.get_technology(thermal_type, p_5bus, "expensive_thermal")
+    !isnothing(operation_cost) && PSIP.set_operation_costs!(thermal, operation_cost)
+    !isnothing(time_limits) && PSIP.set_time_limits!(thermal, time_limits)
+    !isnothing(ramp_limits) && PSIP.set_ramp_limits!(thermal, ramp_limits)
+    !isnothing(min_generation_fraction) &&
+        PSIP.set_min_generation_fraction!(thermal, min_generation_fraction)
+
+    periods = [
+        (Date(Month(1), Year(2030)), Date(Month(12), Year(2034))),
+        (Date(Month(1), Year(2035)), Date(Month(12), Year(2039))),
+    ]
+    template = InvestmentModelTemplate(
+        DiscountedCashFlow(Year(2025), periods),
+        OperationalRepresentativeDays(op_days, [365, 365]),
+        RepresentativePeriods(Vector{Vector{DateTime}}()),
+        TransportModel(SingleRegionBalanceModel),
+    )
+    set_technology_model!(
+        template,
+        ["demand1"],
+        PSIP.ProjectedDemand{PSY.PowerLoad},
+        StaticLoadInvestment,
+        BasicDispatch,
+        BasicDispatchFeasibility,
+    )
+    set_technology_model!(
+        template,
+        ["cheap_thermal", "expensive_thermal"],
+        thermal_type,
+        ContinuousInvestment,
+        operation_formulation,
+        BasicDispatchFeasibility,
+    )
+    return DecisionModel{SingleInstanceSolve}(
+        template,
+        p_5bus;
+        optimizer=HiGHS.Optimizer,
+        system_to_file=false,
+        store_variable_names=true,
+    )
+end
+
 function test_2_zone_portfolio()
     ########################
     #### Financial Data ####
@@ -255,7 +306,7 @@ function test_2_zone_portfolio()
         capacity_limits_discharge=(min=0.0, max=300.0),
         capacity_limits_energy=(min=0.0, max=1000.0),
         power_systems_type="EnergyReservoirStorage",
-        prime_mover_type=PrimeMovers.BT,
+        prime_mover_type=PrimeMovers.BA,
         available=true,
         capital_costs=PSIP.StorageCapitalCost(
             charge_capital_cost=LinearCurve(0.0),

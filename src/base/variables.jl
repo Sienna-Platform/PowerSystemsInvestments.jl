@@ -38,6 +38,11 @@ Dispatch of a technology at a timepoint
 struct ActivePowerVariable <: OperationsVariableType end
 
 """
+Budgeted hydro dispatch (MW) credited toward a capacity reserve margin in the target year.
+"""
+struct HydroReserveCreditVariable <: OperationsVariableType end
+
+"""
 Dispatch of a technology at a timepoint
 """
 struct ActiveInPowerVariable <: OperationsVariableType end
@@ -123,6 +128,21 @@ Whether a prospective PTDF branch is built by an investment period.
 struct BranchBuiltVariable <: InvestmentVariableType end
 
 """
+Source capacity (MW) a retrofit option converts from one eligible unit in an investment period.
+"""
+struct RetrofitAllocationVariable <: InvestmentVariableType end
+
+"""
+Whether the model retires a named existing generator at the start of an investment period.
+"""
+struct RetireUnitVariable <: InvestmentVariableType end
+
+"""
+Whether cumulative replacement builds may be positive at the start of an investment period.
+"""
+struct ReplacementBuildAllowedVariable <: InvestmentVariableType end
+
+"""
 Transaction that cancels the flow of an unbuilt PTDF branch.
 """
 struct VirtualTransactionVariable <: OperationsVariableType end
@@ -134,9 +154,14 @@ struct BranchFlow <: AuxVariableType end
 
 """
 Flow on each nodal AC line under the PTDF model, computed after the solve. A corridor's flow
-is split among its lines in proportion to their capacity.
+is split among its lines in proportion to their capacity. Lines below the `"min_voltage"`
+attribute are not in the PTDF; their flows are in `FlowActivePowerVariable`.
 """
 struct LineFlow <: AuxVariableType end
+
+should_write_resulting_value(::Type{RetrofitAllocationVariable}) = false
+should_write_resulting_value(::Type{ReplacementBuildAllowedVariable}) = false
+should_write_resulting_value(::Type{HydroReserveCreditVariable}) = false
 
 """
 Shortfall of a requirement (MWh per year for energy requirements), priced in the objective

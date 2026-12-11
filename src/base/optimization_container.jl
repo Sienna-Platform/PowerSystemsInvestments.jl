@@ -324,8 +324,7 @@ function get_time_step_weight(container::OptimizationContainer, op_ix::Int)
            get_time_step_length(IOM.get_time_mapping(container), op_ix)
 end
 
-# Weights are per year: the period length is applied when costs are discounted, so weights
-# that include it would count operation costs more than once.
+# Weights are per year: the period length is applied when costs are discounted
 function check_operational_weights(time_mapping::InvestmentTimeMapping)
     operational_weights = get_operational_weights(time_mapping)
     consecutive_slices = get_consecutive_slices(time_mapping)
@@ -345,9 +344,8 @@ function check_operational_weights(time_mapping::InvestmentTimeMapping)
         if abs(represented_years - 1.0) > OPERATIONAL_WEIGHTS_TOLERANCE
             @warn "The operational weights of investment period $(investment_time_stamps[stage]) " *
                   "represent $(round(represented_years; digits=3)) years of operation. " *
-                  "Weights must be per-year: the weighted duration of the representative " *
-                  "slices of each investment period should add up to one year. The length " *
-                  "of the period is applied separately when costs are discounted."
+                  "The weighted duration of the representative slices of each investment " *
+                  "period should add up to one year."
         end
     end
     return
@@ -369,8 +367,6 @@ function _make_system_expressions!(
     container.expressions = Dict(
         ExpressionKey(EnergyBalance, PSIP.Portfolio) =>
             _make_container_array([SINGLE_REGION], time_steps),
-        ExpressionKey(FeasibilitySurplus, PSIP.Portfolio) =>
-            _make_container_array([SINGLE_REGION], time_steps),
         ExpressionKey(WeightedEnergyDemand, PSIP.Portfolio) =>
             _make_container_array([SINGLE_REGION], operational_indexes),
     )
@@ -389,8 +385,6 @@ function _make_system_expressions!(
     container.expressions = OrderedDict(
         ExpressionKey(EnergyBalance, PSIP.Portfolio) =>
             _make_container_array(regions, time_steps),
-        ExpressionKey(FeasibilitySurplus, PSIP.Portfolio) =>
-            _make_container_array(regions, time_steps),
         ExpressionKey(WeightedEnergyDemand, PSIP.Portfolio) =>
             _make_container_array(regions, operational_indexes),
     )
@@ -408,8 +402,6 @@ function _make_system_expressions!(
     operational_indexes = get_operational_indexes(time_mapping)
     container.expressions = Dict(
         ExpressionKey(EnergyBalance, PSIP.Portfolio) =>
-            _make_container_array(nodes, time_steps),
-        ExpressionKey(FeasibilitySurplus, PSIP.Portfolio) =>
             _make_container_array(nodes, time_steps),
         ExpressionKey(WeightedEnergyDemand, PSIP.Portfolio) =>
             _make_container_array(nodes, operational_indexes),
@@ -454,33 +446,26 @@ function calculate_aux_variables!(container::OptimizationContainer, port::PSIP.P
     return RunStatus.SUCCESSFULLY_FINALIZED
 end
 
-function _calculate_dual_variables_continous_model!(
+function _calculate_dual_variables_continuous_model!(
     container::OptimizationContainer,
     ::PSIP.Portfolio,
 )
     constraints = get_constraints(container)
     for key in collect(keys(get_duals(container)))
-        container.duals[key] = _dual_values(constraints[key])
+        constraint = constraints[key]
+        # Entries without a constraint (e.g. outside a requirement's target period) stay NaN
+        values = DenseAxisArray(fill(NaN, size(constraint)), axes(constraint)...)
+        for i in eachindex(constraint.data)
+            if isassigned(constraint.data, i)
+                values.data[i] = JuMP.dual(constraint.data[i])
+            end
+        end
+        container.duals[key] = values
     end
     return RunStatus.SUCCESSFULLY_FINALIZED
 end
 
-# Entries of a container without a constraint (e.g. time steps outside a requirement's
-# target period) get NaN
-function _dual_values(constraints::DenseAxisArray; available=true)
-    values = DenseAxisArray(fill(NaN, size(constraints)), axes(constraints)...)
-    available || return values
-    for i in eachindex(constraints.data)
-        if isassigned(constraints.data, i)
-            values.data[i] = JuMP.dual(constraints.data[i])
-        end
-    end
-    return values
-end
-
-# The duals of a MIP are those of the LP with its discrete variables fixed at their solution.
-# The model stays fixed, so the solution can still be read, until the next solve. If that LP
-# fails, the MIP is solved again from its solution and the duals are NaN.
+# Duals of the LP with the discrete variables fixed, which stay fixed until the next solve
 function _calculate_dual_variables_discrete_model!(
     container::OptimizationContainer,
     port::PSIP.Portfolio,
@@ -491,15 +476,21 @@ function _calculate_dual_variables_discrete_model!(
     jump_model.ext[:unfix_discrete_variables] = JuMP.fix_discrete_variables(jump_model)
     JuMP.optimize!(jump_model)
     if JuMP.dual_status(jump_model) == MOI.FEASIBLE_POINT
-        return _calculate_dual_variables_continous_model!(container, port)
+        return _calculate_dual_variables_continuous_model!(container, port)
     end
     @warn "Duals not computed: the LP with fixed discrete variables returned $(JuMP.termination_status(jump_model))"
     unfix_discrete_variables!(container)
-    JuMP.set_start_value.(variables, values)
+    try
+        JuMP.set_start_value.(variables, values)
+    catch err
+        err isa MOI.UnsupportedAttribute || rethrow()
+    end
     JuMP.optimize!(jump_model)
     constraints = get_constraints(container)
     for key in collect(keys(get_duals(container)))
-        container.duals[key] = _dual_values(constraints[key]; available=false)
+        constraint = constraints[key]
+        container.duals[key] =
+            DenseAxisArray(fill(NaN, size(constraint)), axes(constraint)...)
     end
     if JuMP.primal_status(jump_model) != MOI.FEASIBLE_POINT
         return RunStatus.FAILED
@@ -523,7 +514,7 @@ function calculate_dual_variables!(
     if is_milp
         return _calculate_dual_variables_discrete_model!(container, port)
     end
-    return _calculate_dual_variables_continous_model!(container, port)
+    return _calculate_dual_variables_continuous_model!(container, port)
 end
 
 ##### Build Models #######
@@ -531,11 +522,12 @@ end
 function build_model!(
     container::OptimizationContainer,
     template::InvestmentModelTemplate,
-    port::PSIP.Portfolio,
+    port::PSIP.Portfolio;
+    monitor_iteratively::Bool=false,
 )
     transport_model = get_transport_model(template)
     initialize_system_expressions!(container, transport_model, port)
-    initialize_network!(transport_model, template, port)
+    initialize_network!(transport_model, template, port, monitor_iteratively)
     initialize_demands!(container, port)
 
     tech_names = [
@@ -546,7 +538,13 @@ function build_model!(
     # Check for duplicate technologies
     flattened_list = collect(Iterators.flatten(tech_names))
     if !allunique(flattened_list)
-        error("Multiple technology models defined for the same technology")
+        duplicates = unique(filter(n -> count(==(n), flattened_list) > 1, flattened_list))
+        throw(
+            IS.ConflictingInputsError(
+                "Names used by more than one technology or line model: " *
+                join(duplicates, ", "),
+            ),
+        )
     end
 
     # Technology Maps #
@@ -600,10 +598,23 @@ function build_model!(
                 tech_model_vector,
             )
         end
+        # Apply retirements to the surviving original MW before operations use opening capacity.
+        if ix == 1
+            link_retrofits!(container, port, names_to_model_map)
+            retirement_schedule = Dict{Int, Vector{String}}()
+            for ((tech_type, tech_formulation), names) in type_capital_map
+                _add_supply_retirements!(
+                    container,
+                    port,
+                    tech_type,
+                    names,
+                    tech_formulation,
+                    retirement_schedule,
+                )
+            end
+            _check_retirement_weights(container, retirement_schedule)
+        end
     end
-
-    # Retrofit options take their capacity from their sources, before anything reads it
-    link_retrofits!(container, port, names_to_model_map)
 
     # Requirements (policies spanning multiple technologies/regions) — argument stage
     construct_requirements!(
@@ -673,6 +684,7 @@ function build_model!(
         requirement_technology_models,
         transport_model,
     )
+    _add_requirement_duals!(container, requirement_map, requirement_names_to_model_map)
 
     # Branches Model Arguments #
     for (ix, type_map) in enumerate(br_maps)
@@ -707,7 +719,14 @@ end
 """
 Default solve method for OptimizationContainer
 """
-function solve_model!(container::OptimizationContainer, port::PSIP.Portfolio)
+function solve_model!(
+    container::OptimizationContainer,
+    port::PSIP.Portfolio;
+    duals::Bool=true,
+)
+    conflict = container.infeasibility_conflict
+    empty!(conflict)
+
     optimizer_stats = get_optimizer_stats(container)
 
     jump_model = get_jump_model(container)
@@ -720,11 +739,10 @@ function solve_model!(container::OptimizationContainer, port::PSIP.Portfolio)
     model_status = JuMP.primal_status(jump_model)
 
     if model_status != MOI.FEASIBLE_POINT::MOI.ResultStatusCode
+        @error "Optimizer returned $(model_status) (termination_status = $(JuMP.termination_status(jump_model)))"
         if IOM.get_calculate_conflict(get_settings(container))
-            @warn "Optimizer returned $model_status; computing conflict"
             compute_conflict!(container)
         end
-        @error "Optimizer returned $(model_status) (termination_status = $(JuMP.termination_status(jump_model)))"
         return RunStatus.FAILED
     end
 
@@ -734,6 +752,7 @@ function solve_model!(container::OptimizationContainer, port::PSIP.Portfolio)
     # Needs to be called here to avoid issues when getting duals from MILPs
     write_optimizer_stats!(container)
 
+    duals || return RunStatus.SUCCESSFULLY_FINALIZED
     status, optimizer_stats.timed_calculate_dual_variables =
         @timed calculate_dual_variables!(container, port, is_milp(container))
 
@@ -746,15 +765,11 @@ function compute_conflict!(container::OptimizationContainer)
     get_optimizer_solve_log_print(settings) && JuMP.unset_silent(jump_model)
     jump_model.is_model_dirty = false
     conflict = container.infeasibility_conflict
-    empty!(conflict)
     try
         JuMP.compute_conflict!(jump_model)
         conflict_status = MOI.get(jump_model, MOI.ConflictStatus())
         if conflict_status != MOI.CONFLICT_FOUND
             @error "No conflict could be found for the model. Status: $conflict_status"
-            if !get_optimizer_solve_log_print(settings)
-                JuMP.set_silent(jump_model)
-            end
             return conflict_status
         end
 
@@ -776,12 +791,13 @@ function compute_conflict!(container::OptimizationContainer)
 
         return conflict_status
     catch e
-        jump_model.is_model_dirty = true
         if isa(e, MethodError)
             @info "Can't compute conflict, check that your optimizer supports conflict refining/IIS"
         else
             @error "Can't compute conflict" exception = (e, catch_backtrace())
         end
+    finally
+        !get_optimizer_solve_log_print(settings) && JuMP.set_silent(jump_model)
     end
 
     return MOI.NO_CONFLICT_EXISTS
@@ -802,33 +818,6 @@ function get_all_variable_keys(container::OptimizationContainer)
         push!(var_index, key)
     end
     return var_index
-end
-
-function check_duplicate_names(
-    names::Vector{String},
-    container::OptimizationContainer,
-    variable_type::T,
-    tech_type::Type{D},
-    meta=IOM.CONTAINER_KEY_EMPTY_META,
-) where {T <: IOM.VariableType, D <: PSIP.Technology}
-    duplicate = false
-    n = ""
-    try
-        variable = get_variable(container, variable_type, tech_type)
-        ax = axes(variable)
-        for name in names
-            if (name * meta in ax[1])
-                duplicate = true
-                n = name
-            end
-        end
-    catch
-        true
-    end
-
-    if duplicate
-        throw(ArgumentError("$n is already being used with another technology model"))
-    end
 end
 
 function serialize_metadata!(container::OptimizationContainer, output_dir::String)

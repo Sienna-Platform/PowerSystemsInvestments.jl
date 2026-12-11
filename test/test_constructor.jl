@@ -30,6 +30,33 @@ end
     )
 end
 
+@testset "Operation Formulation Validation" begin
+    @test_throws ArgumentError PSIN.TechnologyModel(
+        PSIP.SupplyTechnology{PSY.RenewableDispatch},
+        PSIN.ContinuousInvestment,
+        PSIN.ContinuousThermalCommitment,
+        PSIN.BasicDispatchFeasibility,
+    )
+    @test PSIN.TechnologyModel(
+        PSIP.SupplyTechnology{PSY.ThermalStandard},
+        PSIN.ContinuousInvestment,
+        PSIN.ContinuousThermalCommitment,
+        PSIN.BasicDispatchFeasibility,
+    ) isa PSIN.TechnologyModel
+    @test_throws ArgumentError PSIN.TechnologyModel(
+        PSIP.SupplyTechnology{PSY.ThermalStandard},
+        PSIN.ContinuousInvestment,
+        PSIN.BasicDispatchWithBudget,
+        PSIN.BasicDispatchFeasibility,
+    )
+    @test PSIN.TechnologyModel(
+        PSIP.SupplyTechnology{PSY.HydroDispatch},
+        PSIN.ContinuousInvestment,
+        PSIN.BasicDispatchWithBudget,
+        PSIN.BasicDispatchFeasibility,
+    ) isa PSIN.TechnologyModel
+end
+
 @testset "Operational weights check" begin
     _, op_days = test_2_zone_portfolio()
     periods = [
@@ -61,24 +88,50 @@ end
     )
 end
 
-@testset "Time series initial timestamp check" begin
-    p_5bus, op_days = test_2_zone_portfolio()
-    wind = PSIP.get_technology(PSIP.SupplyTechnology{PSY.RenewableDispatch}, p_5bus, "wind")
-    time_series = IS.get_time_series(
-        IS.SingleTimeSeries,
-        wind,
-        "ops_variable_cap_factor";
-        features=Dict("year" => "2030", "rep_day" => 1),
+@testset "Time series checks" begin
+    # Every operational time series, including the hydro budget, must have the time stamps of
+    # its representative period.
+    p, op_days = test_hydro_portfolio()
+    hydro = PSIP.get_technology(PSIP.SupplyTechnology{PSY.HydroDispatch}, p, "hydro")
+    demand = PSIP.get_technology(PSIP.ProjectedDemand{PSY.PowerLoad}, p, "demand")
+    periods = [
+        (Date(Month(1), Year(2030)), Date(Month(12), Year(2034))),
+        (Date(Month(1), Year(2035)), Date(Month(12), Year(2039))),
+    ]
+    no_feasibility = Vector{Vector{DateTime}}()
+    time_mapping =
+        PSIN.InvestmentTimeMapping(periods, op_days, no_feasibility; base_year=2025)
+    budget = PSIN.retrieve_ops_time_series(hydro, 1, time_mapping, "ops_hydro_budget")
+    @test length(budget.data) == length(op_days[1])
+    @test length(PSIN.retrieve_ops_time_series(demand, 2, time_mapping).data) ==
+          length(op_days[2])
+
+    later_day = PSIN.InvestmentTimeMapping(
+        periods,
+        [op_days[1] .+ Hour(1), op_days[2]],
+        no_feasibility;
+        base_year=2025,
     )
-    @test isnothing(PSIN.check_initial_timestamp(time_series, wind, first(op_days[1]), 1))
-    # A time series that starts on a different time stamp than its representative period
-    # is an error.
-    @test_throws ErrorException PSIN.check_initial_timestamp(
-        time_series,
-        wind,
-        first(op_days[2]),
-        2,
+    shorter_day = PSIN.InvestmentTimeMapping(
+        periods,
+        [op_days[1][1:12], op_days[2]],
+        no_feasibility;
+        base_year=2025,
     )
+    half_hourly_day = PSIN.InvestmentTimeMapping(
+        periods,
+        [collect(range(first(op_days[1]); step=Minute(30), length=24)), op_days[2]],
+        no_feasibility;
+        base_year=2025,
+    )
+    for time_mapping in (later_day, shorter_day, half_hourly_day)
+        @test_throws IS.DataFormatError PSIN.retrieve_ops_time_series(
+            hydro,
+            1,
+            time_mapping,
+            "ops_hydro_budget",
+        )
+    end
 end
 
 @testset "Constructor" begin
@@ -127,6 +180,20 @@ end
         PSIN.BasicDispatch,
         PSIN.BasicDispatchFeasibility,
     )
+    wind_type = PSIP.SupplyTechnology{PSY.RenewableDispatch}
+    wind = PSIP.get_technology(wind_type, p_5bus, "wind")
+    wind_cost = PSIP.get_operation_costs(wind, u"NU")
+    PSIP.set_operation_costs!(
+        wind,
+        RenewableGenerationCost(;
+            variable_operation_cost=PSY.get_variable_operation_cost(wind_cost),
+            fixed=PSY.get_fixed(wind_cost),
+            curtailment_cost=CostCurve(;
+                value_curve=LinearCurve(0.0),
+                vom_cost=LinearCurve(15.0),
+            ),
+        ),
+    )
     thermal_model = PSIN.TechnologyModel(
         PSIP.SupplyTechnology{PSY.ThermalStandard},
         PSIN.ContinuousInvestment,
@@ -169,10 +236,10 @@ end
         [demand_model],
     )
 
-    # System expressions: EnergyBalance, FeasibilitySurplus, WeightedEnergyDemand, and
+    # System expressions: EnergyBalance, WeightedEnergyDemand, and
     # DemandExpression from initialize_demands!.
     # The demand argument stage only populates these existing containers.
-    @test length(container.expressions) == 4
+    @test length(container.expressions) == 3
     @test length(container.variables) == 0
 
     #SupplyTechnology{RenewableDispatch}
@@ -199,8 +266,8 @@ end
         [vre_model],
     )
 
-    # + CumulativeCapacity and WeightedEnergyGeneration for the wind supply tech.
-    @test length(container.expressions) == 6
+    # + build, cost and generation expressions for wind, which has no fuel curve.
+    @test length(container.expressions) == 9
     @test length(container.variables) == 2
 
     v = PSIN.get_variable(
@@ -252,8 +319,8 @@ end
         [thermal_model, thermal_model],
     )
 
-    # + CumulativeCapacity and WeightedEnergyGeneration for the thermal supply tech.
-    @test length(container.expressions) == 8
+    # + build and generation expressions for thermal.
+    @test length(container.expressions) == 15
     @test length(container.variables) == 4
 
     v = PSIN.get_variable(
@@ -369,6 +436,33 @@ end
     )
     @test length(c) == length(PSIN.get_investment_time_steps(container.time_mapping))
 
+    # Curtailment cost
+    wind_dispatch =
+        PSIN.get_variable(container, PSIN.ActivePowerVariable(), wind_type, "BasicDispatch")
+    wind_build = PSIN.get_variable(
+        container,
+        PSIN.BuildCapacity(),
+        wind_type,
+        "ContinuousInvestment",
+    )
+    curtailment_cost =
+        PSIN.get_expression(container, PSIN.CurtailmentCost(), wind_type, "BasicDispatch")
+    wind_profile = IS.get_time_series(
+        IS.SingleTimeSeries,
+        wind,
+        "ops_variable_cap_factor";
+        features=Dict("year" => "2030", "rep_day" => 1),
+    )
+    expected_cost = 15.0 * 365 * sum(1.07^-i for i in 0:4) / 1.07^5
+    @test JuMP.coefficient(curtailment_cost["wind", 1], wind_dispatch["wind", 1]) ≈
+          -expected_cost
+    @test JuMP.coefficient(curtailment_cost["wind", 1], wind_build["wind", 1]) ≈
+          expected_cost * 0.92 * first(TimeSeries.values(IS.get_data(wind_profile)))
+    operation_terms = PSIN.get_operation_terms(container.objective_function)
+    @test JuMP.coefficient(operation_terms, wind_dispatch["wind", 1]) ≈ -expected_cost
+    @test JuMP.coefficient(operation_terms, wind_build["wind", 1]) ≈
+          sum(JuMP.coefficient(cost, wind_build["wind", 1]) for cost in curtailment_cost)
+
     #SupplyTechnology{ThermalStandard}
     PSIN.construct_technologies!(
         container,
@@ -406,7 +500,7 @@ end
     @test length(c["cheap_thermal", :]) ==
           length(PSIN.get_investment_time_steps(container.time_mapping))
 
-    # Dispatch is limited to the installed capacity that is not on a forced outage (8%)
+    # 8% forced outage
     limit = PSIN.get_constraint(
         container,
         PSIN.ActivePowerLimitsConstraint(),
@@ -430,6 +524,13 @@ end
         limit["cheap_thermal", 30],
         thermal_build["cheap_thermal", 2],
     ) ≈ -0.92
+    thermal = PSIP.get_technology(
+        PSIP.SupplyTechnology{PSY.ThermalStandard},
+        p_5bus,
+        "expensive_thermal",
+    )
+    PSIP.set_outage_factor!(thermal, (planned=0.0, forced=1.1))
+    @test_throws IS.InvalidValue PSIN.get_availability(thermal)
 
     # StorageTechnology{EnergyReservoirStorage}
     PSIN.construct_technologies!(

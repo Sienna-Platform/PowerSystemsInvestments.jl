@@ -16,6 +16,7 @@ function _energy_share_model(
     attributes=Dict{String, Any}(),
     thermal_investment=ContinuousInvestment,
     storage=false,
+    thermal_fraction=nothing,
 )
     p_5bus, op_days = test_2_zone_portfolio()
     wind = PSIP.get_technology(PSIP.SupplyTechnology{PSY.RenewableDispatch}, p_5bus, "wind")
@@ -29,6 +30,23 @@ function _energy_share_model(
     PSIP.add_requirement!(p_5bus, esr)
     PSIP.set_requirements!(wind, [esr])
     PSIP.set_requirements!(demand2, [esr])
+    names = ["wind_share"]
+    if !isnothing(thermal_fraction)
+        thermal_esr = PSIP.EnergyShareRequirements(;
+            name="thermal_share",
+            available=true,
+            target_year=2030,
+            generation_fraction_requirement=thermal_fraction,
+        )
+        PSIP.add_requirement!(p_5bus, thermal_esr)
+        for (type, name) in (
+            (PSIP.SupplyTechnology{PSY.ThermalStandard}, "cheap_thermal"),
+            (PSIP.ProjectedDemand{PSY.PowerLoad}, "demand1"),
+        )
+            PSIP.set_requirements!(PSIP.get_technology(type, p_5bus, name), [thermal_esr])
+        end
+        push!(names, "thermal_share")
+    end
     if storage
         PSIP.set_requirements!(
             PSIP.get_technology(ESR_STORAGE_TYPE, p_5bus, "test_storage"),
@@ -85,7 +103,7 @@ function _energy_share_model(
     end
     set_requirement_model!(
         template,
-        ["wind_share"],
+        names,
         RequirementModel(
             PSIP.EnergyShareRequirements,
             RequirementEnergyShare;
@@ -108,7 +126,6 @@ end
 _objective(m) =
     JuMP.objective_value(PSIN.get_jump_model(PSIN.get_optimization_container(m)))
 
-# Yearly demand2 in the 2030 representative day
 function _demand_2030(demand2)
     data =
         IS.get_time_series(
@@ -139,24 +156,27 @@ end
 @testset "Energy share duals" begin
     m, demand2 = _energy_share_model(1.5; duals=[EnergyShareRequirementConstraint])
     @test solve!(m) == PSIN.RunStatus.SUCCESSFULLY_FINALIZED
-    dual = only(read_dual(m, ESR_KEY).value)
+    duals = read_dual(m, ESR_KEY)
+    dual = only(duals.value[duals.time_index .== 1])
     @test dual > 0.0
-    # The dual is the cost of one more MWh per year of required generation
+    @test isnan(only(duals.value[duals.time_index .== 2]))
+    saved = sort(read_dual(InvestmentProblemResults(m), ESR_KEY), :DateTime)
+    @test saved.DateTime == DateTime.([2030, 2035])
+    @test first(saved.value) ≈ dual
     step = 1e-3
     tighter, _ = _energy_share_model(1.5 + step)
     @test solve!(tighter) == PSIN.RunStatus.SUCCESSFULLY_FINALIZED
     @test (_objective(tighter) - _objective(m)) / (step * _demand_2030(demand2)) ≈ dual rtol =
         1e-6
 
-    # A MIP's duals are those of the LP with its integer builds fixed, which is restored to
-    # a MIP before the next solve
     mip, _ = _energy_share_model(
         1.5;
         duals=[EnergyShareRequirementConstraint],
         thermal_investment=IntegerInvestment,
     )
     @test solve!(mip) == PSIN.RunStatus.SUCCESSFULLY_FINALIZED
-    @test only(read_dual(mip, ESR_KEY).value) > 0.0
+    duals = read_dual(mip, ESR_KEY)
+    @test only(duals.value[duals.time_index .== 1]) > 0.0
     container = PSIN.get_optimization_container(mip)
     @test !PSIN.is_milp(container)
     PSIN.unfix_discrete_variables!(container)
@@ -185,20 +205,46 @@ end
         WeightedEnergyShareGeneration(),
         PSIP.EnergyShareRequirements,
     )
-    # The slack covers the shortfall, which costs the penalty in each year of 2030-2034,
-    # discounted at 7% to 2025
-    @test JuMP.value(slack["wind_share"]) ≈
+    @test JuMP.value(slack["wind_share", 1]) ≈
           50.0 * _demand_2030(demand2) - JuMP.value(generation["wind_share", 1]) rtol = 1e-6
+    @test JuMP.is_fixed(slack["wind_share", 2])
     @test JuMP.coefficient(
         JuMP.objective_function(PSIN.get_jump_model(container)),
-        slack["wind_share"],
+        slack["wind_share", 1],
     ) ≈ penalty * sum(1.07^-k for k in 0:4) * 1.07^-5
-    @test only(
-        read_variable(
-            m,
-            PSIN.VariableKey(RequirementSlackVariable, PSIP.EnergyShareRequirements),
-        ).value,
-    ) ≈ JuMP.value(slack["wind_share"])
+    saved = read_variable(
+        InvestmentProblemResults(m),
+        PSIN.VariableKey(RequirementSlackVariable, PSIP.EnergyShareRequirements),
+    )
+    @test sort(saved, :DateTime).value ≈ JuMP.value.(slack["wind_share", :].data)
+    @test sort(saved.DateTime) == DateTime.([2030, 2035])
+end
+
+@testset "Results of several policies" begin
+    m, _ = _energy_share_model(
+        50.0;
+        thermal_fraction=0.5,
+        use_slacks=true,
+        duals=[EnergyShareRequirementConstraint],
+    )
+    @test solve!(m) == PSIN.RunStatus.SUCCESSFULLY_FINALIZED
+    container = PSIN.get_optimization_container(m)
+    slack = PSIN.get_variable(
+        container,
+        RequirementSlackVariable(),
+        PSIP.EnergyShareRequirements,
+    )
+    slacks = read_variable(
+        m,
+        PSIN.VariableKey(RequirementSlackVariable, PSIP.EnergyShareRequirements),
+    )
+    duals = read_dual(m, ESR_KEY)
+    @test sort(unique(duals.name)) == ["thermal_share", "wind_share"]
+    @test all(==(1), duals.time_index[.!isnan.(duals.value)])
+    @test sort(unique(slacks.name)) == ["thermal_share", "wind_share"]
+    for row in eachrow(slacks)
+        @test row.value ≈ JuMP.value(slack[row.name, row.time_index]) atol = 1e-6
+    end
 end
 
 @testset "Energy share storage losses" begin
@@ -221,8 +267,6 @@ end
     storage_out =
         variable(ActiveOutPowerVariable(), ESR_STORAGE_TYPE, "CyclicalStorageDispatch")
     for t in (1, 24)
-        # Storage is not eligible generation: its losses are added to the demand, so they are
-        # scaled by the required share like the rest of the demand
         for (var, coefficient) in (
             (storage_in["test_storage", t], 365.0),
             (storage_out["test_storage", t], -365.0),
@@ -242,10 +286,11 @@ const CARBON_THERMAL_TYPE = PSIP.SupplyTechnology{PSY.ThermalStandard}
 # Heat rate (MMBtu/MWh) and carbon intensity (tCO2/MMBtu) of the thermal technologies
 const CARBON_HEAT_RATES = Dict("cheap_thermal" => 10.0, "expensive_thermal" => 8.0)
 const CARBON_INTENSITY = 0.1
+const POLICY_FEASIBILITY_DAY =
+    collect(DateTime(2030, 7, 15, 0):Hour(1):DateTime(2030, 7, 15, 23))
 
-# Two zone model whose thermal technologies have fuel curves. `requirement` (or nothing) is
-# attached to the thermal technologies, wind and `demands`, with `storage` to the battery too,
-# and with `line` to the zonal line from Zone_1 to Zone_2, dispatched by `line_operation`.
+# `requirement` is attached to the thermal technologies, wind and `demands`, and to the
+# battery with `storage` and to the Zone_1 to Zone_2 line with `line`
 function _policy_model(
     requirement,
     formulation;
@@ -256,9 +301,35 @@ function _policy_model(
     demands=["demand1", "demand2"],
     line=false,
     line_operation=BasicDispatch,
+    wind_operation=BasicDispatch,
+    build_only=false,
     supply=["cheap_thermal", "expensive_thermal", "wind"],
+    feasibility_day=false,
 )
     p_5bus, op_days = test_2_zone_portfolio()
+    feasibility_days = Vector{Vector{DateTime}}()
+    if feasibility_day
+        push!(feasibility_days, POLICY_FEASIBILITY_DAY)
+        for (type, name, value) in (
+            (PSIP.ProjectedDemand{PSY.PowerLoad}, "demand1", 100.0),
+            (PSIP.ProjectedDemand{PSY.PowerLoad}, "demand2", 100.0),
+            (PSIP.SupplyTechnology{PSY.RenewableDispatch}, "wind", 0.3),
+        )
+            technology = PSIP.get_technology(type, p_5bus, name)
+            if type <: PSIP.ProjectedDemand
+                value /= PSIP.get_peak_demand_mw(p_5bus, technology)
+            end
+            PSIP.add_time_series!(
+                p_5bus,
+                technology,
+                SingleTimeSeries(;
+                    name=PSIN.get_default_time_series_names(type),
+                    data=TimeArray(POLICY_FEASIBILITY_DAY, fill(value, 24)),
+                );
+                features=Dict("year" => "2030", "rep_day" => length(op_days) + 1),
+            )
+        end
+    end
     for (name, heat_rate) in CARBON_HEAT_RATES
         thermal = PSIP.get_technology(CARBON_THERMAL_TYPE, p_5bus, name)
         PSIP.set_operation_costs!(
@@ -290,7 +361,7 @@ function _policy_model(
     template = InvestmentModelTemplate(
         DiscountedCashFlow(Year(2025), ESR_PERIODS),
         OperationalRepresentativeDays(op_days, [365, 365]),
-        RepresentativePeriods(Vector{Vector{DateTime}}()),
+        RepresentativePeriods(feasibility_days),
         TransportModel(MultiRegionBalanceModel),
     )
     set_technology_model!(
@@ -306,7 +377,7 @@ function _policy_model(
         ["wind"],
         PSIP.SupplyTechnology{PSY.RenewableDispatch},
         ContinuousInvestment,
-        BasicDispatch,
+        wind_operation,
         BasicDispatchFeasibility,
     )
     set_technology_model!(
@@ -368,6 +439,7 @@ function _policy_model(
         store_variable_names=true,
     )
     @test build!(m; output_dir=mktempdir(; cleanup=true)) == IOM.ModelBuildStatus.BUILT
+    build_only && return m
     @test solve!(m) == PSIN.RunStatus.SUCCESSFULLY_FINALIZED
     return m
 end
@@ -380,8 +452,6 @@ _carbon_cap(; max_mtons=1e8, max_tons_mwh=1e8) = PSIP.CarbonCaps(;
     max_tons_mwh=max_tons_mwh / 1e6, # Mt/MWh
 )
 
-# Yearly 2030-2034 emissions, generation of the thermal technologies and wind, and demand,
-# computed from the solution
 function _carbon_totals(m)
     container = PSIN.get_optimization_container(m)
     dispatch(type) =
@@ -412,7 +482,6 @@ end
     uncapped = _carbon_totals(_policy_model(nothing, nothing))
     @test uncapped.emissions > 0.0
 
-    # Each limit is set to half the uncapped emissions, so it binds
     for (formulation, requirement, limit) in (
         (
             RequirementCarbonCapMass,
@@ -440,6 +509,11 @@ end
         emissions =
             PSIN.get_expression(container, WeightedCarbonEmissions(), PSIP.CarbonCaps, meta)
         @test JuMP.value(emissions["carbon_cap", 1]) ≈ totals.emissions rtol = 1e-6
+        saved = read_expression(
+            InvestmentProblemResults(m),
+            PSIN.ExpressionKey(WeightedCarbonEmissions, PSIP.CarbonCaps, meta),
+        )
+        @test sort(saved, :DateTime).value ≈ JuMP.value.(emissions["carbon_cap", :].data)
         dispatch = PSIN.get_variable(
             container,
             PSIN.ActivePowerVariable(),
@@ -450,25 +524,23 @@ end
         @test JuMP.coefficient(emissions["carbon_cap", 1], dispatch["cheap_thermal", 5]) ≈
               CARBON_INTENSITY * 10.0 * 365
         dual = read_dual(m, PSIN.ConstraintKey(CarbonCapConstraint, PSIP.CarbonCaps, meta))
-        @test only(dual.value) < 0.0
+        @test only(dual.value[dual.time_index .== 1]) < 0.0
     end
 
-    # With slacks, a cap of zero is met by paying for the shortfall
     m = _policy_model(
         _carbon_cap(; max_mtons=0.0),
         RequirementCarbonCapMass;
         use_slacks=true,
     )
-    slack = only(
-        read_variable(
-            m,
-            PSIN.VariableKey(
-                RequirementSlackVariable,
-                PSIP.CarbonCaps,
-                "RequirementCarbonCapMass",
-            ),
-        ).value,
+    slacks = read_variable(
+        m,
+        PSIN.VariableKey(
+            RequirementSlackVariable,
+            PSIP.CarbonCaps,
+            "RequirementCarbonCapMass",
+        ),
     )
+    slack = only(slacks.value[slacks.time_index .== 1])
     @test slack ≈ _carbon_totals(m).emissions rtol = 1e-6
     @test slack > 0.0
 end
@@ -495,7 +567,6 @@ end
             t,
         ],
     )
-    # The tax is paid on the 2030-2034 emissions, in each of those years, discounted to 2025
     @test coefficient(taxed, 5) - coefficient(untaxed, 5) ≈
           tax * CARBON_INTENSITY * 10.0 * 365 * sum(1.07^-k for k in 0:4) * 1.07^-5
     @test coefficient(taxed, 30) ≈ coefficient(untaxed, 30)
@@ -509,27 +580,41 @@ end
 end
 
 @testset "Carbon requirements need technologies with fuel curves" begin
-    p_5bus, _ = test_2_zone_portfolio()
+    m, _ = _energy_share_model(0.1)
+    p = PSIN.get_portfolio(m)
     requirement = _carbon_cap()
-    PSIP.add_requirement!(p_5bus, requirement)
+    PSIP.add_requirement!(p, requirement)
     PSIP.set_requirements!(
-        PSIP.get_technology(PSIP.SupplyTechnology{PSY.RenewableDispatch}, p_5bus, "wind"),
+        PSIP.get_technology(PSIP.SupplyTechnology{PSY.RenewableDispatch}, p, "wind"),
         [requirement],
     )
-    @test_throws r"has no available contributing technology with a fuel curve" PSIN._check_emitters(
-        p_5bus,
-        requirement,
+    @test_throws r"has no available contributing technology with a fuel curve" PSIN.construct_requirement!(
+        PSIN.get_optimization_container(m),
+        p,
+        ["carbon_cap"],
+        PSIN.ArgumentConstructStage(),
+        PSIP.CarbonCaps,
+        RequirementCarbonCapMass,
+        PSIN.get_transport_model(PSIN.get_template(m)),
+        Dict{String, PSIN.TechnologyModel}(
+            "wind" => TechnologyModel(
+                PSIP.SupplyTechnology{PSY.RenewableDispatch},
+                ContinuousInvestment,
+                BasicDispatch,
+                BasicDispatchFeasibility,
+            ),
+        ),
+        PSIN.RequirementModel[],
     )
 end
 
-_capacity_reserve_margin(fraction) = PSIP.CapacityReserveMargin(;
+_capacity_reserve_margin(fraction; target_year=2030) = PSIP.CapacityReserveMargin(;
     name="reserve_margin",
     available=true,
-    target_year=2030,
+    target_year=target_year,
     capacity_reserve_fraction=fraction,
 )
 
-# Reserve above the requirement in each 2030 time step, computed from the solution
 function _reserve_surplus(m, fraction)
     container = PSIN.get_optimization_container(m)
     p = PSIN.get_portfolio(m)
@@ -591,7 +676,6 @@ end
         storage=true,
         duals=[CapacityReserveMarginConstraint],
     )
-    # The margin is met in every 2030 time step and binds in some
     @test minimum(_reserve_surplus(m, 0.3)) ≈ 0.0 atol = 1e-4
     @test _objective(m) > _objective(unconstrained)
 
@@ -617,7 +701,6 @@ end
     @test all(>=(-1e-6), duals[1:24])
     @test maximum(duals[1:24]) > 0.0
 
-    # With slacks cheaper than capacity, the shortfall of each time step is a slack
     m = _policy_model(
         _capacity_reserve_margin(100.0),
         RequirementCapacityReserveMargin;
@@ -637,10 +720,279 @@ end
     @test all(iszero, slack["reserve_margin", 25:48].data)
 end
 
-# Left side minus right side of a constraint at the solution
+@testset "Capacity reserve margin on feasibility days" begin
+    m = _policy_model(
+        _capacity_reserve_margin(0.3),
+        RequirementCapacityReserveMargin;
+        storage=true,
+        use_slacks=true,
+        feasibility_day=true,
+    )
+    container = PSIN.get_optimization_container(m)
+    constraints = PSIN.get_constraint(
+        container,
+        CapacityReserveMarginConstraint(),
+        PSIP.CapacityReserveMargin,
+    )
+    slack =
+        PSIN.get_variable(container, RequirementSlackVariable(), PSIP.CapacityReserveMargin)
+    feasibility_steps = PSIN.get_feasibility_time_steps(IOM.get_time_mapping(container))
+    for t in feasibility_steps
+        @test isassigned(constraints.data, 1, t)
+        @test JuMP.is_fixed(slack["reserve_margin", t])
+    end
+    @test JuMP.normalized_rhs(constraints["reserve_margin", first(feasibility_steps)]) ≈
+          1.3 * 200.0
+    @test !JuMP.is_fixed(slack["reserve_margin", 1])
+end
+
+function _add_hydro_retirement!(p, hydro, demand, op_days, retirement_year)
+    sys = PSIP.get_base_system(p)
+    bus = ACBus(nothing)
+    PSY.set_bustype!(bus, PSY.ACBusTypes.REF)
+    add_component!(sys, bus)
+    unit = HydroDispatch(nothing)
+    PSY.set_name!(unit, "hydro1")
+    PSY.set_bus!(unit, bus)
+    add_component!(sys, unit)
+    PSY.set_active_power_limits!(unit, (min=0.0u"MW", max=240.0u"MW"))
+    PSIP.add_supplemental_attribute!(
+        p,
+        hydro,
+        ExistingDevices(; existing_devices=["hydro1"]),
+    )
+    retirement = PSIP.RetirementPotential(;
+        eligible_generators=String[],
+        planned_retirement_year=Dict("hydro1" => retirement_year),
+        retirement_cost=LinearCurve(0.0),
+    )
+    PSIP.add_supplemental_attribute!(p, hydro, retirement)
+
+    last_day = last(op_days)
+    day = last_day .+ Year(retirement_year - Dates.year(first(last_day)))
+    push!(op_days, day)
+    for (tech, key) in ((hydro, "ops_hydro_budget"), (demand, "ops_demand"))
+        PSIP.add_time_series!(
+            p,
+            tech,
+            SingleTimeSeries(; name=key, data=TimeArray(day, ones(length(day))));
+            features=Dict("year" => string(retirement_year), "rep_day" => length(op_days)),
+        )
+    end
+    return
+end
+
+function _hydro_reserve_model(;
+    retirement_year=nothing,
+    target_year=2030,
+    weights=[365, 365],
+    extra_requirements=PSIP.CapacityReserveMargin[],
+)
+    hydro_type = PSIP.SupplyTechnology{PSY.HydroDispatch}
+    demand_type = PSIP.ProjectedDemand{PSY.PowerLoad}
+    p, op_days = test_hydro_portfolio()
+    hydro = PSIP.get_technology(hydro_type, p, "hydro")
+    demand = PSIP.get_technology(demand_type, p, "demand")
+    if !isnothing(retirement_year)
+        _add_hydro_retirement!(p, hydro, demand, op_days, retirement_year)
+    end
+    requirements = [_capacity_reserve_margin(0.0; target_year); extra_requirements]
+    for requirement in requirements
+        PSIP.add_requirement!(p, requirement)
+    end
+    for technology in (hydro, demand)
+        PSIP.set_requirements!(technology, requirements)
+    end
+    template = InvestmentModelTemplate(
+        DiscountedCashFlow(Year(2025), ESR_PERIODS),
+        OperationalRepresentativeDays(op_days, weights),
+        RepresentativePeriods(Vector{Vector{DateTime}}()),
+        TransportModel(SingleRegionBalanceModel),
+    )
+    set_technology_model!(
+        template,
+        ["demand"],
+        demand_type,
+        StaticLoadInvestment,
+        BasicDispatch,
+        BasicDispatchFeasibility,
+    )
+    set_technology_model!(
+        template,
+        ["hydro"],
+        hydro_type,
+        ContinuousInvestment,
+        BasicDispatchWithBudget,
+        BasicDispatchFeasibility,
+    )
+    set_requirement_model!(
+        template,
+        PSIP.get_name.(requirements),
+        PSIP.CapacityReserveMargin,
+        RequirementCapacityReserveMargin,
+    )
+    m = DecisionModel{SingleInstanceSolve}(
+        template,
+        p;
+        optimizer=HiGHS.Optimizer,
+        system_to_file=false,
+    )
+    @test build!(m; output_dir=mktempdir(; cleanup=true)) == IOM.ModelBuildStatus.BUILT
+    return m
+end
+
+@testset "Capacity reserve margin credits budgeted hydro with its dispatch" begin
+    hydro_type = PSIP.SupplyTechnology{PSY.HydroDispatch}
+    m = _hydro_reserve_model()
+    container = PSIN.get_optimization_container(m)
+    reserve =
+        JuMP.constraint_object(
+            PSIN.get_constraint(
+                container,
+                CapacityReserveMarginConstraint(),
+                PSIP.CapacityReserveMargin,
+            )[
+                "reserve_margin",
+                1,
+            ],
+        ).func
+    dispatch = PSIN.get_variable(
+        container,
+        ActivePowerVariable(),
+        hydro_type,
+        "BasicDispatchWithBudget",
+    )
+    build =
+        PSIN.get_variable(container, BuildCapacity(), hydro_type, "ContinuousInvestment")
+    @test JuMP.coefficient(reserve, dispatch["hydro", 1]) ≈ 1.0
+    @test JuMP.coefficient(reserve, build["hydro", 1]) == 0.0
+end
+
+@testset "Capacity reserve margin after a budgeted hydro unit retires" begin
+    hydro_type = PSIP.SupplyTechnology{PSY.HydroDispatch}
+    m = _hydro_reserve_model(;
+        retirement_year=2037,
+        target_year=2038,
+        weights=[365, 146, 219],
+    )
+    @test solve!(m) == PSIN.RunStatus.SUCCESSFULLY_FINALIZED
+    container = PSIN.get_optimization_container(m)
+    build =
+        PSIN.get_variable(container, BuildCapacity(), hydro_type, "ContinuousInvestment")
+    # With a 50% hydro energy budget on the 2035 representative day, crediting 120 MW
+    # in every hour requires 240 MW of capacity in the 2038 target year.
+    @test sum(JuMP.value.(build["hydro", :])) ≈ 240.0 atol = 1e-6
+end
+
+@testset "Overlapping reserve margins share budgeted hydro credit" begin
+    second = PSIP.CapacityReserveMargin(;
+        name="second_margin",
+        available=true,
+        target_year=2038,
+        capacity_reserve_fraction=0.0,
+    )
+    m = _hydro_reserve_model(;
+        retirement_year=2037,
+        target_year=2038,
+        weights=[365, 146, 219],
+        extra_requirements=[second],
+    )
+    container = PSIN.get_optimization_container(m)
+    hydro_type = PSIP.SupplyTechnology{PSY.HydroDispatch}
+    credit = PSIN.get_variable(container, PSIN.HydroReserveCreditVariable(), hydro_type)
+    limits = PSIN.get_constraint(container, PSIN.HydroReserveCreditConstraint(), hydro_type)
+    margins = PSIN.get_constraint(
+        container,
+        CapacityReserveMarginConstraint(),
+        PSIP.CapacityReserveMargin,
+    )
+    t = first(PSIN.get_consecutive_slices(IOM.get_time_mapping(container))[2])
+    mw = credit["hydro", 2038, t]
+    @test JuMP.normalized_coefficient(margins["reserve_margin", t], mw) == 1.0
+    @test JuMP.normalized_coefficient(margins["second_margin", t], mw) == 1.0
+    @test JuMP.normalized_coefficient(limits["hydro", 2038, :budget, 2], mw) == 1.0
+end
+
+@testset "Capacity reserve margin with fixed-output wind" begin
+    m = _policy_model(
+        _capacity_reserve_margin(0.3),
+        RequirementCapacityReserveMargin;
+        wind_operation=FixedOutput,
+        build_only=true,
+    )
+    container = PSIN.get_optimization_container(m)
+    constraints = PSIN.get_constraint(
+        container,
+        CapacityReserveMarginConstraint(),
+        PSIP.CapacityReserveMargin,
+    )
+    wind_type = PSIP.SupplyTechnology{PSY.RenewableDispatch}
+    build = PSIN.get_variable(container, BuildCapacity(), wind_type, "ContinuousInvestment")
+    wind = PSIP.get_technology(wind_type, PSIN.get_portfolio(m), "wind")
+    profile = IS.get_time_series(
+        IS.SingleTimeSeries,
+        wind,
+        "ops_variable_cap_factor";
+        features=Dict("year" => "2030", "rep_day" => 1),
+    )
+    @test [
+        JuMP.normalized_coefficient(constraints["reserve_margin", t], build["wind", 1]) for
+        t in 1:24
+    ] ≈ vec(TimeSeries.values(IS.get_data(profile)))
+
+    dispatch_limit = PSIN.get_constraint(
+        container,
+        PSIN.ActivePowerLimitsConstraint(),
+        wind_type,
+        "FixedOutput",
+    )
+    @test JuMP.constraint_object(dispatch_limit["wind", 1]).set isa MOI.EqualTo
+end
+
 _constraint_surplus(constraint) =
     JuMP.value(JuMP.constraint_object(constraint).func) -
     MOI.constant(JuMP.constraint_object(constraint).set)
+
+@testset "Capacity reserve margin contributors in its area" begin
+    # demand2 is in Zone_2, the thermal technologies in Zone_1. Imports can't exceed the
+    # demand, so only a zero margin is feasible with imports alone.
+    m = _policy_model(
+        _capacity_reserve_margin(0.0),
+        RequirementCapacityReserveMargin;
+        demands=["demand2"],
+        supply=String[],
+        line=true,
+    )
+    @test IOM.get_run_status(m) == PSIN.RunStatus.SUCCESSFULLY_FINALIZED
+
+    p_5bus, _ = test_2_zone_portfolio()
+    requirement = _capacity_reserve_margin(0.3)
+    PSIP.add_requirement!(p_5bus, requirement)
+    models = Dict{String, PSIN.TechnologyModel}()
+    for (type, name) in (
+        (CARBON_THERMAL_TYPE, "cheap_thermal"),
+        (PSIP.ProjectedDemand{PSY.PowerLoad}, "demand2"),
+    )
+        PSIP.set_requirements!(PSIP.get_technology(type, p_5bus, name), [requirement])
+        models[name] = TechnologyModel(
+            type,
+            type <: PSIP.ProjectedDemand ? StaticLoadInvestment : ContinuousInvestment,
+            BasicDispatch,
+            BasicDispatchFeasibility,
+        )
+    end
+    @test_throws r"no attached resource in its area .* and no attached line crossing its boundary" PSIN.construct_requirement!(
+        PSIN.OptimizationContainer(IOM.Settings(p_5bus), JuMP.Model()),
+        p_5bus,
+        ["reserve_margin"],
+        PSIN.ArgumentConstructStage(),
+        PSIP.CapacityReserveMargin,
+        RequirementCapacityReserveMargin,
+        TransportModel(MultiRegionBalanceModel),
+        models,
+        [RequirementModel(PSIP.CapacityReserveMargin, RequirementCapacityReserveMargin)],
+    )
+end
 
 @testset "Capacity reserve margin with transmission" begin
     line_type = PSIP.AggregateTransportTechnology{PSY.ACBranch}
@@ -665,7 +1017,7 @@ _constraint_surplus(constraint) =
         inflow = if operation == BasicDispatch
             [flow(FlowActivePowerVariable())["test_branch", t] for t in 1:24]
         else
-            # Flows into Zone_2 arrive net of the 5% losses
+            # 5% losses
             [
                 0.95 * flow(FlowActivePowerFromToVariable())["test_branch", t] -
                 flow(FlowActivePowerToFromVariable())["test_branch", t] for t in 1:24
@@ -696,11 +1048,22 @@ _constraint_surplus(constraint) =
         demand2 = PSIP.get_technology(PSIP.ProjectedDemand{PSY.PowerLoad}, p, "demand2")
         # Demand series are normalized to the peak demand
         demand = series(demand2, "ops_demand") .* PSIP.get_peak_demand_mw(demand2, u"NU")
+        in_area(type, name) =
+            PSY.get_name.(PSIP.get_region(PSIP.get_technology(type, p, name))) == ["Zone_2"]
+        thermal_in_area = sum(
+            thermal[name, 1] for name in ("cheap_thermal", "expensive_thermal") if
+            in_area(CARBON_THERMAL_TYPE, name);
+            init=0.0,
+        )
+        wind_in_area = in_area(wind_type, "wind")
+        @test !all(
+            in_area(CARBON_THERMAL_TYPE, name) for
+            name in ("cheap_thermal", "expensive_thermal")
+        ) || !wind_in_area
         for t in 1:24
             expected =
-                thermal["cheap_thermal", 1] +
-                thermal["expensive_thermal", 1] +
-                capacity_factor[t] * capacity(wind_type)["wind", 1] +
+                thermal_in_area +
+                wind_in_area * capacity_factor[t] * capacity(wind_type)["wind", 1] +
                 inflow[t] - 1.3 * demand[t]
             @test _constraint_surplus(constraints["reserve_margin", t]) ≈ expected atol =
                 1e-4
@@ -708,7 +1071,6 @@ _constraint_surplus(constraint) =
         @test any(!iszero, inflow)
     end
 
-    # With both demands attached the area holds both ends of the line
     p_5bus, _ = test_2_zone_portfolio()
     requirement = _capacity_reserve_margin(0.3)
     PSIP.add_requirement!(p_5bus, requirement)
@@ -719,12 +1081,37 @@ _constraint_surplus(constraint) =
     )
         PSIP.set_requirements!(PSIP.get_technology(type, p_5bus, name), [requirement])
     end
+    area = PSIN._reserve_area(p_5bus, requirement, TransportModel(MultiRegionBalanceModel))
     @test_logs (:warn, r"test_branch is fully inside the area") PSIN._boundary_lines(
         p_5bus,
-        requirement;
+        requirement,
+        area;
         warn=true,
     )
-    @test isempty(PSIN._boundary_lines(p_5bus, requirement))
+    @test isempty(PSIN._boundary_lines(p_5bus, requirement, area))
+
+    m = _policy_model(
+        _capacity_reserve_margin(0.3),
+        RequirementCapacityReserveMargin;
+        demands=["demand2"],
+        line=true,
+    )
+    template = PSIN.get_template(m)
+    @test_throws r"contributing technology 'test_branch' which has no technology model" PSIN.construct_requirement!(
+        PSIN.get_optimization_container(m),
+        PSIN.get_portfolio(m),
+        ["reserve_margin"],
+        PSIN.ArgumentConstructStage(),
+        PSIP.CapacityReserveMargin,
+        RequirementCapacityReserveMargin,
+        PSIN.get_transport_model(template),
+        PSIN.names_to_technology_model_map(template.technology_models),
+        PSIN.RequirementModel[],
+    )
+    @test_logs (
+        :warn,
+        r"Lines test_branch attached to requirement 'reserve_margin' do not contribute",
+    ) PSIN._boundary_lines(p_5bus, requirement, nothing; warn=true)
 end
 
 _capacity_requirement(type, limit) = type(;
@@ -735,7 +1122,6 @@ _capacity_requirement(type, limit) = type(;
         limit,
 )
 
-# 2030 capacity of the resources a capacity requirement counts, from the solution
 function _counted_capacity(m)
     container = PSIN.get_optimization_container(m)
     value(expression_type, technology, name) = JuMP.value(
@@ -770,27 +1156,22 @@ end
             storage=true,
             duals=[CapacityRequirementConstraint],
         )
-        # Supply capacity and storage power count
         @test _counted_capacity(m) ≈ limit rtol = 1e-6
-        dual = only(
-            read_dual(m, PSIN.ConstraintKey(CapacityRequirementConstraint, type)).value,
-        )
-        @test abs(dual) > 0.0
+        duals = read_dual(m, PSIN.ConstraintKey(CapacityRequirementConstraint, type))
+        @test abs(only(duals.value[duals.time_index .== 1])) > 0.0
     end
 
-    # With slacks, a maximum of zero is exceeded by the capacity built
     m = _policy_model(
         _capacity_requirement(PSIP.MaximumCapacityRequirements, 0.0),
         RequirementMaximumCapacity;
         storage=true,
         use_slacks=true,
     )
-    slack = only(
-        read_variable(
-            m,
-            PSIN.VariableKey(RequirementSlackVariable, PSIP.MaximumCapacityRequirements),
-        ).value,
+    slacks = read_variable(
+        m,
+        PSIN.VariableKey(RequirementSlackVariable, PSIP.MaximumCapacityRequirements),
     )
+    slack = only(slacks.value[slacks.time_index .== 1])
     @test slack ≈ _counted_capacity(m) rtol = 1e-6
     @test slack > 0.0
 
@@ -805,7 +1186,6 @@ end
 
 @testset "Hourly matching" begin
     hourly_matching() = PSIP.HourlyMatching(; name="hourly_matching", available=true)
-    # Wind and the battery must cover demand2 in every hour of both periods
     matched(; kwargs...) = _policy_model(
         hourly_matching(),
         RequirementHourlyMatching;
@@ -871,7 +1251,14 @@ end
     @test all(>=(-1e-6), duals)
     @test maximum(duals) > 0.0
 
-    # With cheap slacks the shortfall of each hour is a slack
+    m = matched(; duals=[HourlyMatchingConstraint], feasibility_day=true)
+    results = InvestmentProblemResults(m)
+    saved = read_dual(
+        results,
+        PSIN.ConstraintKey(HourlyMatchingConstraint, PSIP.HourlyMatching),
+    )
+    @test sort(saved.DateTime) == PSIN.get_timestamps(results)[1:48]
+
     m = matched(; use_slacks=true, attributes=Dict{String, Any}("slack_penalty" => 1.0))
     slack =
         JuMP.value.(
@@ -883,6 +1270,17 @@ end
         )
     @test slack["hourly_matching", :].data ≈ max.(shortfall(m), 0.0) atol = 1e-4
     @test any(>(1.0), slack.data)
+
+    m = matched(;
+        use_slacks=true,
+        attributes=Dict{String, Any}("slack_penalty" => 1.0),
+        feasibility_day=true,
+    )
+    saved = read_variable(
+        InvestmentProblemResults(m),
+        PSIN.VariableKey(RequirementSlackVariable, PSIP.HourlyMatching),
+    )
+    @test nrow(saved) == 48
 
     p_5bus, _ = test_2_zone_portfolio()
     line = PSIP.get_technology(
@@ -900,19 +1298,62 @@ end
     p_5bus, _ = test_2_zone_portfolio()
     requirement = _capacity_reserve_margin(0.1)
     PSIP.add_requirement!(p_5bus, requirement)
+    wind_type = PSIP.SupplyTechnology{PSY.RenewableDispatch}
+    demand_type = PSIP.ProjectedDemand{PSY.PowerLoad}
+    models = Dict{String, PSIN.TechnologyModel}()
     @test_throws r"Requirement 'reserve_margin' has no available contributing resources or demand technologies." PSIN._check_contributors(
         p_5bus,
-        requirement;
+        requirement,
+        models;
         demands=true,
     )
-    PSIP.set_requirements!(
-        PSIP.get_technology(PSIP.SupplyTechnology{PSY.RenewableDispatch}, p_5bus, "wind"),
-        [requirement],
-    )
+    PSIP.set_requirements!(PSIP.get_technology(wind_type, p_5bus, "wind"), [requirement])
     @test_throws r"has no available contributing demand technologies." PSIN._check_contributors(
         p_5bus,
-        requirement;
+        requirement,
+        models;
         demands=true,
     )
-    @test isnothing(PSIN._check_contributors(p_5bus, requirement; demands=false))
+    @test_throws r"contributing technology 'wind' which has no technology model" PSIN._check_contributors(
+        p_5bus,
+        requirement,
+        models;
+        demands=false,
+    )
+    models["wind"] = TechnologyModel(
+        wind_type,
+        ContinuousInvestment,
+        BasicDispatch,
+        BasicDispatchFeasibility,
+    )
+    @test isnothing(PSIN._check_contributors(p_5bus, requirement, models; demands=false))
+    models["wind"] = TechnologyModel(
+        CARBON_THERMAL_TYPE,
+        ContinuousInvestment,
+        BasicDispatch,
+        BasicDispatchFeasibility,
+    )
+    @test_throws r"technology model named 'wind' is for .*ThermalStandard" PSIN._check_contributors(
+        p_5bus,
+        requirement,
+        models;
+        demands=false,
+    )
+    models["wind"] = TechnologyModel(
+        wind_type,
+        ContinuousInvestment,
+        BasicDispatch,
+        BasicDispatchFeasibility,
+    )
+    PSIP.set_requirements!(
+        PSIP.get_technology(demand_type, p_5bus, "demand2"),
+        [requirement],
+    )
+    @test_throws r"contributing technology 'demand2' which has no technology model" PSIN._check_contributors(
+        p_5bus,
+        requirement,
+        models;
+        demands=true,
+    )
+    @test isnothing(PSIN._check_contributors(p_5bus, requirement, models; demands=false))
 end

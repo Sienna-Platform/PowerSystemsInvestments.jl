@@ -241,6 +241,8 @@ function solve!(
                 TimerOutputs.@timeit RUN_OPERATION_MODEL_TIMER "Solve" begin
                     @warn "todo: add pre-solve model check back in"
                     #_pre_solve_model_checks(model, optimizer)
+                    # Results of an earlier solve are dropped, so a failed solve leaves none
+                    empty!(get_store(model))
                     solve_impl!(model)
                     # After solve_impl!, which can add to the model
                     initialize_storage!(model)
@@ -264,7 +266,7 @@ function solve!(
                     end
                 end
                 TimerOutputs.@timeit RUN_OPERATION_MODEL_TIMER "Results processing" begin
-                    results = OptimizationProblemOutputs(model)
+                    results = InvestmentProblemResults(model)
                     serialize_outputs(results, get_output_dir(model))
                     export_problem_results && export_outputs(results)
                 end
@@ -337,12 +339,10 @@ function _read_results(
 )
     arr = IOM.read_outputs(get_store(model), key)
     col_names = string.(_read_col_name(axes(arr)))
-    df_wide = DataFrames.DataFrame(permutedims(arr.data), col_names)
-    df_wide.time_index = 1:size(arr.data, 2)
-    return DataFrames.stack(
-        df_wide,
-        DataFrames.Not(:time_index);
-        variable_name=:name,
-        value_name=:value,
+    n_times = size(arr.data, 2)
+    return DataFrames.DataFrame(;
+        time_index=repeat(1:n_times, length(col_names)),
+        name=repeat(col_names; inner=n_times),
+        value=vec(permutedims(arr.data)),
     )
 end

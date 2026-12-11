@@ -8,6 +8,7 @@ export InvestmentModelTemplate
 export SingleInstanceSolve
 export IterativeMonitoring
 export get_monitoring_log
+export get_monitoring_converged
 export get_monitored_corridors
 export TechnologyModel
 export RequirementModel
@@ -33,6 +34,7 @@ export BinaryInvestment
 
 ### Operation Formulations ###
 export BasicDispatch
+export FixedOutput
 export BasicDispatchWithBudget
 export BasicDispatchWithLosses
 export UnservedDemandDispatch
@@ -101,21 +103,28 @@ export FlowActivePowerVariable
 export FlowActivePowerFromToVariable
 export FlowActivePowerToFromVariable
 export BranchBuiltVariable
+export RetrofitAllocationVariable
+export RetireUnitVariable
 export VirtualTransactionVariable
 export LineFlow
 export BranchFlow
 
 ### Expressions ###
+export CapacityAdditions
+export PowerCapacityAdditions
+export EnergyCapacityAdditions
 export CumulativeCapacity
 export RetrofitCapacity
+export EndogenousRetirementCapacity
 export CumulativePowerCapacity
 export CumulativeEnergyCapacity
 export CumulativeSupplyCapacity
 export CumulativeInverterCapacity
-export CapitalCost
+export CapitalCostExpression
 export TotalCapitalCost
 export FixedOperationModelCost
 export VariableOMCost
+export CurtailmentCost
 export ProductRevenue
 export FuelCost
 export StartUpCost
@@ -141,12 +150,37 @@ export serialize_problem
 export optimizer_with_attributes # from JuMP
 # Results
 export OptimizationProblemOutputs
+export InvestmentProblemResults
 export serialize_outputs
+export get_portfolio
+export set_portfolio!
+export get_variable_values
+export get_expression_values
+export get_aux_variable_values
+export get_parameter_values
+export get_dual_values
+export list_variable_keys
+export list_expression_keys
+export list_aux_variable_keys
+export list_parameter_keys
+export list_dual_keys
+export list_variable_names
+export list_expression_names
+export list_aux_variable_names
+export list_parameter_names
+export list_dual_names
+export get_timestamps
+export get_investment_time_stamps
+export get_model_base_power
+export get_objective_value
+export get_optimizer_stats
+export export_outputs
 export read_variable
 export read_expression
 export read_dual
 export read_optimizer_stats
 export get_variable
+export get_variable_names
 export get_constraint
 export get_expression
 
@@ -358,6 +392,7 @@ include("technology_models/technologies/supply_tech.jl")
 include("technology_models/technologies/demand_tech.jl")
 include("technology_models/technologies/demand_side_tech.jl")
 include("technology_models/technologies/retrofits.jl")
+include("technology_models/technologies/retirements.jl")
 include("technology_models/technologies/storage_tech.jl")
 include("technology_models/technologies/colocated_tech.jl")
 include("technology_models/technologies/branch_tech.jl")

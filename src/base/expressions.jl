@@ -1,13 +1,11 @@
 abstract type InvestmentExpressionType <: ExpressionType end
 abstract type OperationsExpressionType <: ExpressionType end
-abstract type FeasibilityExpressionType <: ExpressionType end
 
 abstract type CumulativeInvestmentExpressionType <: InvestmentExpressionType end
 
 struct SupplyTotal <: OperationsExpressionType end
 struct DemandTotal <: OperationsExpressionType end
 struct EnergyBalance <: OperationsExpressionType end
-# Demand of each ProjectedDemand (MW), a constant at every time step
 struct DemandExpression <: OperationsExpressionType end
 struct PTDFBranchFlow <: OperationsExpressionType end
 
@@ -18,11 +16,13 @@ struct WeightedEnergyGeneration <: OperationsExpressionType end
 struct WeightedEnergyDemand <: OperationsExpressionType end
 struct WeightedEnergyShareGeneration <: OperationsExpressionType end
 struct WeightedEnergyShareDemand <: OperationsExpressionType end
-"""
-Yearly emissions (tCO2) of a carbon requirement's technologies in each representative period
-"""
 struct WeightedCarbonEmissions <: OperationsExpressionType end
 
+struct CapacityAdditions <: InvestmentExpressionType end
+struct PowerCapacityAdditions <: InvestmentExpressionType end
+struct EnergyCapacityAdditions <: InvestmentExpressionType end
+
+# For supply, MW in service at the start of the period after builds, retrofits and retirements.
 struct CumulativeCapacity <: CumulativeInvestmentExpressionType end
 
 struct CumulativePowerCapacity <: CumulativeInvestmentExpressionType end
@@ -30,14 +30,21 @@ struct CumulativeEnergyCapacity <: CumulativeInvestmentExpressionType end
 struct CumulativeSupplyCapacity <: CumulativeInvestmentExpressionType end
 struct CumulativeInverterCapacity <: CumulativeInvestmentExpressionType end
 
-struct CapitalCost <: InvestmentExpressionType end
+struct CapitalCostExpression <: InvestmentExpressionType end
 struct FixedOperationModelCost <: InvestmentExpressionType end
 
 struct TotalCapitalCost <: ExpressionType end
 # Source capacity converted by retrofits up to each investment period (MW of source)
 struct RetrofitCapacity <: ExpressionType end
+# Source MW converted from each generator across all retrofit options in each investment period
+struct GeneratorRetrofitCapacity <: ExpressionType end
+# Remaining source MW scheduled to retire in each planned retirement year
+struct ScheduledRetirementCapacity <: ExpressionType end
+# Original generator MW the model chooses to retire in each investment period
+struct EndogenousRetirementCapacity <: InvestmentExpressionType end
 
 struct VariableOMCost <: OperationsExpressionType end
+struct CurtailmentCost <: OperationsExpressionType end
 # Value of the product of an end-use technology, a negative operating cost
 struct ProductRevenue <: OperationsExpressionType end
 
@@ -49,7 +56,10 @@ struct StartUpCost <: OperationsExpressionType end
 
 struct ShutDownCost <: OperationsExpressionType end
 
-struct FeasibilitySurplus <: FeasibilityExpressionType end
+should_write_resulting_value(::Type{CapacityAdditions}) = true
+should_write_resulting_value(::Type{EndogenousRetirementCapacity}) = true
+should_write_resulting_value(::Type{PowerCapacityAdditions}) = true
+should_write_resulting_value(::Type{EnergyCapacityAdditions}) = true
 
 should_write_resulting_value(::Type{CumulativeCapacity}) = true
 should_write_resulting_value(::Type{CumulativePowerCapacity}) = true
@@ -63,7 +73,11 @@ should_write_resulting_value(::Type{WeightedEnergyShareGeneration}) = true
 should_write_resulting_value(::Type{WeightedEnergyShareDemand}) = true
 should_write_resulting_value(::Type{WeightedCarbonEmissions}) = true
 
+should_write_resulting_value(::Type{CapitalCostExpression}) = true
+should_write_resulting_value(::Type{FixedOperationModelCost}) = true
+should_write_resulting_value(::Type{VariableOMCost}) = true
 should_write_resulting_value(::Type{FuelConsumptionExpression}) = true
 should_write_resulting_value(::Type{FuelCost}) = true
+should_write_resulting_value(::Type{CurtailmentCost}) = true
 should_write_resulting_value(::Type{StartUpCost}) = true
 should_write_resulting_value(::Type{ShutDownCost}) = true
