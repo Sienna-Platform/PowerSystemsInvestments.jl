@@ -194,6 +194,26 @@ function _add_reserve_contribution!(
     return
 end
 
+function _add_reserve_contribution!(
+    reserve::Dict{Int, JuMP.AffExpr},
+    container::OptimizationContainer,
+    ::PSIP.HydroTechnology{PSY.HydroPumpTurbine},
+    names::Vector{String},
+    tech_model::TechnologyModel{
+        <:PSIP.HydroTechnology{PSY.HydroPumpTurbine},
+        <:Any,
+        CyclicalStorageDispatch,
+    },
+    ::Vector{Int},
+    ::Int,
+    ::Int,
+)
+    for (t, contribution) in reserve, name in names
+        _add_net_injection!(contribution, container, tech_model, name, t)
+    end
+    return
+end
+
 # Attached lines crossing the area's boundary, with whether each ends inside it
 function _boundary_lines(
     p::PSIP.Portfolio,

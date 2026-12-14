@@ -59,7 +59,7 @@ function add_variable_cost!(
     ::V,
     tech_model::String,
 ) where {
-    T <: PSIP.StorageTechnology,
+    T <: Union{PSIP.StorageTechnology, PSIP.HydroTechnology{PSY.HydroPumpTurbine}},
     U <: Union{ActiveOutPowerVariable, ActiveInPowerVariable},
     V <: OperationsStorageFormulation,
 }

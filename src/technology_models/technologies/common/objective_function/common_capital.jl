@@ -79,7 +79,7 @@ function add_fixed_om_cost!(
     ::V,
     tech_model::String,
 ) where {
-    T <: PSIP.StorageTechnology,
+    T <: Union{PSIP.StorageTechnology, PSIP.HydroTechnology{PSY.HydroPumpTurbine}},
     U <: CumulativePowerCapacity,
     V <: InvestmentTechnologyFormulation,
 }

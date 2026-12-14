@@ -349,7 +349,7 @@ function construct_technologies!(
     transport_model::TransportModel{<:AbstractTransportAggregation},
     tech_model_vector::Vector{X},
 ) where {
-    T <: PSIP.SupplyTechnology,
+    T <: PSIP.GenerationTechnology,
     D <: FeasibilityTechnologyFormulation,
     X <: TechnologyModel,
 }

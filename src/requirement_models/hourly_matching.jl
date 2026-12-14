@@ -27,6 +27,14 @@ _add_matched_output!(
     t::Int,
 ) = _add_net_injection!(expression, container, tech_model, PSIP.get_name(technology), t)
 
+_add_matched_output!(
+    expression::JuMP.AffExpr,
+    container::OptimizationContainer,
+    technology::PSIP.HydroTechnology{PSY.HydroPumpTurbine},
+    tech_model::TechnologyModel{<:PSIP.HydroTechnology{PSY.HydroPumpTurbine}},
+    t::Int,
+) = _add_net_injection!(expression, container, tech_model, PSIP.get_name(technology), t)
+
 function construct_requirement!(
     ::OptimizationContainer,
     p::PSIP.Portfolio,

@@ -47,7 +47,7 @@ function add_expression!(
     T <: PowerCapacityAdditions,
     U <: Vector{D},
     V <: Union{ContinuousInvestment, IntegerInvestment},
-} where {D <: PSIP.StorageTechnology}
+} where {D <: Union{PSIP.StorageTechnology, PSIP.HydroTechnology{PSY.HydroPumpTurbine}}}
     IS.@assert_op length(devices) > 0
     time_mapping = IOM.get_time_mapping(container)
     time_steps = get_investment_time_steps(time_mapping)
@@ -84,7 +84,7 @@ function add_expression!(
     T <: EnergyCapacityAdditions,
     U <: Vector{D},
     V <: Union{ContinuousInvestment, IntegerInvestment},
-} where {D <: PSIP.StorageTechnology}
+} where {D <: Union{PSIP.StorageTechnology, PSIP.HydroTechnology{PSY.HydroPumpTurbine}}}
     IS.@assert_op length(devices) > 0
     time_mapping = IOM.get_time_mapping(container)
     time_steps = get_investment_time_steps(time_mapping)
@@ -203,7 +203,13 @@ function add_expression!(
     T <: WeightedEnergyGeneration,
     U <: Vector{D},
     S <: Union{OperationsStorageFormulation, OperationsColocatedFormulation},
-} where {D <: Union{PSIP.StorageTechnology, PSIP.ColocatedSupplyStorageTechnology}}
+} where {
+    D <: Union{
+        PSIP.StorageTechnology,
+        PSIP.ColocatedSupplyStorageTechnology,
+        PSIP.HydroTechnology{PSY.HydroPumpTurbine},
+    },
+}
     IS.@assert_op length(devices) > 0
     time_mapping = IOM.get_time_mapping(container)
     operational_indexes = get_operational_indexes(time_mapping)
@@ -254,7 +260,13 @@ function add_to_expression!(
     U <: Vector{D},
     V <: Union{ActiveOutPowerVariable, ActiveInPowerVariable},
     W <: SingleRegionBalanceModel,
-} where {D <: Union{PSIP.StorageTechnology, PSIP.ColocatedSupplyStorageTechnology}}
+} where {
+    D <: Union{
+        PSIP.StorageTechnology,
+        PSIP.ColocatedSupplyStorageTechnology,
+        PSIP.HydroTechnology{PSY.HydroPumpTurbine},
+    },
+}
     IS.@assert_op length(devices) > 0
     time_mapping = IOM.get_time_mapping(container)
     time_steps = get_time_steps(time_mapping)
@@ -288,7 +300,13 @@ function add_to_expression!(
     U <: Vector{D},
     V <: Union{ActiveOutPowerVariable, ActiveInPowerVariable},
     W <: AbstractNodalTransportAggregation,
-} where {D <: Union{PSIP.StorageTechnology, PSIP.ColocatedSupplyStorageTechnology}}
+} where {
+    D <: Union{
+        PSIP.StorageTechnology,
+        PSIP.ColocatedSupplyStorageTechnology,
+        PSIP.HydroTechnology{PSY.HydroPumpTurbine},
+    },
+}
     IS.@assert_op length(devices) > 0
     time_mapping = IOM.get_time_mapping(container)
     time_steps = get_time_steps(time_mapping)
@@ -323,7 +341,13 @@ function add_to_expression!(
     U <: Vector{D},
     V <: Union{ActiveOutPowerVariable, ActiveInPowerVariable},
     W <: MultiRegionBalanceModel,
-} where {D <: Union{PSIP.StorageTechnology, PSIP.ColocatedSupplyStorageTechnology}}
+} where {
+    D <: Union{
+        PSIP.StorageTechnology,
+        PSIP.ColocatedSupplyStorageTechnology,
+        PSIP.HydroTechnology{PSY.HydroPumpTurbine},
+    },
+}
     IS.@assert_op length(devices) > 0
     time_mapping = IOM.get_time_mapping(container)
     time_steps = get_time_steps(time_mapping)
@@ -666,7 +690,7 @@ function add_constraints!(
     U <: Vector{D},
     V <: Union{CumulativePowerCapacity, CumulativeEnergyCapacity},
     S <: InvestmentTechnologyFormulation,
-} where {D <: PSIP.StorageTechnology}
+} where {D <: Union{PSIP.StorageTechnology, PSIP.HydroTechnology{PSY.HydroPumpTurbine}}}
     time_mapping = IOM.get_time_mapping(container)
     time_steps = get_investment_time_steps(time_mapping)
     tech_model = string(S)

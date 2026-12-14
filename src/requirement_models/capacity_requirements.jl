@@ -51,6 +51,20 @@ end
 function _add_requirement_capacity!(
     expression::JuMP.AffExpr,
     container::OptimizationContainer,
+    technology::PSIP.HydroTechnology{PSY.HydroPumpTurbine},
+    tech_model::TechnologyModel{D},
+    period::Int,
+    ::Int,
+) where {D <: PSIP.HydroTechnology{PSY.HydroPumpTurbine}}
+    investment_meta = string(get_investment_formulation(tech_model))
+    capacity = get_expression(container, CumulativePowerCapacity(), D, investment_meta)
+    JuMP.add_to_expression!(expression, capacity[PSIP.get_name(technology), period])
+    return
+end
+
+function _add_requirement_capacity!(
+    expression::JuMP.AffExpr,
+    container::OptimizationContainer,
     technology::PSIP.ColocatedSupplyStorageTechnology,
     tech_model::TechnologyModel{D},
     period::Int,
