@@ -72,6 +72,8 @@ struct ColocatedInternalBalanceConstraint <: ConstraintType end
 
 struct EnergyBalanceConstraint <: ConstraintType end
 
+struct InterPeriodStateOfChargeConstraint <: ConstraintType end
+
 struct MinimumUpTimeConstraint <: OperationVariableLimitsConstraintType end
 
 struct MinimumDownTimeConstraint <: OperationVariableLimitsConstraintType end

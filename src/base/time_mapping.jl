@@ -215,6 +215,9 @@ get_all_indexes(tm::InvestmentTimeMapping) =
 get_investment_time_stamps(tm::InvestmentTimeMapping) = tm.investment.time_stamps
 get_period_sequence(tm::InvestmentTimeMapping, period::Int) =
     tm.investment.period_sequences[period]
+# Position of the first entry of `period`'s sequence among the sequences of all periods
+get_period_sequence_offset(tm::InvestmentTimeMapping, period::Int) =
+    sum(length(get_period_sequence(tm, p)) for p in 1:(period - 1); init=0)
 get_base_year(tm::InvestmentTimeMapping) = tm.base_year
 get_investment_map_to_operational_slices(tm::InvestmentTimeMapping) =
     tm.investment.map_to_operational_slices

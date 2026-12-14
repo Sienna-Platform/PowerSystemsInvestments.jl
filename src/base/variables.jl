@@ -63,6 +63,21 @@ Water released from a hydro reservoir without generating, in MW of turbine outpu
 struct WaterSpillageVariable <: OperationsVariableType end
 
 """
+Storage level at the start of each period of the year under a linked storage formulation
+"""
+struct InterPeriodStateOfChargeVariable <: OperationsVariableType end
+
+"""
+Highest storage level within a representative period, relative to its start
+"""
+struct IntraPeriodMaxStateOfChargeVariable <: OperationsVariableType end
+
+"""
+Lowest storage level within a representative period, relative to its start
+"""
+struct IntraPeriodMinStateOfChargeVariable <: OperationsVariableType end
+
+"""
 Dispatch of a technology at a timepoint
 """
 struct ActivePowerChargeVariable <: OperationsVariableType end
@@ -167,6 +182,8 @@ struct LineFlow <: AuxVariableType end
 should_write_resulting_value(::Type{RetrofitAllocationVariable}) = false
 should_write_resulting_value(::Type{ReplacementBuildAllowedVariable}) = false
 should_write_resulting_value(::Type{HydroReserveCreditVariable}) = false
+should_write_resulting_value(::Type{IntraPeriodMaxStateOfChargeVariable}) = false
+should_write_resulting_value(::Type{IntraPeriodMinStateOfChargeVariable}) = false
 
 """
 Shortfall of a requirement (MWh per year for energy requirements), priced in the objective

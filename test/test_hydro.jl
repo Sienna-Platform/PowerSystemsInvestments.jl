@@ -553,12 +553,14 @@ end
 function _pumped_model(;
     requirement_models=[],
     build_status=IOM.ModelBuildStatus.BUILT,
+    operation_formulation=CyclicalStorageDispatch,
+    period_sequences=Vector{Int}[],
     kwargs...,
 )
     p, days = _pumped_portfolio(; kwargs...)
     template = InvestmentModelTemplate(
         DiscountedCashFlow(Year(2025), HYDRO_PERIODS),
-        OperationalRepresentativeDays(days, [365, 365]),
+        OperationalRepresentativeDays(days, [365, 365]; period_sequences=period_sequences),
         RepresentativePeriods(Vector{Vector{DateTime}}()),
         TransportModel(SingleRegionBalanceModel),
     )
@@ -585,7 +587,7 @@ function _pumped_model(;
         ["pumped"],
         PUMPED_TYPE,
         ContinuousInvestment,
-        CyclicalStorageDispatch,
+        operation_formulation,
         BasicDispatchFeasibility,
     )
     for (names, requirement_type, formulation) in requirement_models
@@ -602,7 +604,7 @@ function _pumped_model(;
     return m
 end
 
-function _pumped_objects(m)
+function _pumped_objects(m, meta=PUMPED_META)
     container = PSIN.get_optimization_container(m)
     variable(variable_type, meta) =
         PSIN.get_variable(container, variable_type, PUMPED_TYPE, meta)
@@ -610,9 +612,9 @@ function _pumped_objects(m)
         container=container,
         build_power=variable(BuildPowerCapacity(), "ContinuousInvestment"),
         build_energy=variable(BuildEnergyCapacity(), "ContinuousInvestment"),
-        pump=variable(ActiveInPowerVariable(), PUMPED_META),
-        turbine=variable(ActiveOutPowerVariable(), PUMPED_META),
-        reservoir=variable(StateOfChargeVariable(), PUMPED_META),
+        pump=variable(ActiveInPowerVariable(), meta),
+        turbine=variable(ActiveOutPowerVariable(), meta),
+        reservoir=variable(StateOfChargeVariable(), meta),
     )
 end
 
@@ -958,11 +960,12 @@ function _reservoir_portfolio(;
     durations=RESERVOIR_DURATION_HOURS,
     ramp_limits=RESERVOIR_RAMP,
     pump_capacity_ratio=0.0,
-)
-    days = [
+    days=[
         collect(DateTime(2030, 1, 1):Hour(1):DateTime(2030, 1, 1, 23)),
         collect(DateTime(2035, 1, 1):Hour(1):DateTime(2035, 1, 1, 23)),
-    ]
+    ],
+    inflows=fill(RESERVOIR_INFLOW, length(days)),
+)
     zone = test_zone("Zone_1")
     reservoir = RESERVOIR_TYPE(;
         name="reservoir",
@@ -1023,7 +1026,7 @@ function _reservoir_portfolio(;
             reservoir,
             SingleTimeSeries(;
                 name="ops_hydro_inflow",
-                data=TimeArray(day, RESERVOIR_INFLOW),
+                data=TimeArray(day, inflows[rep_day]),
             );
             features=features,
         )
@@ -1063,11 +1066,17 @@ function _reservoir_portfolio(;
     return p, days
 end
 
-function _reservoir_model(; requirement_models=[], kwargs...)
+function _reservoir_model(;
+    requirement_models=[],
+    operation_formulation=ReservoirDispatch,
+    weights=[365.0, 365.0],
+    period_sequences=Vector{Int}[],
+    kwargs...,
+)
     p, days = _reservoir_portfolio(; kwargs...)
     template = InvestmentModelTemplate(
         DiscountedCashFlow(Year(2025), HYDRO_PERIODS),
-        OperationalRepresentativeDays(days, [365, 365]),
+        OperationalRepresentativeDays(days, weights; period_sequences=period_sequences),
         RepresentativePeriods(Vector{Vector{DateTime}}()),
         TransportModel(SingleRegionBalanceModel),
     )
@@ -1094,7 +1103,7 @@ function _reservoir_model(; requirement_models=[], kwargs...)
         ["reservoir"],
         RESERVOIR_TYPE,
         ContinuousInvestment,
-        ReservoirDispatch,
+        operation_formulation,
         BasicDispatchFeasibility,
     )
     for (names, requirement_type, formulation) in requirement_models
@@ -1111,7 +1120,7 @@ function _reservoir_model(; requirement_models=[], kwargs...)
     return m
 end
 
-function _reservoir_objects(m)
+function _reservoir_objects(m, meta=RESERVOIR_META)
     container = PSIN.get_optimization_container(m)
     variable(variable_type, meta) =
         PSIN.get_variable(container, variable_type, RESERVOIR_TYPE, meta)
@@ -1119,9 +1128,9 @@ function _reservoir_objects(m)
         container=container,
         build_power=variable(BuildCapacity(), "ContinuousInvestment"),
         build_energy=variable(BuildEnergyCapacity(), "ContinuousInvestment"),
-        turbine=variable(ActivePowerVariable(), RESERVOIR_META),
-        spill=variable(WaterSpillageVariable(), RESERVOIR_META),
-        reservoir=variable(StateOfChargeVariable(), RESERVOIR_META),
+        turbine=variable(ActivePowerVariable(), meta),
+        spill=variable(WaterSpillageVariable(), meta),
+        reservoir=variable(StateOfChargeVariable(), meta),
     )
 end
 
@@ -1393,4 +1402,68 @@ end
         ReservoirDispatch,
         BasicDispatchFeasibility,
     )
+end
+
+@testset "Linked pumped hydro" begin
+    meta = "LinkedStorageDispatch"
+    m = _pumped_model(;
+        operation_formulation=LinkedStorageDispatch,
+        period_sequences=[fill(1, 365), fill(2, 365)],
+    )
+    o = _pumped_objects(m, meta)
+    balance = _pumped_constraint(o.container, PSIN.EnergyBalanceConstraint, meta)
+    func = JuMP.constraint_object(balance["pumped", 25]).func
+    @test JuMP.coefficient(func, o.reservoir["pumped", 48]) == 0.0
+    @test JuMP.coefficient(func, o.pump["pumped", 25]) ≈ -PUMPED_EFFICIENCY
+
+    inter = PSIN.get_variable(
+        o.container,
+        InterPeriodStateOfChargeVariable(),
+        PUMPED_TYPE,
+        meta,
+    )
+    level_max = PSIN.get_variable(
+        o.container,
+        IntraPeriodMaxStateOfChargeVariable(),
+        PUMPED_TYPE,
+        meta,
+    )
+    @test axes(inter, 2) == 1:730
+    ub = _pumped_constraint(o.container, InterPeriodStateOfChargeConstraint, "$(meta)_ub")
+    func = JuMP.constraint_object(ub["pumped", 400]).func
+    @test JuMP.coefficient(func, inter["pumped", 400]) == 1.0
+    @test JuMP.coefficient(func, level_max["pumped", 2]) == 1.0
+    @test JuMP.coefficient(func, o.build_energy["pumped", 1]) ≈ -PUMPED_LEVELS.max
+    @test solve!(m) == PSIN.RunStatus.SUCCESSFULLY_FINALIZED
+end
+
+@testset "Linked reservoir hydro carries water between seasons" begin
+    capacity = 50.0
+    days = [
+        collect(DateTime(2030, 1, 1):Hour(1):DateTime(2030, 1, 1, 23)),
+        collect(DateTime(2030, 7, 1):Hour(1):DateTime(2030, 7, 1, 23)),
+        collect(DateTime(2035, 1, 1):Hour(1):DateTime(2035, 1, 1, 23)),
+    ]
+    dry_inflow = 0.1
+    model(formulation, sequences) = _reservoir_model(;
+        operation_formulation=formulation,
+        days=days,
+        inflows=[fill(0.8, 24), fill(dry_inflow, 24), fill(0.45, 24)],
+        weights=[182.0, 183.0, 365.0],
+        period_sequences=sequences,
+        capacity_limits=(min=capacity, max=capacity),
+        durations=(min=0.0, max=24.0 * 365.0),
+        ramp_limits=(up=1.0, down=1.0),
+    )
+    dry_output(m, meta) = begin
+        @test solve!(m) == PSIN.RunStatus.SUCCESSFULLY_FINALIZED
+        o = _reservoir_objects(m, meta)
+        sum(JuMP.value(o.turbine["reservoir", t]) for t in 25:48)
+    end
+    sequences = [[fill(1, 182); fill(2, 183)], fill(3, 365)]
+    linked =
+        dry_output(model(LinkedReservoirDispatch, sequences), "LinkedReservoirDispatch")
+    cyclic = dry_output(model(ReservoirDispatch, Vector{Int}[]), RESERVOIR_META)
+    @test cyclic <= 24 * dry_inflow * capacity + 1e-6
+    @test linked > 24 * dry_inflow * capacity + 1.0
 end

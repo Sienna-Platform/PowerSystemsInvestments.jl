@@ -174,6 +174,7 @@ function add_expression!(
         FixedOutput,
         BasicDispatchWithBudget,
         ReservoirDispatch,
+        LinkedReservoirDispatch,
         ThermalCommitmentFormulation,
     },
 } where {D <: PSIP.GenerationTechnology}
@@ -310,6 +311,7 @@ function add_to_expression!(
         FixedOutput,
         BasicDispatchWithBudget,
         ReservoirDispatch,
+        LinkedReservoirDispatch,
         ThermalCommitmentFormulation,
     },
     T <: EnergyBalance,
@@ -347,6 +349,7 @@ function add_to_expression!(
         FixedOutput,
         BasicDispatchWithBudget,
         ReservoirDispatch,
+        LinkedReservoirDispatch,
         ThermalCommitmentFormulation,
     },
     T <: EnergyBalance,

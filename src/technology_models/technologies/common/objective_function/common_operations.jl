@@ -24,6 +24,7 @@ function add_variable_cost!(
         FixedOutput,
         BasicDispatchWithBudget,
         ReservoirDispatch,
+        LinkedReservoirDispatch,
         ThermalCommitmentFormulation,
     },
 }

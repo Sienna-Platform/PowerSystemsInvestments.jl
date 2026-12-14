@@ -4,6 +4,8 @@ _supported_investment_formulations(::Type{<:PSIP.StorageTechnology}) = (Continuo
 
 get_variable_lower_bound(::VariableType, d::PSIP.StorageTechnology, ::AbstractTechnologyFormulation) = 0.0
 get_variable_upper_bound(::VariableType, d::PSIP.StorageTechnology, ::AbstractTechnologyFormulation) = nothing
+# The level of a linked formulation is relative to the start of its representative period
+get_variable_lower_bound(::StateOfChargeVariable, d::PSIP.StorageTechnology, ::LinkedStorageDispatch) = nothing
 
 get_variable_multiplier(::ActiveInPowerVariable, ::Type{<:PSIP.StorageTechnology}) = 1.0
 get_variable_multiplier(::ActiveOutPowerVariable, ::Type{<:PSIP.StorageTechnology}) = 1.0
@@ -455,7 +457,15 @@ function add_constraints!(
         D,
         device_names,
         time_steps,
-        meta=tech_model,
+        meta="$(tech_model)_ub",
+    )
+    con_lb = add_constraints_container!(
+        container,
+        T(),
+        D,
+        device_names,
+        time_steps,
+        meta="$(tech_model)_lb",
     )
 
     energy_var = get_variable(container, V(), D, tech_model)
@@ -468,13 +478,20 @@ function add_constraints!(
         tech_model_d = tech_model_vector[ix]
         inv_model = string(get_investment_formulation(tech_model_d))
         installed_cap = get_expression(container, CumulativeEnergyCapacity(), D, inv_model)
+        level_limits = PSIP.get_storage_level_limits(d)
         for op_ix in operational_indexes
             time_slices = consecutive_slices[op_ix]
             time_step_inv = inverse_invest_mapping[op_ix]
             for t in time_slices
                 con_ub[name, t] = JuMP.@constraint(
                     get_jump_model(container),
-                    energy_var[name, t] <= installed_cap[name, time_step_inv]
+                    energy_var[name, t] <=
+                    level_limits.max * installed_cap[name, time_step_inv]
+                )
+                con_lb[name, t] = JuMP.@constraint(
+                    get_jump_model(container),
+                    energy_var[name, t] >=
+                    level_limits.min * installed_cap[name, time_step_inv]
                 )
             end
         end
@@ -566,7 +583,7 @@ function add_constraints!(
     T <: EnergyBalanceConstraint,
     U <: Vector{D},
     V <: StateOfChargeVariable,
-    S <: CyclicalStorageDispatch,
+    S <: Union{CyclicalStorageDispatch, LinkedStorageDispatch},
 } where {D <: PSIP.StorageTechnology}
     time_mapping = IOM.get_time_mapping(container)
     time_steps = get_time_steps(time_mapping)
@@ -596,11 +613,10 @@ function add_constraints!(
             time_slices = consecutive_slices[op_ix]
             time_step_length = get_time_step_length(time_mapping, op_ix)
             for t in time_slices
-                previous_t = get_previous_time_step(time_mapping, op_ix, t)
                 con_soc[name, t] = JuMP.@constraint(
                     get_jump_model(container),
                     storage_state[name, t] ==
-                    storage_state[name, previous_t] +
+                    _previous_state(storage_state, name, time_mapping, op_ix, t, S()) +
                     (
                         efficiency_in * charge[name, t] -
                         discharge[name, t] / efficiency_out

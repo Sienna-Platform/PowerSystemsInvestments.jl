@@ -184,14 +184,23 @@ function _add_reserve_contribution!(
     container::OptimizationContainer,
     technology::PSIP.HydroTechnology,
     names::Vector{String},
-    tech_model::TechnologyModel{D, <:InvestmentTechnologyFormulation, ReservoirDispatch},
+    tech_model::TechnologyModel{
+        D,
+        <:InvestmentTechnologyFormulation,
+        <:Union{ReservoirDispatch, LinkedReservoirDispatch},
+    },
     indexes::Vector{Int},
     period::Int,
     target_year::Int,
 ) where {D <: PSIP.HydroTechnology}
     time_mapping = IOM.get_time_mapping(container)
     meta = string(get_investment_formulation(tech_model))
-    output = get_variable(container, ActivePowerVariable(), D, string(ReservoirDispatch))
+    output = get_variable(
+        container,
+        ActivePowerVariable(),
+        D,
+        string(get_operations_formulation(tech_model)),
+    )
     jump_model = get_jump_model(container)
     for name in names
         target = _supply_capacity_in_year(container, D, meta, name, period, target_year)
@@ -255,7 +264,7 @@ function _add_reserve_contribution!(
     tech_model::TechnologyModel{
         <:PSIP.HydroTechnology{PSY.HydroPumpTurbine},
         <:Any,
-        CyclicalStorageDispatch,
+        <:Union{CyclicalStorageDispatch, LinkedStorageDispatch},
     },
     ::Vector{Int},
     ::Int,

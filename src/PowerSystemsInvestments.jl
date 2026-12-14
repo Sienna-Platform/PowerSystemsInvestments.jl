@@ -37,6 +37,7 @@ export BasicDispatch
 export FixedOutput
 export BasicDispatchWithBudget
 export ReservoirDispatch
+export LinkedReservoirDispatch
 export BasicDispatchWithLosses
 export UnservedDemandDispatch
 export FlexibleDemandDispatch
@@ -45,6 +46,7 @@ export ContinuousThermalCommitment
 export BasicDispatchFeasibility
 export ChronologicalStorageDispatch
 export CyclicalStorageDispatch
+export LinkedStorageDispatch
 export ChronologicalColocatedDispatch
 export CyclicalColocatedDispatch
 
@@ -83,6 +85,7 @@ export DemandDeferralLimitConstraint
 export RequirementSlackVariable
 export HydroEnergyBudgetConstraint
 export HydroMinimumOutflowConstraint
+export InterPeriodStateOfChargeConstraint
 
 ### Variables ###
 export BuildCapacity
@@ -102,6 +105,9 @@ export ActivePowerDischargeVariable
 export ActivePowerSupplyVariable
 export StateOfChargeVariable
 export WaterSpillageVariable
+export InterPeriodStateOfChargeVariable
+export IntraPeriodMaxStateOfChargeVariable
+export IntraPeriodMinStateOfChargeVariable
 export FlowActivePowerVariable
 export FlowActivePowerFromToVariable
 export FlowActivePowerToFromVariable
@@ -408,6 +414,7 @@ include("technology_models/technologies/demand_side_tech.jl")
 include("technology_models/technologies/retrofits.jl")
 include("technology_models/technologies/retirements.jl")
 include("technology_models/technologies/storage_tech.jl")
+include("technology_models/technologies/linked_storage.jl")
 include("technology_models/technologies/colocated_tech.jl")
 include("technology_models/technologies/branch_tech.jl")
 # Network #

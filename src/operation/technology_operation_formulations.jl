@@ -8,6 +8,8 @@ struct BasicDispatchWithLosses <: OperationsTechnologyFormulation end
 struct FixedOutput <: OperationsTechnologyFormulation end
 # Hydro turbine fed by a reservoir with inflow and spill, cyclic within each representative period
 struct ReservoirDispatch <: OperationsTechnologyFormulation end
+# ReservoirDispatch with the reservoir level carried across the year by the period sequence
+struct LinkedReservoirDispatch <: OperationsTechnologyFormulation end
 
 # Demand that can go unserved at the price of its unserved demand cost
 struct UnservedDemandDispatch <: OperationsTechnologyFormulation end
@@ -28,6 +30,8 @@ struct ContinuousThermalCommitment <: ThermalCommitmentFormulation end
 abstract type OperationsStorageFormulation <: OperationsTechnologyFormulation end
 struct ChronologicalStorageDispatch <: OperationsStorageFormulation end
 struct CyclicalStorageDispatch <: OperationsStorageFormulation end
+# Storage level carried across the year by the period sequence (Kotzur et al. 2018)
+struct LinkedStorageDispatch <: OperationsStorageFormulation end
 
 abstract type OperationsColocatedFormulation <: OperationsTechnologyFormulation end
 struct ChronologicalColocatedDispatch <: OperationsColocatedFormulation end
