@@ -50,6 +50,8 @@ struct ActivePowerLimitsConstraint <: OperationVariableLimitsConstraintType end
 
 struct HydroEnergyBudgetConstraint <: OperationVariableLimitsConstraintType end
 
+struct HydroMinimumOutflowConstraint <: OperationVariableLimitsConstraintType end
+
 struct FlowActivePowerLowerBoundConstraint <: OperationVariableLimitsConstraintType end
 
 struct FlowActivePowerUpperBoundConstraint <: OperationVariableLimitsConstraintType end

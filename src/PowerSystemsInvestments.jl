@@ -36,6 +36,7 @@ export BinaryInvestment
 export BasicDispatch
 export FixedOutput
 export BasicDispatchWithBudget
+export ReservoirDispatch
 export BasicDispatchWithLosses
 export UnservedDemandDispatch
 export FlexibleDemandDispatch
@@ -81,6 +82,7 @@ export DemandAdvanceConstraint
 export DemandDeferralLimitConstraint
 export RequirementSlackVariable
 export HydroEnergyBudgetConstraint
+export HydroMinimumOutflowConstraint
 
 ### Variables ###
 export BuildCapacity
@@ -99,6 +101,7 @@ export ActivePowerChargeVariable
 export ActivePowerDischargeVariable
 export ActivePowerSupplyVariable
 export StateOfChargeVariable
+export WaterSpillageVariable
 export FlowActivePowerVariable
 export FlowActivePowerFromToVariable
 export FlowActivePowerToFromVariable

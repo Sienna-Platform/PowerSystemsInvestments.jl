@@ -84,7 +84,12 @@ function add_expression!(
     T <: EnergyCapacityAdditions,
     U <: Vector{D},
     V <: Union{ContinuousInvestment, IntegerInvestment},
-} where {D <: Union{PSIP.StorageTechnology, PSIP.HydroTechnology{PSY.HydroPumpTurbine}}}
+} where {
+    D <: Union{
+        PSIP.StorageTechnology,
+        PSIP.HydroTechnology{<:Union{PSY.HydroPumpTurbine, PSY.HydroTurbine}},
+    },
+}
     IS.@assert_op length(devices) > 0
     time_mapping = IOM.get_time_mapping(container)
     time_steps = get_investment_time_steps(time_mapping)

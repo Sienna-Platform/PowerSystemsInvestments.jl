@@ -6,6 +6,8 @@ struct BasicDispatchWithLosses <: OperationsTechnologyFormulation end
 
 # Generation follows the available capacity profile without curtailment
 struct FixedOutput <: OperationsTechnologyFormulation end
+# Hydro turbine fed by a reservoir with inflow and spill, cyclic within each representative period
+struct ReservoirDispatch <: OperationsTechnologyFormulation end
 
 # Demand that can go unserved at the price of its unserved demand cost
 struct UnservedDemandDispatch <: OperationsTechnologyFormulation end

@@ -178,6 +178,59 @@ function _add_reserve_contribution!(
     return
 end
 
+# Reservoir hydro is credited with its dispatch, which the reservoir already limits
+function _add_reserve_contribution!(
+    reserve::Dict{Int, JuMP.AffExpr},
+    container::OptimizationContainer,
+    technology::PSIP.HydroTechnology,
+    names::Vector{String},
+    tech_model::TechnologyModel{D, <:InvestmentTechnologyFormulation, ReservoirDispatch},
+    indexes::Vector{Int},
+    period::Int,
+    target_year::Int,
+) where {D <: PSIP.HydroTechnology}
+    time_mapping = IOM.get_time_mapping(container)
+    meta = string(get_investment_formulation(tech_model))
+    output = get_variable(container, ActivePowerVariable(), D, string(ReservoirDispatch))
+    jump_model = get_jump_model(container)
+    for name in names
+        target = _supply_capacity_in_year(container, D, meta, name, period, target_year)
+        available = get_availability(technology) * target
+        for op_ix in indexes
+            steps = get_consecutive_slices(time_mapping)[op_ix]
+            first_year = Dates.year(get_timestamps(time_mapping)[first(steps)])
+            if first_year >= target_year || isequal(
+                target,
+                _supply_capacity_in_year(container, D, meta, name, period, first_year),
+            )
+                for t in steps
+                    JuMP.add_to_expression!(reserve[t], output[name, t])
+                end
+                continue
+            end
+            _add_hydro_reserve_credit_containers!(container, D)
+            credit = get_variable(container, HydroReserveCreditVariable(), D)
+            limits = get_constraint(container, HydroReserveCreditConstraint(), D)
+            for t in steps
+                if !haskey(limits, (name, target_year, :capacity, t))
+                    mw =
+                        credit[name, target_year, t] = JuMP.@variable(
+                            jump_model,
+                            lower_bound = 0.0,
+                            base_name = "HydroReserveCredit_{$name, $target_year, $t}"
+                        )
+                    limits[name, target_year, :dispatch, t] =
+                        JuMP.@constraint(jump_model, mw <= output[name, t])
+                    limits[name, target_year, :capacity, t] =
+                        JuMP.@constraint(jump_model, mw <= available)
+                end
+                JuMP.add_to_expression!(reserve[t], credit[name, target_year, t])
+            end
+        end
+    end
+    return
+end
+
 function _add_reserve_contribution!(
     reserve::Dict{Int, JuMP.AffExpr},
     container::OptimizationContainer,

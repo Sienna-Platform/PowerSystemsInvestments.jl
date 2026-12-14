@@ -17,7 +17,7 @@ end
 @testset "Thermal commitment constraints" begin
     thermal_type = PSIP.SupplyTechnology{PSY.ThermalStandard}
     name = "expensive_thermal"
-    m = _commitment_test_model(; ramp_limits=(up=0.3u"MW/hr", down=0.4u"MW/hr"))
+    m = _commitment_test_model(; ramp_limits=(up=0.3u"hr^-1", down=0.4u"hr^-1"))
     thermal = PSIP.get_technology(thermal_type, PSIN.get_portfolio(m), name)
     forced_outage = PSIP.get_outage_factor(thermal).forced
     @test forced_outage > 0.0
@@ -123,7 +123,7 @@ function _ramp_test_solution(ramp_limits, start_up_cost)
     p_5bus, op_days = test_2_zone_portfolio()
     for name in ("cheap_thermal", "expensive_thermal")
         thermal = PSIP.get_technology(thermal_type, p_5bus, name)
-        PSIP.set_ramp_limits!(thermal, map(x -> x * u"MW/hr", ramp_limits))
+        PSIP.set_ramp_limits!(thermal, map(x -> x * u"hr^-1", ramp_limits))
         PSIP.set_min_generation_fraction!(thermal, 0.35)
         cost = PSIP.get_operation_costs(thermal, u"NU")
         PSIP.set_operation_costs!(

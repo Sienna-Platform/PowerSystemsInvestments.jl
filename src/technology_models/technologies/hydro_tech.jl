@@ -3,6 +3,10 @@ _supported_investment_formulations(::Type{<:PSIP.HydroTechnology}) = (Continuous
 _supported_operation_formulations(::Type{<:PSIP.HydroTechnology}) = ()
 _supported_operation_formulations(::Type{<:PSIP.HydroTechnology{PSY.HydroDispatch}}) = (BasicDispatch, BasicDispatchWithBudget, FixedOutput)
 _supported_operation_formulations(::Type{<:PSIP.HydroTechnology{PSY.HydroPumpTurbine}}) = (CyclicalStorageDispatch,)
+_supported_operation_formulations(::Type{<:PSIP.HydroTechnology{PSY.HydroTurbine}}) = (ReservoirDispatch,)
+
+_turbine_capacity(::Type{<:PSIP.HydroTechnology{PSY.HydroPumpTurbine}}) = CumulativePowerCapacity()
+_turbine_capacity(::Type{<:PSIP.HydroTechnology{PSY.HydroTurbine}}) = CumulativeCapacity()
 
 get_expression_multiplier(::EnergyBalance, ::ActiveOutPowerVariable, ::PSIP.HydroTechnology{PSY.HydroPumpTurbine}, ::OperationsTechnologyFormulation) = 1.0
 get_expression_multiplier(::EnergyBalance, ::ActiveInPowerVariable, ::PSIP.HydroTechnology{PSY.HydroPumpTurbine}, ::OperationsTechnologyFormulation) = -1.0
@@ -35,9 +39,9 @@ function add_constraints!(
     T <: ActivePowerLimitsConstraint,
     U <: Vector{D},
     V <: ActivePowerVariable,
-    S <: BasicDispatchWithBudget,
+    S <: Union{BasicDispatchWithBudget, ReservoirDispatch},
     X <: TechnologyModel,
-} where {D <: PSIP.HydroTechnology{PSY.HydroDispatch}}
+} where {D <: PSIP.HydroTechnology{<:Union{PSY.HydroDispatch, PSY.HydroTurbine}}}
     time_mapping = IOM.get_time_mapping(container)
     time_steps = get_time_steps(time_mapping)
     tech_model = string(S)
@@ -176,7 +180,7 @@ function add_expression!(
     T <: CumulativeEnergyCapacity,
     U <: Vector{D},
     V <: ContinuousInvestment,
-} where {D <: PSIP.HydroTechnology{PSY.HydroPumpTurbine}}
+} where {D <: PSIP.HydroTechnology{<:Union{PSY.HydroPumpTurbine, PSY.HydroTurbine}}}
     IS.@assert_op length(devices) > 0
     time_mapping = IOM.get_time_mapping(container)
     time_steps = get_investment_time_steps(time_mapping)
@@ -276,9 +280,9 @@ function add_constraints!(
     T <: StateOfChargeLimitsConstraint,
     U <: Vector{D},
     V <: StateOfChargeVariable,
-    S <: CyclicalStorageDispatch,
+    S <: Union{CyclicalStorageDispatch, ReservoirDispatch},
     X <: TechnologyModel,
-} where {D <: PSIP.HydroTechnology{PSY.HydroPumpTurbine}}
+} where {D <: PSIP.HydroTechnology{<:Union{PSY.HydroPumpTurbine, PSY.HydroTurbine}}}
     time_mapping = IOM.get_time_mapping(container)
     time_steps = get_time_steps(time_mapping)
     tech_model = string(S)
@@ -389,7 +393,7 @@ function add_constraints!(
 ) where {
     U <: Vector{D},
     S <: InvestmentTechnologyFormulation,
-} where {D <: PSIP.HydroTechnology{PSY.HydroPumpTurbine}}
+} where {D <: PSIP.HydroTechnology{<:Union{PSY.HydroPumpTurbine, PSY.HydroTurbine}}}
     time_steps = get_investment_time_steps(IOM.get_time_mapping(container))
     tech_model = string(S)
     constraints = add_constraints_container!(
@@ -400,7 +404,7 @@ function add_constraints!(
         time_steps,
         meta=tech_model,
     )
-    cumulative_power = get_expression(container, CumulativePowerCapacity(), D, tech_model)
+    cumulative_power = get_expression(container, _turbine_capacity(D), D, tech_model)
     cumulative_energy = get_expression(container, CumulativeEnergyCapacity(), D, tech_model)
 
     for d in devices
@@ -424,7 +428,7 @@ function add_constraints!(
 ) where {
     U <: Vector{D},
     S <: InvestmentTechnologyFormulation,
-} where {D <: PSIP.HydroTechnology{PSY.HydroPumpTurbine}}
+} where {D <: PSIP.HydroTechnology{<:Union{PSY.HydroPumpTurbine, PSY.HydroTurbine}}}
     time_steps = get_investment_time_steps(IOM.get_time_mapping(container))
     tech_model = string(S)
     constraints = add_constraints_container!(
@@ -435,7 +439,7 @@ function add_constraints!(
         time_steps,
         meta=tech_model,
     )
-    cumulative_power = get_expression(container, CumulativePowerCapacity(), D, tech_model)
+    cumulative_power = get_expression(container, _turbine_capacity(D), D, tech_model)
     cumulative_energy = get_expression(container, CumulativeEnergyCapacity(), D, tech_model)
 
     for d in devices
@@ -454,18 +458,15 @@ end
 # A StorageCapitalCost also prices the pump, sized as the pump capacity ratio times the
 # turbine, and the reservoir
 function get_capital_cost_data(
-    d::PSIP.HydroTechnology{PSY.HydroPumpTurbine},
-    ::BuildPowerCapacity,
+    d::PSIP.HydroTechnology,
+    ::Union{BuildCapacity, BuildPowerCapacity},
 )
     costs = PSIP.get_capital_costs(d)
     return get_hydro_power_capital_cost(d, costs),
     PSIP.get_interconnection_cost(costs, u"NU")
 end
 
-function get_capital_cost_data(
-    d::PSIP.HydroTechnology{PSY.HydroPumpTurbine},
-    ::BuildEnergyCapacity,
-)
+function get_capital_cost_data(d::PSIP.HydroTechnology, ::BuildEnergyCapacity)
     return get_hydro_energy_capital_cost(PSIP.get_capital_costs(d)), 0.0
 end
 
@@ -485,6 +486,11 @@ function get_hydro_power_capital_cost(
     return PSY.LinearCurve(turbine + PSIP.get_pump_capacity_ratio(d) * pump)
 end
 
+get_hydro_power_capital_cost(
+    ::PSIP.HydroTechnology{PSY.HydroTurbine},
+    costs::PSIP.StorageCapitalCost,
+) = PSIP.get_discharge_capital_cost(costs, u"NU")
+
 get_hydro_energy_capital_cost(::PSIP.CapitalCost) = PSY.LinearCurve(0.0)
 get_hydro_energy_capital_cost(costs::PSIP.StorageCapitalCost) =
     PSIP.get_energy_capital_cost(costs, u"NU")
@@ -496,7 +502,7 @@ function add_capital_cost!(
     ::V,
     tech_model::String,
 ) where {
-    T <: PSIP.HydroTechnology{PSY.HydroPumpTurbine},
+    T <: PSIP.HydroTechnology{<:Union{PSY.HydroPumpTurbine, PSY.HydroTurbine}},
     U <: Union{BuildPowerCapacity, BuildEnergyCapacity},
     V <: InvestmentTechnologyFormulation,
 }
@@ -562,5 +568,230 @@ function objective_function!(
         formulation,
         tech_model,
     )
+    return
+end
+
+# Inflow ("ops_hydro_inflow") is turbine output per hour per MW of turbine capacity
+function add_constraints!(
+    container::OptimizationContainer,
+    ::T,
+    ::V,
+    devices::U,
+    formulation::S,
+    tech_model_vector::Vector{X},
+) where {
+    T <: EnergyBalanceConstraint,
+    U <: Vector{D},
+    V <: StateOfChargeVariable,
+    S <: ReservoirDispatch,
+    X <: TechnologyModel,
+} where {D <: PSIP.HydroTechnology{PSY.HydroTurbine}}
+    time_mapping = IOM.get_time_mapping(container)
+    tech_model = string(S)
+    con = add_constraints_container!(
+        container,
+        T(),
+        D,
+        PSIP.get_name.(devices),
+        get_time_steps(time_mapping),
+        meta=tech_model,
+    )
+    turbine = get_variable(container, ActivePowerVariable(), D, tech_model)
+    spill = get_variable(container, WaterSpillageVariable(), D, tech_model)
+    reservoir = get_variable(container, V(), D, tech_model)
+    consecutive_slices = get_consecutive_slices(time_mapping)
+    jump_model = get_jump_model(container)
+
+    for (d, model) in zip(devices, tech_model_vector)
+        name = PSIP.get_name(d)
+        inv_model = string(get_investment_formulation(model))
+        capacity = _supply_capacity_by_time_step(container, D, inv_model, name)
+        for op_ix in get_all_indexes(time_mapping)
+            hours = get_time_step_length(time_mapping, op_ix)
+            inflow_ts = retrieve_ops_time_series(d, op_ix, time_mapping, "ops_hydro_inflow")
+            inflow = TimeSeries.values(IS.get_data(inflow_ts))
+            for (ix, t) in enumerate(consecutive_slices[op_ix])
+                previous_t = get_previous_time_step(time_mapping, op_ix, t)
+                con[name, t] = JuMP.@constraint(
+                    jump_model,
+                    reservoir[name, t] ==
+                    reservoir[name, previous_t] +
+                    hours * (inflow[ix] * capacity[t] - turbine[name, t] - spill[name, t])
+                )
+            end
+        end
+    end
+    return
+end
+
+function add_constraints!(
+    container::OptimizationContainer,
+    ::T,
+    ::V,
+    devices::U,
+    formulation::S,
+    tech_model_vector::Vector{X},
+) where {
+    T <: HydroMinimumOutflowConstraint,
+    U <: Vector{D},
+    V <: ActivePowerVariable,
+    S <: ReservoirDispatch,
+    X <: TechnologyModel,
+} where {D <: PSIP.HydroTechnology{PSY.HydroTurbine}}
+    limited = [
+        (d, model) for (d, model) in zip(devices, tech_model_vector) if
+        PSIP.get_min_outflow_fraction(d) > 0.0
+    ]
+    isempty(limited) && return
+    time_steps = get_time_steps(IOM.get_time_mapping(container))
+    tech_model = string(S)
+    con = add_constraints_container!(
+        container,
+        T(),
+        D,
+        [PSIP.get_name(d) for (d, _) in limited],
+        time_steps,
+        meta=tech_model,
+    )
+    turbine = get_variable(container, V(), D, tech_model)
+    spill = get_variable(container, WaterSpillageVariable(), D, tech_model)
+
+    for (d, model) in limited
+        name = PSIP.get_name(d)
+        inv_model = string(get_investment_formulation(model))
+        capacity = _supply_capacity_by_time_step(container, D, inv_model, name)
+        min_outflow = PSIP.get_min_outflow_fraction(d)
+        for t in time_steps
+            con[name, t] = JuMP.@constraint(
+                get_jump_model(container),
+                turbine[name, t] + spill[name, t] >= min_outflow * capacity[t]
+            )
+        end
+    end
+    return
+end
+
+# Ramp limits are fractions of capacity per hour
+function add_constraints!(
+    container::OptimizationContainer,
+    ::T,
+    ::V,
+    devices::U,
+    formulation::S,
+    tech_model_vector::Vector{X},
+) where {
+    T <: RampRateConstraint,
+    U <: Vector{D},
+    V <: ActivePowerVariable,
+    S <: ReservoirDispatch,
+    X <: TechnologyModel,
+} where {D <: PSIP.HydroTechnology{PSY.HydroTurbine}}
+    time_mapping = IOM.get_time_mapping(container)
+    time_steps = get_time_steps(time_mapping)
+    tech_model = string(S)
+    names = PSIP.get_name.(devices)
+    con_up = add_constraints_container!(
+        container,
+        T(),
+        D,
+        names,
+        time_steps,
+        meta="$(tech_model)_up",
+    )
+    con_dn = add_constraints_container!(
+        container,
+        T(),
+        D,
+        names,
+        time_steps,
+        meta="$(tech_model)_dn",
+    )
+    turbine = get_variable(container, V(), D, tech_model)
+    consecutive_slices = get_consecutive_slices(time_mapping)
+    jump_model = get_jump_model(container)
+
+    for (d, model) in zip(devices, tech_model_vector)
+        name = PSIP.get_name(d)
+        inv_model = string(get_investment_formulation(model))
+        capacity = _supply_capacity_by_time_step(container, D, inv_model, name)
+        ramp_limits = PSIP.get_ramp_limits(d, u"hr^-1")
+        for op_ix in get_all_indexes(time_mapping)
+            hours = get_time_step_length(time_mapping, op_ix)
+            ramp_up = min(1.0, ramp_limits.up * hours)
+            ramp_down = min(1.0, ramp_limits.down * hours)
+            for t in consecutive_slices[op_ix]
+                change =
+                    turbine[name, t] -
+                    turbine[name, get_previous_time_step(time_mapping, op_ix, t)]
+                con_up[name, t] =
+                    JuMP.@constraint(jump_model, change <= ramp_up * capacity[t])
+                con_dn[name, t] =
+                    JuMP.@constraint(jump_model, -change <= ramp_down * capacity[t])
+            end
+        end
+    end
+    return
+end
+
+function add_capital_cost!(
+    container::OptimizationContainer,
+    ::U,
+    devices::Vector{T},
+    ::V,
+    tech_model::String,
+) where {
+    T <: PSIP.HydroTechnology{PSY.HydroTurbine},
+    U <: BuildCapacity,
+    V <: InvestmentTechnologyFormulation,
+}
+    for d in devices
+        value_curve, interconnection_cost = get_capital_cost_data(d, U())
+        _add_cost_to_objective!(
+            container,
+            U(),
+            d,
+            value_curve,
+            V(),
+            tech_model;
+            interconnection_cost=interconnection_cost,
+        )
+    end
+    return
+end
+
+function objective_function!(
+    container::OptimizationContainer,
+    devices::Vector{T},
+    formulation::S,
+) where {T <: PSIP.HydroTechnology{PSY.HydroTurbine}, S <: InvestmentTechnologyFormulation}
+    tech_model = string(S)
+    add_capital_cost!(container, BuildCapacity(), devices, formulation, tech_model)
+    add_capital_cost!(container, BuildEnergyCapacity(), devices, formulation, tech_model)
+    add_fixed_om_cost!(container, CumulativeCapacity(), devices, formulation, tech_model)
+    return
+end
+
+# Spillage cost (USD/MWh) is kept in the VariableOMCost expression
+function objective_function!(
+    container::OptimizationContainer,
+    devices::Vector{T},
+    formulation::S,
+) where {T <: PSIP.HydroTechnology{PSY.HydroTurbine}, S <: ReservoirDispatch}
+    tech_model = string(S)
+    add_variable_cost!(container, ActivePowerVariable(), devices, formulation, tech_model)
+    for d in devices
+        reservoir_costs = PSIP.get_reservoir_costs(d, u"NU")
+        spillage_cost = PSY.get_spillage_cost(reservoir_costs)
+        iszero(spillage_cost) && continue
+        _add_linearcurve_cost!(
+            container,
+            WaterSpillageVariable(),
+            VariableOMCost(),
+            d,
+            reservoir_costs,
+            spillage_cost,
+            tech_model,
+        )
+    end
     return
 end

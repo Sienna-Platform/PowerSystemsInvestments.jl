@@ -38,7 +38,7 @@ Dispatch of a technology at a timepoint
 struct ActivePowerVariable <: OperationsVariableType end
 
 """
-Budgeted hydro dispatch (MW) credited toward a capacity reserve margin in the target year.
+Hydro dispatch (MW) credited toward a capacity reserve margin in the target year.
 """
 struct HydroReserveCreditVariable <: OperationsVariableType end
 
@@ -56,6 +56,11 @@ struct ActiveOutPowerVariable <: OperationsVariableType end
 energy stored in Storage technology at a timepoint
 """
 struct StateOfChargeVariable <: OperationsVariableType end
+
+"""
+Water released from a hydro reservoir without generating, in MW of turbine output
+"""
+struct WaterSpillageVariable <: OperationsVariableType end
 
 """
 Dispatch of a technology at a timepoint
