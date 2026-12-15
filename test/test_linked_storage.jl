@@ -289,3 +289,42 @@ end
         @test JuMP.coefficient(func, build_energy["battery", 1]) ≈ -fraction
     end
 end
+
+@testset "Linked storage with runs of the same day" begin
+    m = _linked_storage_model(; period_sequences=[[fill(1, 183); fill(2, 182)]])
+    o = _linked_objects(m)
+    @test axes(o.inter, 2) == 1:2
+    for (k, op_ix, count) in ((1, 1, 183), (2, 2, 182))
+        last_step = 24 * op_ix
+        func = JuMP.constraint_object(o.constraint("link")["battery", k]).func
+        @test JuMP.coefficient(func, o.inter["battery", mod1(k + 1, 2)]) == 1.0
+        @test JuMP.coefficient(func, o.inter["battery", k]) == -1.0
+        @test JuMP.coefficient(func, o.level["battery", last_step]) == -count
+        func = JuMP.constraint_object(o.constraint("lb")["battery", k]).func
+        @test JuMP.coefficient(func, o.level["battery", last_step]) == 0.0
+        for meta in ("lb_end", "ub_end")
+            func = JuMP.constraint_object(o.constraint(meta)["battery", k]).func
+            @test JuMP.coefficient(func, o.level["battery", last_step]) == count - 1
+        end
+    end
+
+    @test solve!(m) == PSIN.RunStatus.SUCCESSFULLY_FINALIZED
+    energy = JuMP.value(o.build_energy["battery", 1])
+    for (k, op_ix, count) in ((1, 1, 183), (2, 2, 182))
+        start = JuMP.value(o.inter["battery", k])
+        change = JuMP.value(o.level["battery", 24 * op_ix])
+        within = [JuMP.value(o.level["battery", t]) for t in (24 * op_ix - 23):(24 * op_ix)]
+        for day in 0:(count - 1)
+            @test all(-1e-6 .<= start + day * change .+ within .<= energy + 1e-6)
+        end
+    end
+    inter_df = read_variable(
+        InvestmentProblemResults(m),
+        PSIN.VariableKey(
+            InterPeriodStateOfChargeVariable,
+            LINKED_STORAGE_TYPE,
+            LINKED_META,
+        ),
+    )
+    @test inter_df.DateTime == [DateTime(2030, 1, 1), DateTime(2030, 1, 1) + Day(183)]
+end

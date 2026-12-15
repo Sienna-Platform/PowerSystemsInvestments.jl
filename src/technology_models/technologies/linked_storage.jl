@@ -1,6 +1,9 @@
 # Linked storage (Kotzur et al. 2018): the level in a period of the year is the
-# InterPeriodStateOfChargeVariable at its start plus the StateOfChargeVariable of its
-# representative period, which starts from zero.
+# InterPeriodStateOfChargeVariable at the start of its run plus the change over the earlier
+# periods of the run, plus the StateOfChargeVariable of its representative period, which
+# starts from zero. A run is a set of consecutive periods with the same representative
+# period; the level changes by the same amount in each of them, so the level limits only
+# need checking in its first and last period.
 
 _previous_state(state, name, time_mapping, op_ix, t, ::OperationsTechnologyFormulation) =
     state[name, get_previous_time_step(time_mapping, op_ix, t)]
@@ -130,6 +133,12 @@ function add_constraints!(
         get_all_indexes(time_mapping),
         reduce(vcat, (get_period_sequence(time_mapping, p) for p in periods); init=Int[]),
     )
+    runs = Dict(p => get_period_sequence_runs(time_mapping, p) for p in periods)
+    offsets = Dict(p => get_period_sequence_offset(time_mapping, p) for p in periods)
+    long_runs = [
+        offsets[p] + n for p in periods for
+        (n, (_, count)) in enumerate(runs[p]) if count > 1
+    ]
 
     container_for(meta, axis) = add_constraints_container!(
         container,
@@ -144,6 +153,8 @@ function add_constraints!(
     con_link = container_for("link", positions)
     con_lb = container_for("lb", positions)
     con_ub = container_for("ub", positions)
+    con_lb_end = container_for("lb_end", long_runs)
+    con_ub_end = container_for("ub_end", long_runs)
     con_cycle = container_for("cycle", unlinked)
     con_range = container_for("range", unlinked)
 
@@ -158,28 +169,35 @@ function add_constraints!(
             con_min[name, t] =
                 JuMP.@constraint(jump_model, level_min[name, op_ix] <= level[name, t])
         end
-        for period in periods
-            sequence = get_period_sequence(time_mapping, period)
-            offset = get_period_sequence_offset(time_mapping, period)
-            for (n, op_ix) in enumerate(sequence)
-                k = offset + n
-                next = offset + mod1(n + 1, length(sequence))
-                con_link[name, k] = JuMP.@constraint(
-                    jump_model,
-                    inter[name, next] ==
-                    inter[name, k] + level[name, last(consecutive_slices[op_ix])]
-                )
-                con_lb[name, k] = JuMP.@constraint(
-                    jump_model,
-                    inter[name, k] + level_min[name, op_ix] >=
-                    limits.min * capacity[name, period]
-                )
-                con_ub[name, k] = JuMP.@constraint(
-                    jump_model,
-                    inter[name, k] + level_max[name, op_ix] <=
-                    limits.max * capacity[name, period]
-                )
-            end
+        for period in periods, (n, (op_ix, count)) in enumerate(runs[period])
+            k = offsets[period] + n
+            next = offsets[period] + mod1(n + 1, length(runs[period]))
+            change = level[name, last(consecutive_slices[op_ix])]
+            con_link[name, k] = JuMP.@constraint(
+                jump_model,
+                inter[name, next] == inter[name, k] + count * change
+            )
+            con_lb[name, k] = JuMP.@constraint(
+                jump_model,
+                inter[name, k] + level_min[name, op_ix] >=
+                limits.min * capacity[name, period]
+            )
+            con_ub[name, k] = JuMP.@constraint(
+                jump_model,
+                inter[name, k] + level_max[name, op_ix] <=
+                limits.max * capacity[name, period]
+            )
+            count > 1 || continue
+            con_lb_end[name, k] = JuMP.@constraint(
+                jump_model,
+                inter[name, k] + (count - 1) * change + level_min[name, op_ix] >=
+                limits.min * capacity[name, period]
+            )
+            con_ub_end[name, k] = JuMP.@constraint(
+                jump_model,
+                inter[name, k] + (count - 1) * change + level_max[name, op_ix] <=
+                limits.max * capacity[name, period]
+            )
         end
         for op_ix in unlinked
             period = inverse_invest_mapping[op_ix]

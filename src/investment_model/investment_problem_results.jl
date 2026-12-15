@@ -164,8 +164,8 @@ _entry_timestamps(
     key::OptimizationContainerKey,
 ) = _requirement_timestamps(results, IOM.get_component_type(key))
 
-# Each period of a sequence starts one representative period after the previous one, from
-# the first date of its investment period
+# One entry per run of a sequence, at the start of its first period: periods follow each
+# other one representative period apart from the first date of their investment period
 function _entry_timestamps(
     results::InvestmentProblemResults,
     ::Type{InterPeriodStateOfChargeVariable},
@@ -175,13 +175,13 @@ function _entry_timestamps(
     slices = get_consecutive_slices(mapping)
     timestamps = Dates.DateTime[]
     for period in get_investment_time_steps(mapping)
-        sequence = get_period_sequence(mapping, period)
-        isempty(sequence) && continue
-        op_ix = first(sequence)
+        runs = get_period_sequence_runs(mapping, period)
+        isempty(runs) && continue
+        op_ix = first(first(runs))
         hours = length(slices[op_ix]) * get_time_step_length(mapping, op_ix)
         step = Dates.Millisecond(round(Int, hours * MILLISECONDS_IN_HOUR))
         start = Dates.DateTime(first(get_investment_time_stamps(mapping)[period]))
-        append!(timestamps, start .+ (0:(length(sequence) - 1)) .* step)
+        append!(timestamps, start .+ cumsum([0; last.(runs)[1:(end - 1)]]) .* step)
     end
     return timestamps
 end

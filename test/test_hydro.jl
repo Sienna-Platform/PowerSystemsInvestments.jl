@@ -1428,12 +1428,20 @@ end
         PUMPED_TYPE,
         meta,
     )
-    @test axes(inter, 2) == 1:730
-    ub = _pumped_constraint(o.container, InterPeriodStateOfChargeConstraint, "$(meta)_ub")
-    func = JuMP.constraint_object(ub["pumped", 400]).func
-    @test JuMP.coefficient(func, inter["pumped", 400]) == 1.0
+    @test axes(inter, 2) == 1:2
+    constraint(suffix) = _pumped_constraint(
+        o.container,
+        InterPeriodStateOfChargeConstraint,
+        "$(meta)_$(suffix)",
+    )
+    func = JuMP.constraint_object(constraint("ub")["pumped", 2]).func
+    @test JuMP.coefficient(func, inter["pumped", 2]) == 1.0
     @test JuMP.coefficient(func, level_max["pumped", 2]) == 1.0
     @test JuMP.coefficient(func, o.build_energy["pumped", 1]) ≈ -PUMPED_LEVELS.max
+    func = JuMP.constraint_object(constraint("ub_end")["pumped", 2]).func
+    @test JuMP.coefficient(func, o.reservoir["pumped", 48]) == 364.0
+    func = JuMP.constraint_object(constraint("link")["pumped", 2]).func
+    @test JuMP.coefficient(func, o.reservoir["pumped", 48]) == -365.0
     @test solve!(m) == PSIN.RunStatus.SUCCESSFULLY_FINALIZED
 end
 

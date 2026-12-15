@@ -215,9 +215,22 @@ get_all_indexes(tm::InvestmentTimeMapping) =
 get_investment_time_stamps(tm::InvestmentTimeMapping) = tm.investment.time_stamps
 get_period_sequence(tm::InvestmentTimeMapping, period::Int) =
     tm.investment.period_sequences[period]
-# Position of the first entry of `period`'s sequence among the sequences of all periods
+# Consecutive entries of `period`'s sequence with the same representative period, as
+# (representative period, number of entries)
+function get_period_sequence_runs(tm::InvestmentTimeMapping, period::Int)
+    runs = Tuple{Int, Int}[]
+    for op_ix in get_period_sequence(tm, period)
+        if !isempty(runs) && first(last(runs)) == op_ix
+            runs[end] = (op_ix, last(runs[end]) + 1)
+        else
+            push!(runs, (op_ix, 1))
+        end
+    end
+    return runs
+end
+# Position of the first run of `period`'s sequence among the runs of all periods
 get_period_sequence_offset(tm::InvestmentTimeMapping, period::Int) =
-    sum(length(get_period_sequence(tm, p)) for p in 1:(period - 1); init=0)
+    sum(length(get_period_sequence_runs(tm, p)) for p in 1:(period - 1); init=0)
 get_base_year(tm::InvestmentTimeMapping) = tm.base_year
 get_investment_map_to_operational_slices(tm::InvestmentTimeMapping) =
     tm.investment.map_to_operational_slices
