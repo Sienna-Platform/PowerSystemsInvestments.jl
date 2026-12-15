@@ -280,3 +280,121 @@ end
     )
     @test occursin("has decreasing slopes", build_expecting_failure(m))
 end
+
+function _capital_cost_model(capital_costs)
+    m = _piecewise_model(CostCurve(LinearCurve(20.0)))
+    PSIP.set_capital_costs!(
+        PSIP.get_technology(PIECEWISE_THERMAL_TYPE, PSIN.get_portfolio(m), PIECEWISE_NAME),
+        capital_costs,
+    )
+    return m
+end
+
+function _capital_cost_terms(m)
+    container = PSIN.get_optimization_container(m)
+    return (
+        container=container,
+        expression=PSIN.get_expression(
+            container,
+            CapitalCostExpression(),
+            PIECEWISE_THERMAL_TYPE,
+            "ContinuousInvestment",
+        ),
+        build=PSIN.get_variable(
+            container,
+            BuildCapacity(),
+            PIECEWISE_THERMAL_TYPE,
+            "ContinuousInvestment",
+        ),
+    )
+end
+
+@testset "Piecewise capital costs" begin
+    interconnection = 1000.0
+    linear = _capital_cost_model(PSIP.CapitalCost(LinearCurve(4.0e5), interconnection))
+    @test build!(linear; output_dir=mktempdir(; cleanup=true)) == IOM.ModelBuildStatus.BUILT
+    reference = _capital_cost_terms(linear)
+    per_dollar = [
+        JuMP.coefficient(
+            reference.expression[PIECEWISE_NAME, t],
+            reference.build[PIECEWISE_NAME, t],
+        ) / (4.0e5 + interconnection) for t in 1:2
+    ]
+
+    m = _capital_cost_model(
+        PSIP.CapitalCost(
+            PiecewiseIncrementalCurve(0.0, [0.0, 100.0, 300.0], [4.0e5, 9.0e5]),
+            interconnection,
+        ),
+    )
+    @test build!(m; output_dir=mktempdir(; cleanup=true)) == IOM.ModelBuildStatus.BUILT
+    o = _capital_cost_terms(m)
+    meta = "ContinuousInvestment_BuildCapacity"
+    blocks = PSIN.get_variable(
+        o.container,
+        CapitalCostBlockVariable(),
+        PIECEWISE_THERMAL_TYPE,
+        meta,
+    )
+    build_link = PSIN.get_constraint(
+        o.container,
+        PSIN.CapitalCostBlockBuildConstraint(),
+        PIECEWISE_THERMAL_TYPE,
+        meta,
+    )
+    limit = PSIN.get_constraint(
+        o.container,
+        PSIN.CapitalCostBlockLimitConstraint(),
+        PIECEWISE_THERMAL_TYPE,
+        meta,
+    )
+    for t in 1:2
+        @test JuMP.coefficient(
+            o.expression[PIECEWISE_NAME, t],
+            o.build[PIECEWISE_NAME, t],
+        ) == 0.0
+        @test JuMP.normalized_coefficient(
+            build_link[PIECEWISE_NAME, t],
+            o.build[PIECEWISE_NAME, t],
+        ) == 1.0
+        for (k, slope) in enumerate((4.0e5, 9.0e5))
+            @test JuMP.normalized_coefficient(
+                build_link[PIECEWISE_NAME, t],
+                blocks["$(PIECEWISE_NAME)__block$(k)", t],
+            ) == -1.0
+            @test JuMP.coefficient(
+                o.expression[PIECEWISE_NAME, t],
+                blocks["$(PIECEWISE_NAME)__block$(k)", t],
+            ) ≈ per_dollar[t] * (slope + interconnection)
+        end
+    end
+    for (k, width) in enumerate((100.0, 200.0))
+        @test JuMP.normalized_rhs(limit["$(PIECEWISE_NAME)__block$(k)"]) == width
+        for t in 1:2
+            @test JuMP.normalized_coefficient(
+                limit["$(PIECEWISE_NAME)__block$(k)"],
+                blocks["$(PIECEWISE_NAME)__block$(k)", t],
+            ) == 1.0
+        end
+    end
+    @test solve!(m) == PSIN.RunStatus.SUCCESSFULLY_FINALIZED
+end
+
+@testset "Unsupported capital costs fail at build" begin
+    for (capital_costs, message) in (
+        (PSIP.CapitalCost(LinearCurve(4.0e5, 100.0), 0.0), "has a constant term"),
+        (
+            PSIP.CapitalCost(
+                PiecewiseIncrementalCurve(0.0, [0.0, 100.0, 300.0], [9.0e5, 4.0e5]),
+                0.0,
+            ),
+            "has decreasing slopes",
+        ),
+        (
+            PSIP.CapitalCost(QuadraticCurve(1.0, 4.0e5, 0.0), 0.0),
+            "Capital cost curves of type",
+        ),
+    )
+        @test occursin(message, build_expecting_failure(_capital_cost_model(capital_costs)))
+    end
+end

@@ -98,6 +98,7 @@ export DemandBacklogVariable
 export BuildEnergyCapacity
 export BuildPowerCapacity
 export BuildChargeCapacity
+export CapitalCostBlockVariable
 export BuildSupplyCapacity
 export BuildInverterCapacity
 export ActivePowerVariable

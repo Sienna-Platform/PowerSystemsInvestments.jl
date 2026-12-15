@@ -22,6 +22,10 @@ struct CumulativeInverterCapacityLimit <: CumulativeInvestmentLimitConstraint en
 
 struct StorageDurationLowerBoundConstraint <: ConstraintType end
 
+struct CapitalCostBlockBuildConstraint <: ConstraintType end
+
+struct CapitalCostBlockLimitConstraint <: ConstraintType end
+
 struct StorageDurationUpperBoundConstraint <: ConstraintType end
 
 ### Operations Constraints ###

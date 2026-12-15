@@ -27,6 +27,11 @@ Charge capacity built for a storage technology with asymmetric investment
 struct BuildChargeCapacity <: BuildInvestmentVariableType end
 
 """
+Capacity built in one block of a piecewise capital cost (MW, or MWh for storage energy)
+"""
+struct CapitalCostBlockVariable <: InvestmentVariableType end
+
+"""
 Capacity of the supply technology of a co-located technology
 """
 struct BuildSupplyCapacity <: BuildInvestmentVariableType end

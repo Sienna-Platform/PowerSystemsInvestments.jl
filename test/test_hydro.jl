@@ -659,6 +659,29 @@ end
         ReservoirDispatch,
     )
     @test occursin("reservoir has a charge capital cost", build_expecting_failure(m))
+
+    m = _hydro_test_model(
+        _pumped_portfolio(;
+            capital_costs=PSIP.StorageCapitalCost(;
+                charge_capital_cost=PSY.LinearCurve(3.0e5),
+                discharge_capital_cost=PSY.PiecewiseIncrementalCurve(
+                    0.0,
+                    [0.0, 100.0, 200.0],
+                    [1.0e6, 2.0e6],
+                ),
+                energy_capital_cost=PSY.LinearCurve(2.0e4),
+                interconnection_cost=0.0,
+            ),
+        ),
+        HYDRO_DAYS,
+        PUMPED_TYPE,
+        "pumped",
+        CyclicalStorageDispatch,
+    )
+    @test occursin(
+        "needs linear turbine and pump capital costs",
+        build_expecting_failure(m),
+    )
 end
 
 @testset "Hydro in more than one region" begin

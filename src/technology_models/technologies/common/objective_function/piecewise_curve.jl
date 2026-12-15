@@ -476,3 +476,139 @@ _add_fuel_consumption!(
     fuel_curve::PSY.FuelCurve,
     ::String,
 ) = throw_unsupported_curve(fuel_curve)
+
+function _check_capital_cost_curve(technology::PSIP.Technology, curve::PiecewiseValueCurve)
+    data = IS.get_function_data(_incremental_curve(curve))
+    first(IS.get_x_coords(data)) >= 0.0 || throw(
+        IS.DataFormatError(
+            "The piecewise capital cost of $(PSIP.get_name(technology)) has a negative " *
+            "breakpoint",
+        ),
+    )
+    issorted(IS.get_y_coords(data)) || throw(
+        IS.DataFormatError(
+            "The piecewise capital cost of $(PSIP.get_name(technology)) has decreasing " *
+            "slopes; only convex curves are supported",
+        ),
+    )
+    return
+end
+
+_is_piecewise_value_curve(::IS.ValueCurve) = false
+_is_piecewise_value_curve(::PiecewiseValueCurve) = true
+
+_block_name(name::String, k::Int) = "$(name)__block$(k)"
+
+function _capital_cost_blocks(curve::PiecewiseValueCurve)
+    data = IS.get_function_data(_incremental_curve(curve))
+    x = IS.get_x_coords(data)
+    return (widths=diff([0.0; x[2:end]]), slopes=IS.get_y_coords(data))
+end
+
+# Containers for the blocks of the technologies whose capital cost curve is piecewise
+function _add_capital_cost_block_containers!(
+    container::OptimizationContainer,
+    ::U,
+    devices::Vector{D},
+    curves::Vector,
+    tech_model::String,
+) where {U <: InvestmentVariableType, D <: PSIP.Technology}
+    piecewise = [(d, c) for (d, c) in zip(devices, curves) if _is_piecewise_value_curve(c)]
+    isempty(piecewise) && return
+    meta = _segment_meta(tech_model, U)
+    periods = get_investment_time_steps(IOM.get_time_mapping(container))
+    block_count(curve) = length(_capital_cost_blocks(curve).slopes)
+    add_variable_container!(
+        container,
+        CapitalCostBlockVariable(),
+        D,
+        [
+            _block_name(name, k) for (d, c) in piecewise for name in get_variable_names(d)
+            for k in 1:block_count(c)
+        ],
+        periods,
+        meta=meta,
+    )
+    add_constraints_container!(
+        container,
+        CapitalCostBlockBuildConstraint(),
+        D,
+        [name for (d, _) in piecewise for name in get_variable_names(d)],
+        periods,
+        meta=meta,
+    )
+    add_constraints_container!(
+        container,
+        CapitalCostBlockLimitConstraint(),
+        D,
+        [
+            _block_name(PSIP.get_name(d), k) for (d, c) in piecewise for
+            k in 1:block_count(c)
+        ],
+        meta=meta,
+    )
+    return
+end
+
+# A piecewise capital cost is a supply curve: its breakpoints are cumulative MW built over the
+# horizon, from zero, and each block is priced at its slope in USD/MW.
+function _add_cost_to_objective!(
+    container::OptimizationContainer,
+    ::T,
+    technology::D,
+    value_curve::PiecewiseValueCurve,
+    ::U,
+    tech_model::String;
+    interconnection_cost::Float64=0.0,
+) where {
+    T <: InvestmentVariableType,
+    D <: PSIP.Technology,
+    U <: AbstractTechnologyFormulation,
+}
+    _check_capital_cost_curve(technology, value_curve)
+    curve = _capital_cost_blocks(value_curve)
+    meta = _segment_meta(tech_model, T)
+    blocks = get_variable(container, CapitalCostBlockVariable(), D, meta)
+    con_build = get_constraint(container, CapitalCostBlockBuildConstraint(), D, meta)
+    con_limit = get_constraint(container, CapitalCostBlockLimitConstraint(), D, meta)
+    build = get_variable(container, T(), D, tech_model)
+    jump_model = get_jump_model(container)
+    unit_size = get_variable_multiplier(T(), technology, U())
+    factors = _capital_cost_factors(container, T(), technology)
+    multiplier = objective_function_multiplier(T(), U())
+    names = get_variable_names(technology)
+    periods = get_investment_time_steps(IOM.get_time_mapping(container))
+    for name in names, (k, slope) in enumerate(curve.slopes), t in periods
+        block =
+            blocks[_block_name(name, k), t] = JuMP.@variable(
+                jump_model,
+                lower_bound = 0.0,
+                base_name = "CapitalCostBlockVariable_$(D)_{$(_block_name(name, k)), $(t)}"
+            )
+        cost = multiplier * factors[t] * (slope + interconnection_cost) * block
+        add_to_objective_investment_expression!(container, cost)
+        add_to_expression!(
+            container,
+            CapitalCostExpression,
+            cost,
+            technology,
+            name,
+            t,
+            tech_model,
+        )
+    end
+    for name in names, t in periods
+        con_build[name, t] = JuMP.@constraint(
+            jump_model,
+            unit_size * build[name, t] ==
+            sum(blocks[_block_name(name, k), t] for k in eachindex(curve.slopes))
+        )
+    end
+    for (k, width) in enumerate(curve.widths)
+        con_limit[_block_name(PSIP.get_name(technology), k)] = JuMP.@constraint(
+            jump_model,
+            sum(blocks[_block_name(name, k), t] for name in names, t in periods) <= width
+        )
+    end
+    return
+end

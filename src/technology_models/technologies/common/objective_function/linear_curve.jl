@@ -15,16 +15,21 @@ function _add_cost_to_objective!(
     container::OptimizationContainer,
     ::T,
     technology::PSIP.Technology,
-    value_curve::IS.ValueCurve,
+    value_curve::PSY.LinearCurve,
     ::U,
     tech_model::String;
     interconnection_cost::Float64=0.0,
 ) where {T <: VariableType, U <: AbstractTechnologyFormulation}
-    cost_component = PSY.get_function_data(value_curve)
+    iszero(PSY.get_constant_term(value_curve)) || throw(
+        IS.DataFormatError(
+            "The capital cost of $(PSIP.get_name(technology)) has a constant term, which " *
+            "is not supported",
+        ),
+    )
     # Overnight capital and interconnection costs are both in \$/MW, scaled by the capacity
     # that one unit of the variable adds.
     proportional_term =
-        (PSY.get_proportional_term(cost_component) + interconnection_cost) *
+        (PSY.get_proportional_term(value_curve) + interconnection_cost) *
         get_variable_multiplier(T(), technology, U())
     @debug "Cost is assumed to be in natural units: \$/MWh"
     multiplier = objective_function_multiplier(T(), U())
@@ -208,22 +213,54 @@ function _add_cost_to_objective!(
     return
 end
 
+_add_cost_to_objective!(
+    ::OptimizationContainer,
+    ::VariableType,
+    technology::PSIP.Technology,
+    value_curve::IS.ValueCurve,
+    ::AbstractTechnologyFormulation,
+    ::String;
+    interconnection_cost::Float64=0.0,
+) = error(
+    "Capital cost curves of type $(typeof(value_curve)) are not supported for " *
+    "$(PSIP.get_name(technology)); use a LinearCurve, PiecewisePointCurve, " *
+    "PiecewiseIncrementalCurve or PiecewiseAverageCurve.",
+)
+
 function _add_linearcurve_cost!(
     container::OptimizationContainer,
     ::T,
     technology::PSIP.Technology,
-    cost::IS.ValueCurve,
+    ::IS.ValueCurve,
     proportional_term::Float64,
     tech_model::String,
 ) where {T <: InvestmentVariableType}
+    factors = _capital_cost_factors(container, T(), technology)
+    for t in get_investment_time_steps(IOM.get_time_mapping(container))
+        _add_linearcurve_variable_term_to_model!(
+            container,
+            T(),
+            CapitalCostExpression(),
+            technology,
+            proportional_term * factors[t],
+            t,
+            tech_model,
+        )
+    end
+    return
+end
+
+# Present value in the base year of one dollar of overnight cost per unit built in each
+# investment period: amortized, scaled by the capex time series and discounted
+function _capital_cost_factors(
+    container::OptimizationContainer,
+    ::T,
+    technology::PSIP.Technology,
+) where {T <: InvestmentVariableType}
     time_mapping = IOM.get_time_mapping(container)
     base_year = get_base_year(time_mapping)
-    amortized_proportional_term, discount_factor =
-        amortize_overnight_term_to_base_year_dollars(
-            technology,
-            proportional_term,
-            base_year,
-        )
+    amortized, discount_factor =
+        amortize_overnight_term_to_base_year_dollars(technology, 1.0, base_year)
     inv_tuples = get_investment_time_stamps(time_mapping)
     # Capital cost multiplier at the first year of each investment period, 1.0 without the
     # capex time series
@@ -233,11 +270,8 @@ function _add_linearcurve_cost!(
         data = IS.get_data(IS.get_time_series(IS.SingleTimeSeries, technology, capex_name))
         capex = Dict(zip(Dates.year.(TimeSeries.timestamp(data)), TimeSeries.values(data)))
     end
-
-    for t in get_investment_time_steps(time_mapping)
-        inv_date = inv_tuples[t]
-        year = Dates.value.(Dates.Year.(inv_date[1]))
-        future_to_present_value = discount_factor^(year - base_year)
+    return map(get_investment_time_steps(time_mapping)) do t
+        year = Dates.value(Dates.Year(first(inv_tuples[t])))
         multiplier = if isempty(capex)
             1.0
         else
@@ -251,19 +285,8 @@ function _add_linearcurve_cost!(
                 )
             end
         end
-        npv_proportional_term =
-            amortized_proportional_term * multiplier * future_to_present_value
-        _add_linearcurve_variable_term_to_model!(
-            container,
-            T(),
-            CapitalCostExpression(),
-            technology,
-            npv_proportional_term,
-            t,
-            tech_model,
-        )
+        return amortized * multiplier * discount_factor^(year - base_year)
     end
-    return
 end
 
 # Annual payments on the cumulative capacity of each period become a lump sum at the start

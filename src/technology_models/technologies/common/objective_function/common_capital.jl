@@ -17,6 +17,13 @@ function add_capital_cost!(
     U <: BuildCapacity,
     V <: InvestmentTechnologyFormulation,
 }
+    _add_capital_cost_block_containers!(
+        container,
+        U(),
+        devices,
+        [PSIP.get_capital_cost(PSIP.get_capital_costs(d), u"NU") for d in devices],
+        tech_model,
+    )
     for d in devices
         capital_costs = PSIP.get_capital_costs(d)
         value_curve = PSIP.get_capital_cost(capital_costs, u"NU")
@@ -125,6 +132,13 @@ function add_capital_cost!(
     U <: Union{BuildEnergyCapacity, BuildChargeCapacity},
     V <: InvestmentTechnologyFormulation,
 }
+    _add_capital_cost_block_containers!(
+        container,
+        U(),
+        devices,
+        [_storage_capital_cost(PSIP.get_capital_costs(d), U()) for d in devices],
+        tech_model,
+    )
     for d in devices
         value_curve = _storage_capital_cost(PSIP.get_capital_costs(d), U())
         _add_cost_to_objective!(container, U(), d, value_curve, V(), tech_model)
@@ -172,6 +186,13 @@ function add_capital_cost!(
     U <: BuildPowerCapacity,
     V <: InvestmentTechnologyFormulation,
 }
+    _add_capital_cost_block_containers!(
+        container,
+        U(),
+        devices,
+        [_discharge_capital_cost(d, PSIP.get_capital_costs(d), V()) for d in devices],
+        tech_model,
+    )
     for d in devices
         storage_capital_costs = PSIP.get_capital_costs(d)
         value_curve = _discharge_capital_cost(d, storage_capital_costs, V())
@@ -204,6 +225,13 @@ function add_capital_cost!(
     U <: BuildInvestmentVariableType,
     V <: InvestmentTechnologyFormulation,
 }
+    _add_capital_cost_block_containers!(
+        container,
+        U(),
+        devices,
+        [first(get_capital_cost_data(d, U())) for d in devices],
+        tech_model,
+    )
     for d in devices
         value_curve, interconnection_cost = get_capital_cost_data(d, U())
         _add_cost_to_objective!(
