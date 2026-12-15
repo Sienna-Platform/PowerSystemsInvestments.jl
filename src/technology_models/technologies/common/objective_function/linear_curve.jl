@@ -251,7 +251,8 @@ function _add_linearcurve_cost!(
 end
 
 # Present value in the base year of one dollar of overnight cost per unit built in each
-# investment period: amortized, scaled by the capex time series and discounted
+# investment period: amortized over its years in service within the horizon, scaled by the
+# capex time series and discounted
 function _capital_cost_factors(
     container::OptimizationContainer,
     ::T,
@@ -259,8 +260,6 @@ function _capital_cost_factors(
 ) where {T <: InvestmentVariableType}
     time_mapping = IOM.get_time_mapping(container)
     base_year = get_base_year(time_mapping)
-    amortized, discount_factor =
-        amortize_overnight_term_to_base_year_dollars(technology, 1.0, base_year)
     inv_tuples = get_investment_time_stamps(time_mapping)
     # Capital cost multiplier at the first year of each investment period, 1.0 without the
     # capex time series
@@ -285,6 +284,12 @@ function _capital_cost_factors(
                 )
             end
         end
+        amortized, discount_factor = amortize_overnight_term_to_base_year_dollars(
+            technology,
+            1.0,
+            base_year,
+            _years_in_service(time_mapping, technology, t),
+        )
         return amortized * multiplier * discount_factor^(year - base_year)
     end
 end

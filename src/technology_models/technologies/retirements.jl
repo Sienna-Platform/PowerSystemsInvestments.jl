@@ -400,7 +400,7 @@ end
 
 function _limit_replacement_builds!(
     container::OptimizationContainer,
-    ::Type{D},
+    technology::D,
     meta::String,
     name::String,
     period::Int,
@@ -417,7 +417,10 @@ function _limit_replacement_builds!(
     end
 
     additions = get_expression(container, CapacityAdditions(), D, meta)
-    builds = sum(additions[name, p] for p in 1:period)
+    builds = sum(
+        additions[name, p] for
+        p in _in_service_periods(IOM.get_time_mapping(container), technology, period)
+    )
     original = capacity_without_endogenous_retirement - builds
     JuMP.drop_zeros!(original)
     # MW converted before the planned retirement year still count toward the source maximum.

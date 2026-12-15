@@ -70,10 +70,11 @@ _curve_slope(vc) = PSY.get_proportional_term(PSY.get_function_data(vc))
 
 # Annuity of the overnight cost over 30 years at WACC 0.6·0.04·(1 − 0.21) + 0.4·0.10 unless
 # given, discounted at 7% to 2025; `multipliers` are the 2030 and 2035 "inv_capex" values
+# Builds in 2030 and 2035 pay 10 and 5 of their 30 payments within the 2030-2039 horizon
 function _hand_capital_coefficients(proportional_term, multipliers; wacc=0.05896)
     recovery = iszero(wacc) ? 1 / 30 : wacc / (1 - (1 + wacc)^-30)
-    annualized = recovery * (1 - 1.07^-30) / 0.07
-    return proportional_term * annualized .* multipliers .* [1.07^-5, 1.07^-10]
+    annualized = [recovery * (1 - 1.07^-n) / 0.07 for n in (10, 5)]
+    return proportional_term .* annualized .* multipliers .* [1.07^-5, 1.07^-10]
 end
 
 # 2035 capex multipliers of the test data
@@ -302,7 +303,7 @@ const EXPENSIVE_THERMAL_CAPEX = [1.0, 3664.307 / 3823.56]
         )
         @test slope == 6937.377e3
         @test coef ≈ _hand_capital_coefficients(slope, CHEAP_THERMAL_CAPEX)
-        @test coef ≈ [4.40955631e6, 3.11308409e6] rtol = 1e-8
+        @test coef ≈ [2.49583169e6, 1.02862576e6] rtol = 1e-8
 
         interconnection = 1234.5
         PSIP.set_capital_costs!(

@@ -126,10 +126,13 @@ function add_expression!(
         init_cap = PSIP.get_existing_capacity_mw(portfolio, d)
         check_multi_region_technology(d, init_cap)
         for name in get_variable_names(d)
-            running = JuMP.AffExpr(init_cap)
             for t in time_steps
-                JuMP.add_to_expression!(running, additions[name, t])
-                expression[name, t] = copy(running)
+                expression[name, t] = JuMP.@expression(
+                    get_jump_model(container),
+                    init_cap + sum(
+                        additions[name, p] for p in _in_service_periods(time_mapping, d, t)
+                    )
+                )
             end
         end
     end
@@ -1041,7 +1044,7 @@ function add_constraints!(
             if haskey(endogenous_retirement, t) && isfinite(limits.max)
                 _limit_replacement_builds!(
                     container,
-                    D,
+                    d,
                     tech_model,
                     name,
                     t,

@@ -176,7 +176,8 @@ end
     )
     @test solve!(mip) == PSIN.RunStatus.SUCCESSFULLY_FINALIZED
     duals = read_dual(mip, ESR_KEY)
-    @test only(duals.value[duals.time_index .== 1]) > 0.0
+    # Integer thermal builds leave the requirement slack, so its dual is zero
+    @test only(duals.value[duals.time_index .== 1]) == 0.0
     container = PSIN.get_optimization_container(mip)
     @test !PSIN.is_milp(container)
     PSIN.unfix_discrete_variables!(container)

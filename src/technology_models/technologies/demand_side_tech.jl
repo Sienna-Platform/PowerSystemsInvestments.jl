@@ -48,7 +48,8 @@ function add_expression!(
     V <: InvestmentTechnologyFormulation,
 } where {D <: PSIP.DemandSideTechnology}
     IS.@assert_op length(devices) > 0
-    time_steps = get_investment_time_steps(IOM.get_time_mapping(container))
+    time_mapping = IOM.get_time_mapping(container)
+    time_steps = get_investment_time_steps(time_mapping)
     tech_model = string(V)
     build = get_variable(container, BuildCapacity(), D, tech_model)
     expression = add_expression_container!(
@@ -62,10 +63,15 @@ function add_expression!(
     for d in devices
         name = PSIP.get_name(d)
         unit_size = get_unit_size(BuildCapacity(), d, V())
-        running = JuMP.AffExpr(PSIP.get_existing_capacity_mw(portfolio, d))
+        init_cap = PSIP.get_existing_capacity_mw(portfolio, d)
         for t in time_steps
-            JuMP.add_to_expression!(running, unit_size, build[name, t])
-            expression[name, t] = copy(running)
+            expression[name, t] = JuMP.@expression(
+                get_jump_model(container),
+                init_cap + sum(
+                    unit_size * build[name, p] for
+                    p in _in_service_periods(time_mapping, d, t)
+                )
+            )
         end
     end
     return
