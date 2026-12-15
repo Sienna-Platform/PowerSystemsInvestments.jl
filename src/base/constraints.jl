@@ -14,6 +14,8 @@ struct CumulativePowerCapacityLimit <: CumulativeInvestmentLimitConstraint end
 
 struct CumulativeEnergyCapacityLimit <: CumulativeInvestmentLimitConstraint end
 
+struct CumulativeChargeCapacityLimit <: CumulativeInvestmentLimitConstraint end
+
 struct CumulativeSupplyCapacityLimit <: CumulativeInvestmentLimitConstraint end
 
 struct CumulativeInverterCapacityLimit <: CumulativeInvestmentLimitConstraint end

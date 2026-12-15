@@ -1529,6 +1529,132 @@ end
     end
 end
 
+@testset "Storage technology with asymmetric investment" begin
+    storage_type = PSIP.StorageTechnology{EnergyReservoirStorage}
+    charge_cost = 50_000.0
+    for (formulation, charge_unit, energy_unit) in (
+        (ContinuousAsymmetricInvestment, 1.0, 1.0),
+        (IntegerAsymmetricInvestment, 5.0, 10.0),
+    )
+        p_5bus, op_days = test_2_zone_portfolio()
+        storage = PSIP.get_technology(storage_type, p_5bus, "test_storage")
+        costs = PSIP.get_capital_costs(storage)
+        PSIP.set_capital_costs!(
+            storage,
+            PSIP.StorageCapitalCost(;
+                charge_capital_cost=LinearCurve(charge_cost),
+                discharge_capital_cost=PSIP.get_discharge_capital_cost(costs, u"NU"),
+                energy_capital_cost=PSIP.get_energy_capital_cost(costs, u"NU"),
+                interconnection_cost=0.0,
+            ),
+        )
+        PSIP.set_capacity_limits_charge!(storage, (min=0.0u"MW", max=150.0u"MW"))
+        PSIP.set_unit_size_charge!(storage, 5.0u"MW")
+        template = InvestmentModelTemplate(
+            DiscountedCashFlow(
+                Year(2025),
+                [
+                    (Date(Month(1), Year(2030)), Date(Month(12), Year(2034))),
+                    (Date(Month(1), Year(2035)), Date(Month(12), Year(2039))),
+                ],
+            ),
+            OperationalRepresentativeDays(op_days, [365, 365]),
+            RepresentativePeriods(Vector{Vector{Dates}}()),
+            TransportModel(SingleRegionBalanceModel),
+        )
+        set_technology_model!(
+            template,
+            ["demand1"],
+            PSIP.ProjectedDemand{PSY.PowerLoad},
+            StaticLoadInvestment,
+            BasicDispatch,
+            BasicDispatchFeasibility,
+        )
+        set_technology_model!(
+            template,
+            ["cheap_thermal"],
+            PSIP.SupplyTechnology{PSY.ThermalStandard},
+            ContinuousInvestment,
+            BasicDispatch,
+            BasicDispatchFeasibility,
+        )
+        set_technology_model!(
+            template,
+            ["test_storage"],
+            storage_type,
+            formulation,
+            CyclicalStorageDispatch,
+            BasicDispatchFeasibility,
+        )
+        m = DecisionModel{SingleInstanceSolve}(
+            template,
+            p_5bus;
+            optimizer=HiGHS.Optimizer,
+            system_to_file=false,
+            store_variable_names=true,
+        )
+        @test build!(m; output_dir=mktempdir(; cleanup=true)) == IOM.ModelBuildStatus.BUILT
+
+        container = PSIN.get_optimization_container(m)
+        meta = string(formulation)
+        variable(variable_type, variable_meta=meta) =
+            PSIN.get_variable(container, variable_type, storage_type, variable_meta)
+        build_charge = variable(BuildChargeCapacity())
+        build_power = variable(BuildPowerCapacity())
+        build_energy = variable(BuildEnergyCapacity())
+        @test JuMP.is_integer(build_charge["test_storage", 1]) ==
+              (formulation == IntegerAsymmetricInvestment)
+        charge_capacity =
+            PSIN.get_expression(container, CumulativeChargeCapacity(), storage_type, meta)
+        @test JuMP.coefficient(
+            charge_capacity["test_storage", 2],
+            build_charge["test_storage", 1],
+        ) == charge_unit
+        @test JuMP.coefficient(
+            charge_capacity["test_storage", 2],
+            build_power["test_storage", 1],
+        ) == 0.0
+
+        constraint(constraint_type, constraint_meta) =
+            PSIN.get_constraint(container, constraint_type(), storage_type, constraint_meta)
+        charge_limit = constraint(
+            PSIN.InputActivePowerVariableLimitsConstraint,
+            "CyclicalStorageDispatch",
+        )
+        discharge_limit = constraint(
+            PSIN.OutputActivePowerVariableLimitsConstraint,
+            "CyclicalStorageDispatch",
+        )
+        @test JuMP.normalized_coefficient(
+            charge_limit["test_storage", 1],
+            build_charge["test_storage", 1],
+        ) == -charge_unit
+        @test JuMP.normalized_coefficient(
+            charge_limit["test_storage", 1],
+            build_power["test_storage", 1],
+        ) == 0.0
+        @test JuMP.normalized_coefficient(
+            discharge_limit["test_storage", 1],
+            build_charge["test_storage", 1],
+        ) == 0.0
+        charge_capacity_limit = constraint(PSIN.CumulativeChargeCapacityLimit, meta)
+        @test JuMP.constraint_object(charge_capacity_limit["test_storage", 1]).set ==
+              MOI.Interval(0.0, 150.0)
+
+        # Charge capacity is priced like energy capacity, with its own capital cost
+        capital_terms = PSIN.get_capital_terms(container.objective_function)
+        energy_cost = PSY.get_proportional_term(
+            PSY.get_function_data(PSIP.get_energy_capital_cost(costs, u"NU")),
+        )
+        for t in 1:2
+            @test JuMP.coefficient(capital_terms, build_charge["test_storage", t]) /
+                  JuMP.coefficient(capital_terms, build_energy["test_storage", t]) ≈
+                  (charge_cost * charge_unit) / (energy_cost * energy_unit)
+        end
+        @test solve!(m) == PSIN.RunStatus.SUCCESSFULLY_FINALIZED
+    end
+end
+
 @testset "Operation costs are discounted from the start of the investment period" begin
     # The first investment period starts in 2028, but its representative day is in 2030.
     # Its annual operation costs are valued at the start of 2028 and discounted from there.

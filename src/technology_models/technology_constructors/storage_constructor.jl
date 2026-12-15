@@ -34,6 +34,40 @@ function construct_technologies!(
     p::PSIP.Portfolio,
     names::Vector{String},
     ::ArgumentConstructStage,
+    ::CapitalCostModel,
+    tech_type::Type{T},
+    tech_formulation::Type{B},
+    transport_model::TransportModel{<:AbstractTransportAggregation},
+    tech_model_vector::Vector{X},
+) where {
+    T <: PSIP.StorageTechnology,
+    B <: Union{ContinuousAsymmetricInvestment, IntegerAsymmetricInvestment},
+    X <: TechnologyModel,
+}
+    devices = [PSIP.get_technology(T, p, n) for n in names]
+
+    add_variable!(container, BuildEnergyCapacity(), devices, B())
+    add_variable!(container, BuildPowerCapacity(), devices, B())
+    add_variable!(container, BuildChargeCapacity(), devices, B())
+
+    add_expression!(container, PowerCapacityAdditions(), devices, B())
+    add_expression!(container, EnergyCapacityAdditions(), devices, B())
+    add_expression!(container, ChargeCapacityAdditions(), devices, B())
+
+    add_expression!(container, p, CumulativePowerCapacity(), devices, B())
+    add_expression!(container, p, CumulativeEnergyCapacity(), devices, B())
+    add_expression!(container, p, CumulativeChargeCapacity(), devices, B())
+
+    add_expression!(container, CapitalCostExpression(), devices, B())
+    add_expression!(container, FixedOperationModelCost(), devices, B())
+    return
+end
+
+function construct_technologies!(
+    container::OptimizationContainer,
+    p::PSIP.Portfolio,
+    names::Vector{String},
+    ::ArgumentConstructStage,
     model::OperationCostModel,
     tech_type::Type{T},
     tech_formulation::Type{C},
@@ -123,6 +157,54 @@ function construct_technologies!(
         container,
         CumulativeEnergyCapacityLimit(),
         CumulativeEnergyCapacity(),
+        devices,
+        B(),
+    )
+
+    add_constraints!(container, StorageDurationLowerBoundConstraint(), devices, B())
+    add_constraints!(container, StorageDurationUpperBoundConstraint(), devices, B())
+    return
+end
+
+function construct_technologies!(
+    container::OptimizationContainer,
+    p::PSIP.Portfolio,
+    names::Vector{String},
+    ::ModelConstructStage,
+    ::CapitalCostModel,
+    tech_type::Type{T},
+    tech_formulation::Type{B},
+    transport_model::TransportModel{<:AbstractTransportAggregation},
+    tech_model_vector::Vector{X},
+) where {
+    T <: PSIP.StorageTechnology,
+    B <: Union{ContinuousAsymmetricInvestment, IntegerAsymmetricInvestment},
+    X <: TechnologyModel,
+}
+    devices = [PSIP.get_technology(T, p, n) for n in names]
+
+    objective_function!(container, devices, B())
+
+    add_constraints!(
+        container,
+        CumulativePowerCapacityLimit(),
+        CumulativePowerCapacity(),
+        devices,
+        B(),
+    )
+
+    add_constraints!(
+        container,
+        CumulativeEnergyCapacityLimit(),
+        CumulativeEnergyCapacity(),
+        devices,
+        B(),
+    )
+
+    add_constraints!(
+        container,
+        CumulativeChargeCapacityLimit(),
+        CumulativeChargeCapacity(),
         devices,
         B(),
     )

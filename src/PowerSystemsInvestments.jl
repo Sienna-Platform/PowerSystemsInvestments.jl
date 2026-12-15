@@ -31,6 +31,8 @@ export ContinuousInvestment
 export RetrofitInvestment
 export IntegerInvestment
 export BinaryInvestment
+export ContinuousAsymmetricInvestment
+export IntegerAsymmetricInvestment
 
 ### Operation Formulations ###
 export BasicDispatch
@@ -95,6 +97,7 @@ export DemandRecoveredVariable
 export DemandBacklogVariable
 export BuildEnergyCapacity
 export BuildPowerCapacity
+export BuildChargeCapacity
 export BuildSupplyCapacity
 export BuildInverterCapacity
 export ActivePowerVariable
@@ -122,11 +125,13 @@ export BranchFlow
 export CapacityAdditions
 export PowerCapacityAdditions
 export EnergyCapacityAdditions
+export ChargeCapacityAdditions
 export CumulativeCapacity
 export RetrofitCapacity
 export EndogenousRetirementCapacity
 export CumulativePowerCapacity
 export CumulativeEnergyCapacity
+export CumulativeChargeCapacity
 export CumulativeSupplyCapacity
 export CumulativeInverterCapacity
 export CapitalCostExpression

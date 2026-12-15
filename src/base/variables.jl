@@ -22,6 +22,11 @@ Total installed capacity for a technology
 struct BuildEnergyCapacity <: BuildInvestmentVariableType end
 
 """
+Charge capacity built for a storage technology with asymmetric investment
+"""
+struct BuildChargeCapacity <: BuildInvestmentVariableType end
+
+"""
 Capacity of the supply technology of a co-located technology
 """
 struct BuildSupplyCapacity <: BuildInvestmentVariableType end
