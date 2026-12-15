@@ -28,7 +28,7 @@ _build_variable(::ChargeCapacityAdditions) = BuildChargeCapacity()
 _capacity_additions(::CumulativePowerCapacity) = PowerCapacityAdditions()
 _capacity_additions(::CumulativeChargeCapacity) = ChargeCapacityAdditions()
 _existing_capacity(p::PSIP.Portfolio, d::PSIP.StorageTechnology, ::CumulativePowerCapacity) = PSIP.get_existing_capacity_mw(p, d)
-_existing_capacity(p::PSIP.Portfolio, d::PSIP.StorageTechnology, ::CumulativeChargeCapacity) = PSIP.get_existing_charge_capacity_mw(p, d)
+_existing_capacity(p::PSIP.Portfolio, d::Union{PSIP.StorageTechnology, PSIP.HydroTechnology{PSY.HydroPumpTurbine}}, ::CumulativeChargeCapacity) = PSIP.get_existing_charge_capacity_mw(p, d)
 
 # Capacity that limits charging and discharging
 _power_limit_capacity(::Union{OutputActivePowerVariableLimitsConstraint, InputActivePowerVariableLimitsConstraint}, ::InvestmentTechnologyFormulation) = CumulativePowerCapacity()
@@ -141,7 +141,7 @@ function add_expression!(
     T <: Union{CumulativePowerCapacity, CumulativeChargeCapacity},
     U <: Vector{D},
     V <: InvestmentTechnologyFormulation,
-} where {D <: PSIP.StorageTechnology}
+} where {D <: Union{PSIP.StorageTechnology, PSIP.HydroTechnology{PSY.HydroPumpTurbine}}}
     IS.@assert_op length(devices) > 0
     time_mapping = IOM.get_time_mapping(container)
     time_steps = get_investment_time_steps(time_mapping)

@@ -120,6 +120,7 @@ function _hydro_test_model(
     technology_type,
     name,
     formulation;
+    investment=ContinuousInvestment,
     feasibility_days=Vector{DateTime}[],
     weights=fill(365.0, length(days)),
     period_sequences=Vector{Int}[],
@@ -151,7 +152,7 @@ function _hydro_test_model(
         template,
         [name],
         technology_type,
-        ContinuousInvestment,
+        investment,
         formulation,
         BasicDispatchFeasibility,
     )
@@ -348,6 +349,7 @@ function _pumped_portfolio(;
 end
 
 function _pumped_model(;
+    investment=ContinuousInvestment,
     operation_formulation=CyclicalStorageDispatch,
     period_sequences=Vector{Int}[],
     requirement_models=[],
@@ -359,21 +361,22 @@ function _pumped_model(;
         PUMPED_TYPE,
         "pumped",
         operation_formulation;
+        investment=investment,
         period_sequences=period_sequences,
         requirement_models=requirement_models,
     )
     return _build_hydro_model(m)
 end
 
-function _pumped_objects(m, meta=PUMPED_META)
+function _pumped_objects(m, meta=PUMPED_META; investment="ContinuousInvestment")
     container = PSIN.get_optimization_container(m)
     variable(variable_type, meta) =
         PSIN.get_variable(container, variable_type, PUMPED_TYPE, meta)
     return (
         container=container,
         technology_type=PUMPED_TYPE,
-        build_power=variable(BuildPowerCapacity(), "ContinuousInvestment"),
-        build_energy=variable(BuildEnergyCapacity(), "ContinuousInvestment"),
+        build_power=variable(BuildPowerCapacity(), investment),
+        build_energy=variable(BuildEnergyCapacity(), investment),
         pump=variable(ActiveInPowerVariable(), meta),
         turbine=variable(ActiveOutPowerVariable(), meta),
         reservoir=variable(StateOfChargeVariable(), meta),
@@ -462,6 +465,8 @@ end
         (PUMPED_TYPE, ContinuousInvestment, ChronologicalStorageDispatch),
         (PUMPED_TYPE, ContinuousInvestment, BasicDispatch),
         (PUMPED_TYPE, IntegerInvestment, CyclicalStorageDispatch),
+        (PUMPED_TYPE, IntegerAsymmetricInvestment, CyclicalStorageDispatch),
+        (RESERVOIR_TYPE, ContinuousAsymmetricInvestment, ReservoirDispatch),
         (RESERVOIR_TYPE, ContinuousInvestment, BasicDispatch),
         (RESERVOIR_TYPE, ContinuousInvestment, CyclicalStorageDispatch),
         (RESERVOIR_TYPE, IntegerInvestment, ReservoirDispatch),
@@ -814,6 +819,58 @@ end
     with_pump =
         _pumped_cost_coefficients(storage_costs(; charge=3.0e5, interconnection=1000.0))
     @test with_pump.power - fixed_om ≈ per_dollar * (cost + PUMPED_RATIO * 3.0e5 + 1000.0)
+end
+
+@testset "Pumped hydro with a separately sized pump" begin
+    investment = "ContinuousAsymmetricInvestment"
+    discharge_cost, charge_cost = 1.0e6, 3.0e5
+    m = _pumped_model(;
+        investment=ContinuousAsymmetricInvestment,
+        capital_costs=PSIP.StorageCapitalCost(;
+            charge_capital_cost=PSY.LinearCurve(charge_cost),
+            discharge_capital_cost=PSY.LinearCurve(discharge_cost),
+            energy_capital_cost=PSY.LinearCurve(2.0e4),
+            interconnection_cost=0.0,
+        ),
+    )
+    o = _pumped_objects(m; investment=investment)
+    build_charge =
+        PSIN.get_variable(o.container, BuildChargeCapacity(), PUMPED_TYPE, investment)
+
+    pump_limit =
+        _hydro_constraint(o, PSIN.InputActivePowerVariableLimitsConstraint, PUMPED_META)
+    turbine_limit =
+        _hydro_constraint(o, PSIN.OutputActivePowerVariableLimitsConstraint, PUMPED_META)
+    for t in (1, 30)
+        period = t <= 24 ? 1 : 2
+        @test JuMP.normalized_coefficient(
+            pump_limit["pumped", t],
+            build_charge["pumped", period],
+        ) ≈ -HYDRO_AVAILABILITY
+        @test JuMP.normalized_coefficient(
+            pump_limit["pumped", t],
+            o.build_power["pumped", period],
+        ) == 0.0
+        @test JuMP.normalized_coefficient(
+            turbine_limit["pumped", t],
+            o.build_power["pumped", period],
+        ) ≈ -HYDRO_AVAILABILITY
+    end
+
+    fixed = _pumped_objects(
+        _pumped_model(;
+            investment=ContinuousAsymmetricInvestment,
+            capital_costs=PSIP.CapitalCost(PSY.LinearCurve(0.0), 0.0),
+        );
+        investment=investment,
+    )
+    factors = _cost_factors(o.container)
+    @test _objective_coefficient(o, o.build_power["pumped", 1]) -
+          _objective_coefficient(fixed, fixed.build_power["pumped", 1]) ≈
+          factors.capital * discharge_cost
+    @test _objective_coefficient(o, build_charge["pumped", 1]) ≈
+          factors.capital * charge_cost
+    @test solve!(m) == PSIN.RunStatus.SUCCESSFULLY_FINALIZED
 end
 
 @testset "Pumped hydro in requirements" begin
