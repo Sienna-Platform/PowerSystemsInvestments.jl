@@ -38,6 +38,13 @@ function construct_technologies!(
     foreach(check_end_use, devices)
 
     add_variable!(container, ActiveInPowerVariable(), devices, C())
+    add_variable!(
+        container,
+        PiecewiseCostSegmentVariable(),
+        ActiveInPowerVariable(),
+        devices,
+        C(),
+    )
 
     add_to_expression!(
         container,
@@ -122,6 +129,24 @@ function construct_technologies!(
     devices = [PSIP.get_technology(T, p, n) for n in names]
 
     objective_function!(container, devices, C())
+
+    add_constraints!(
+        container,
+        PiecewiseCostOutputConstraint(),
+        ActiveInPowerVariable(),
+        devices,
+        C(),
+        tech_model_vector,
+    )
+
+    add_constraints!(
+        container,
+        PiecewiseCostSegmentLimitConstraint(),
+        ActiveInPowerVariable(),
+        devices,
+        C(),
+        tech_model_vector,
+    )
 
     add_constraints!(
         container,

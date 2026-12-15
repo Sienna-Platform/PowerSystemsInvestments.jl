@@ -82,6 +82,9 @@ struct MinimumDownTimeConstraint <: OperationVariableLimitsConstraintType end
 
 struct RampRateConstraint <: OperationVariableLimitsConstraintType end
 
+struct PiecewiseCostOutputConstraint <: ConstraintType end
+struct PiecewiseCostSegmentLimitConstraint <: OperationVariableLimitsConstraintType end
+
 struct CommittedCapacityTrackingConstraint <: OperationVariableLimitsConstraintType end
 
 struct DemandBacklogConstraint <: ConstraintType end

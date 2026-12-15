@@ -108,6 +108,7 @@ export ActivePowerDischargeVariable
 export ActivePowerSupplyVariable
 export StateOfChargeVariable
 export WaterSpillageVariable
+export PiecewiseCostSegmentVariable
 export InterPeriodStateOfChargeVariable
 export IntraPeriodMaxStateOfChargeVariable
 export IntraPeriodMinStateOfChargeVariable
@@ -451,5 +452,6 @@ include("requirement_models/hourly_matching.jl")
 include("technology_models/technologies/common/objective_function/common_financial.jl")
 include("technology_models/technologies/common/objective_function/common_capital.jl")
 include("technology_models/technologies/common/objective_function/common_operations.jl")
+include("technology_models/technologies/common/objective_function/piecewise_curve.jl")
 include("technology_models/technologies/common/objective_function/linear_curve.jl")
 end

@@ -68,6 +68,11 @@ Water released from a hydro reservoir without generating, in MW of turbine outpu
 struct WaterSpillageVariable <: OperationsVariableType end
 
 """
+Output in one segment of a piecewise variable cost (MW)
+"""
+struct PiecewiseCostSegmentVariable <: OperationsVariableType end
+
+"""
 Storage level at the start of each run of consecutive periods with the same representative
 period under a linked storage formulation
 """

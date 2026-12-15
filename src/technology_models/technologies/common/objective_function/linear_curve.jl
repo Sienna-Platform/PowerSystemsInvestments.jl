@@ -137,18 +137,7 @@ function _add_variable_cost_to_objective!(
         multiplier * fuel_term,
         tech_model,
     )
-    vom_term = PSY.get_proportional_term(PSY.get_vom_cost(fuel_curve))
-    if !iszero(vom_term)
-        _add_linearcurve_cost!(
-            container,
-            T(),
-            VariableOMCost(),
-            technology,
-            om_cost,
-            multiplier * vom_term,
-            tech_model,
-        )
-    end
+    _add_vom_cost!(container, T(), technology, om_cost, fuel_curve, U(), tech_model)
     return
 end
 
@@ -424,7 +413,7 @@ function _add_commitment_curve_cost_to_objective!(
     ::T,
     technology::PSIP.Technology,
     om_cost::PSY.OperationalCost,
-    fuel_curve::PSY.FuelCurve{PSY.LinearCurve},
+    fuel_curve::PSY.FuelCurve{<:Union{PSY.LinearCurve, PiecewiseValueCurve}},
     ::U,
     tech_model::String,
 ) where {T <: OperationsVariableType, U <: AbstractTechnologyFormulation}
@@ -448,24 +437,30 @@ function _add_commitment_curve_cost_to_objective!(
     ::OperationsVariableType,
     ::PSIP.Technology,
     ::PSY.OperationalCost,
-    ::PSY.CostCurve{PSY.LinearCurve},
+    ::PSY.CostCurve{<:Union{PSY.LinearCurve, PiecewiseValueCurve}},
     ::AbstractTechnologyFormulation,
     ::String,
 )
     return
 end
 
-# The constant term of a cost curve is a cost per hour and MW committed
+# The constant term of a linear cost curve, and the value at the first breakpoint of a
+# piecewise one, are a cost per hour and MW committed
+_no_load(curve::PSY.ProductionVariableCostCurve{PSY.LinearCurve}) =
+    PSY.get_constant_term(PSY.get_value_curve(curve))
+_no_load(curve::PSY.ProductionVariableCostCurve{<:PiecewiseValueCurve}) =
+    _piecewise_segments(curve).initial
+
 function _add_commitment_curve_cost_to_objective!(
     container::OptimizationContainer,
     ::T,
     technology::PSIP.Technology,
     om_cost::PSY.OperationalCost,
-    cost_curve::PSY.CostCurve{PSY.LinearCurve},
+    cost_curve::PSY.CostCurve{<:Union{PSY.LinearCurve, PiecewiseValueCurve}},
     ::U,
     tech_model::String,
 ) where {T <: CommittedCapacityVariable, U <: AbstractTechnologyFormulation}
-    no_load_cost = PSY.get_constant_term(PSY.get_value_curve(cost_curve))
+    no_load_cost = _no_load(cost_curve)
     if !iszero(no_load_cost)
         _add_linearcurve_cost!(
             container,
@@ -490,6 +485,33 @@ get_cost_weight(
     op_ix::Int,
 ) = get_operational_weights(container)[op_ix]
 
+# Present value in the base year of a cost of one dollar per unit of the variable in each step
+# of a representative period
+function _operations_cost_factor(
+    container::OptimizationContainer,
+    technology::PSIP.Technology,
+    variable_type::OperationsVariableType,
+    op_ix::Int,
+)
+    financials = PSIP.get_financial_data(technology)
+    time_mapping = IOM.get_time_mapping(container)
+    base_year = get_base_year(time_mapping)
+    inv_tuple =
+        get_investment_time_stamps(time_mapping)[get_inverse_invest_mapping(time_mapping)[op_ix]]
+    dollars_to_base_year =
+        (
+            1.0 + PSIP.get_inflation_rate(financials)
+        )^(-(PSIP.get_technology_base_year(financials) - base_year))
+    period_factor = investment_period_present_value_factor(
+        PSIP.get_discount_rate(financials),
+        base_year,
+        inv_tuple,
+    )
+    return dollars_to_base_year *
+           period_factor *
+           get_cost_weight(container, variable_type, op_ix)
+end
+
 function _add_linearcurve_cost!(
     container::OptimizationContainer,
     ::T,
@@ -499,27 +521,11 @@ function _add_linearcurve_cost!(
     proportional_term::Float64,
     tech_model::String,
 ) where {T <: OperationsVariableType, S <: OperationsExpressionType}
-    financials = PSIP.get_financial_data(technology)
-    discount_rate = PSIP.get_discount_rate(financials)
-    inflation_rate = PSIP.get_inflation_rate(financials)
-    tech_base_year = PSIP.get_technology_base_year(financials)
     time_mapping = IOM.get_time_mapping(container)
-    base_year = get_base_year(time_mapping)
     consecutive_slices = get_consecutive_slices(time_mapping)
-    inverse_invest_mapping = get_inverse_invest_mapping(time_mapping)
-    investment_time_stamps = get_investment_time_stamps(time_mapping)
-
-    dollars_to_base_year = (1.0 + inflation_rate)^(-(tech_base_year - base_year))
-
     for op_ix in get_operational_indexes(time_mapping)
-        inv_tuple = investment_time_stamps[inverse_invest_mapping[op_ix]]
-        period_factor =
-            investment_period_present_value_factor(discount_rate, base_year, inv_tuple)
         npv_proportional_term =
-            proportional_term *
-            dollars_to_base_year *
-            period_factor *
-            get_cost_weight(container, T(), op_ix)
+            proportional_term * _operations_cost_factor(container, technology, T(), op_ix)
         for t in consecutive_slices[op_ix]
             _add_linearcurve_variable_term_to_model!(
                 container,

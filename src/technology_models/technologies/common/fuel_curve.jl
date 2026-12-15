@@ -1,7 +1,8 @@
 function throw_unsupported_curve(curve::PSY.ProductionVariableCostCurve)
     error(
         "Variable cost curves of type $(typeof(curve)) are not supported; use a " *
-        "CostCurve{LinearCurve} or a FuelCurve{LinearCurve}.",
+        "CostCurve or FuelCurve of a LinearCurve, PiecewisePointCurve, " *
+        "PiecewiseIncrementalCurve or PiecewiseAverageCurve.",
     )
 end
 
@@ -34,9 +35,7 @@ function _get_fuel_price(::Nothing)
 end
 
 # Fuel per MW started (start-up fuel offtake) and per MW committed per hour (no-load term)
-get_commitment_fuel(::StartUpCapacityVariable, fuel_curve::PSY.FuelCurve{PSY.LinearCurve}) =
+get_commitment_fuel(::StartUpCapacityVariable, fuel_curve::PSY.FuelCurve) =
     PSY.get_proportional_term(PSY.get_startup_fuel_offtake(fuel_curve))
-get_commitment_fuel(
-    ::CommittedCapacityVariable,
-    fuel_curve::PSY.FuelCurve{PSY.LinearCurve},
-) = PSY.get_constant_term(PSY.get_value_curve(fuel_curve))
+get_commitment_fuel(::CommittedCapacityVariable, fuel_curve::PSY.FuelCurve) =
+    _no_load(fuel_curve)

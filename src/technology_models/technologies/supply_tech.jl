@@ -225,30 +225,19 @@ function add_expression!(
     if isempty(fuel_devices)
         return
     end
-    time_mapping = IOM.get_time_mapping(container)
-    time_steps = get_time_steps(time_mapping)
-    consecutive_slices = get_consecutive_slices(time_mapping)
     tech_model = string(S)
-
-    variable = get_variable(container, ActivePowerVariable(), D, tech_model)
     expression = add_expression_container!(
         container,
         expression_type,
         D,
         get_variable_names(fuel_devices),
-        time_steps,
+        get_time_steps(IOM.get_time_mapping(container)),
         meta=tech_model,
     )
 
     for d in fuel_devices
         fuel_curve = PSY.get_variable_operation_cost(get_supply_operation_costs(d))
-        heat_rate = get_heat_rate(fuel_curve)
-        for op_ix in get_all_indexes(time_mapping)
-            fuel_per_mw = heat_rate * get_time_step_length(time_mapping, op_ix)
-            for name in get_variable_names(d), t in consecutive_slices[op_ix]
-                JuMP.add_to_expression!(expression[name, t], fuel_per_mw, variable[name, t])
-            end
-        end
+        _add_fuel_consumption!(expression, container, D, d, fuel_curve, tech_model)
     end
 
     return
