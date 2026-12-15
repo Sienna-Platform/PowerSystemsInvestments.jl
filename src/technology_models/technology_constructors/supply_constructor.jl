@@ -194,7 +194,7 @@ function construct_technologies!(
     tech_formulation::Type{C},
     transport_model::TransportModel{<:AbstractTransportAggregation},
     tech_model_vector::Vector{X},
-) where {T <: PSIP.GenerationTechnology, C <: BasicDispatch, X <: TechnologyModel}
+) where {T <: PSIP.SupplyTechnology, C <: BasicDispatch, X <: TechnologyModel}
     devices = [PSIP.get_technology(T, p, n) for n in names]
 
     objective_function!(container, devices, C())

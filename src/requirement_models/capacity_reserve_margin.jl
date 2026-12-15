@@ -110,22 +110,21 @@ function _add_reserve_contribution!(
     container::OptimizationContainer,
     technology::PSIP.HydroTechnology,
     names::Vector{String},
-    tech_model::TechnologyModel{
-        D,
-        <:InvestmentTechnologyFormulation,
-        BasicDispatchWithBudget,
-    },
+    tech_model::TechnologyModel{D, <:InvestmentTechnologyFormulation, S},
     indexes::Vector{Int},
     period::Int,
     target_year::Int,
-) where {D <: PSIP.HydroTechnology}
+) where {
+    D <: PSIP.HydroTechnology,
+    S <: Union{BasicDispatchWithBudget, ReservoirDispatch, LinkedReservoirDispatch},
+}
     time_mapping = IOM.get_time_mapping(container)
     meta = string(get_investment_formulation(tech_model))
-    output =
-        get_variable(container, ActivePowerVariable(), D, string(BasicDispatchWithBudget))
+    output = get_variable(container, ActivePowerVariable(), D, string(S))
     jump_model = get_jump_model(container)
     for name in names
         target = _supply_capacity_in_year(container, D, meta, name, period, target_year)
+        available = get_availability(technology) * target
         for op_ix in indexes
             steps = get_consecutive_slices(time_mapping)[op_ix]
             first_year = Dates.year(get_timestamps(time_mapping)[first(steps)])
@@ -142,84 +141,7 @@ function _add_reserve_contribution!(
             _add_hydro_reserve_credit_containers!(container, D)
             credit = get_variable(container, HydroReserveCreditVariable(), D)
             limits = get_constraint(container, HydroReserveCreditConstraint(), D)
-            # Overlapping reserve requirements share the same credit and energy budget.
-            if !haskey(limits, (name, target_year, :budget, op_ix))
-                budget = retrieve_ops_time_series(
-                    technology,
-                    op_ix,
-                    time_mapping,
-                    "ops_hydro_budget",
-                )
-                budget_fraction = sum(TimeSeries.values(IS.get_data(budget)))
-                available = get_availability(technology) * target
-                for t in steps
-                    mw =
-                        credit[name, target_year, t] = JuMP.@variable(
-                            jump_model,
-                            lower_bound = 0.0,
-                            base_name = "HydroReserveCredit_{$name, $target_year, $t}"
-                        )
-                    limits[name, target_year, :dispatch, t] =
-                        JuMP.@constraint(jump_model, mw <= output[name, t])
-                    limits[name, target_year, :capacity, t] =
-                        JuMP.@constraint(jump_model, mw <= available)
-                end
-                limits[name, target_year, :budget, op_ix] = JuMP.@constraint(
-                    jump_model,
-                    sum(credit[name, target_year, t] for t in steps) <=
-                    budget_fraction * target
-                )
-            end
-            for t in steps
-                JuMP.add_to_expression!(reserve[t], credit[name, target_year, t])
-            end
-        end
-    end
-    return
-end
-
-# Reservoir hydro is credited with its dispatch, which the reservoir already limits
-function _add_reserve_contribution!(
-    reserve::Dict{Int, JuMP.AffExpr},
-    container::OptimizationContainer,
-    technology::PSIP.HydroTechnology,
-    names::Vector{String},
-    tech_model::TechnologyModel{
-        D,
-        <:InvestmentTechnologyFormulation,
-        <:Union{ReservoirDispatch, LinkedReservoirDispatch},
-    },
-    indexes::Vector{Int},
-    period::Int,
-    target_year::Int,
-) where {D <: PSIP.HydroTechnology}
-    time_mapping = IOM.get_time_mapping(container)
-    meta = string(get_investment_formulation(tech_model))
-    output = get_variable(
-        container,
-        ActivePowerVariable(),
-        D,
-        string(get_operations_formulation(tech_model)),
-    )
-    jump_model = get_jump_model(container)
-    for name in names
-        target = _supply_capacity_in_year(container, D, meta, name, period, target_year)
-        available = get_availability(technology) * target
-        for op_ix in indexes
-            steps = get_consecutive_slices(time_mapping)[op_ix]
-            first_year = Dates.year(get_timestamps(time_mapping)[first(steps)])
-            if first_year >= target_year || isequal(
-                target,
-                _supply_capacity_in_year(container, D, meta, name, period, first_year),
-            )
-                for t in steps
-                    JuMP.add_to_expression!(reserve[t], output[name, t])
-                end
-                continue
-            end
-            _add_hydro_reserve_credit_containers!(container, D)
-            credit = get_variable(container, HydroReserveCreditVariable(), D)
-            limits = get_constraint(container, HydroReserveCreditConstraint(), D)
+            # Overlapping reserve requirements share the same credit.
             for t in steps
                 if !haskey(limits, (name, target_year, :capacity, t))
                     mw =
@@ -235,8 +157,52 @@ function _add_reserve_contribution!(
                 end
                 JuMP.add_to_expression!(reserve[t], credit[name, target_year, t])
             end
+            _add_reserve_credit_budget!(
+                container,
+                technology,
+                name,
+                op_ix,
+                target,
+                target_year,
+                S(),
+            )
         end
     end
+    return
+end
+
+# The reservoir already limits the dispatch that the credit is bounded by.
+_add_reserve_credit_budget!(
+    ::OptimizationContainer,
+    ::PSIP.HydroTechnology,
+    name,
+    op_ix,
+    target,
+    target_year,
+    ::Union{ReservoirDispatch, LinkedReservoirDispatch},
+) = nothing
+
+function _add_reserve_credit_budget!(
+    container::OptimizationContainer,
+    technology::D,
+    name,
+    op_ix,
+    target,
+    target_year,
+    ::BasicDispatchWithBudget,
+) where {D <: PSIP.HydroTechnology}
+    limits = get_constraint(container, HydroReserveCreditConstraint(), D)
+    haskey(limits, (name, target_year, :budget, op_ix)) && return
+    time_mapping = IOM.get_time_mapping(container)
+    credit = get_variable(container, HydroReserveCreditVariable(), D)
+    budget = retrieve_ops_time_series(technology, op_ix, time_mapping, "ops_hydro_budget")
+    limits[name, target_year, :budget, op_ix] = JuMP.@constraint(
+        get_jump_model(container),
+        sum(
+            credit[name, target_year, t] for
+            t in get_consecutive_slices(time_mapping)[op_ix]
+        ) <= sum(TimeSeries.values(IS.get_data(budget))) * target
+    )
     return
 end
 

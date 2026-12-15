@@ -1,9 +1,4 @@
-# Linked storage (Kotzur et al. 2018): the level in a period of the year is the
-# InterPeriodStateOfChargeVariable at the start of its run plus the change over the earlier
-# periods of the run, plus the StateOfChargeVariable of its representative period, which
-# starts from zero. A run is a set of consecutive periods with the same representative
-# period; the level changes by the same amount in each of them, so the level limits only
-# need checking in its first and last period.
+# Linked storage (Kotzur et al. 2018)
 
 _previous_state(state, name, time_mapping, op_ix, t, ::OperationsTechnologyFormulation) =
     state[name, get_previous_time_step(time_mapping, op_ix, t)]
@@ -140,23 +135,78 @@ function add_constraints!(
         (n, (_, count)) in enumerate(runs[p]) if count > 1
     ]
 
-    container_for(meta, axis) = add_constraints_container!(
+    con_max = add_constraints_container!(
         container,
         T(),
         D,
         names,
-        axis,
-        meta="$(tech_model)_$(meta)",
+        get_time_steps(time_mapping),
+        meta="$(tech_model)_max",
     )
-    con_max = container_for("max", get_time_steps(time_mapping))
-    con_min = container_for("min", get_time_steps(time_mapping))
-    con_link = container_for("link", positions)
-    con_lb = container_for("lb", positions)
-    con_ub = container_for("ub", positions)
-    con_lb_end = container_for("lb_end", long_runs)
-    con_ub_end = container_for("ub_end", long_runs)
-    con_cycle = container_for("cycle", unlinked)
-    con_range = container_for("range", unlinked)
+    con_min = add_constraints_container!(
+        container,
+        T(),
+        D,
+        names,
+        get_time_steps(time_mapping),
+        meta="$(tech_model)_min",
+    )
+    con_link = add_constraints_container!(
+        container,
+        T(),
+        D,
+        names,
+        positions,
+        meta="$(tech_model)_link",
+    )
+    con_lb = add_constraints_container!(
+        container,
+        T(),
+        D,
+        names,
+        positions,
+        meta="$(tech_model)_lb",
+    )
+    con_ub = add_constraints_container!(
+        container,
+        T(),
+        D,
+        names,
+        positions,
+        meta="$(tech_model)_ub",
+    )
+    con_lb_end = add_constraints_container!(
+        container,
+        T(),
+        D,
+        names,
+        long_runs,
+        meta="$(tech_model)_lb_end",
+    )
+    con_ub_end = add_constraints_container!(
+        container,
+        T(),
+        D,
+        names,
+        long_runs,
+        meta="$(tech_model)_ub_end",
+    )
+    con_cycle = add_constraints_container!(
+        container,
+        T(),
+        D,
+        names,
+        unlinked,
+        meta="$(tech_model)_cycle",
+    )
+    con_range = add_constraints_container!(
+        container,
+        T(),
+        D,
+        names,
+        unlinked,
+        meta="$(tech_model)_range",
+    )
 
     for (d, model) in zip(devices, tech_model_vector)
         name = PSIP.get_name(d)

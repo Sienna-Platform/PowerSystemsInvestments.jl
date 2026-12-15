@@ -184,6 +184,7 @@ function construct_technologies!(
         StateOfChargeVariable(),
         devices,
         C(),
+        tech_model_vector,
     )
 
     return
@@ -294,6 +295,7 @@ function construct_technologies!(
         StateOfChargeVariable(),
         devices,
         C(),
+        tech_model_vector,
     )
 
     add_constraints!(

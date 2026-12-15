@@ -102,6 +102,26 @@ function _add_supply_retirements!(
 end
 
 function _add_supply_retirements!(
+    ::OptimizationContainer,
+    portfolio::PSIP.Portfolio,
+    ::Type{D},
+    names,
+    formulation,
+    retirement_schedule,
+) where {D <: PSIP.HydroTechnology{PSY.HydroPumpTurbine}}
+    for name in names
+        technology = PSIP.get_technology(D, portfolio, name)
+        isempty(PSIP.get_supplemental_attributes(PSIP.RetirementPotential, technology)) ||
+            throw(
+                IS.DataFormatError(
+                    "Retirements are not supported for pumped hydro technology $name",
+                ),
+            )
+    end
+    return
+end
+
+function _add_supply_retirements!(
     container::OptimizationContainer,
     portfolio::PSIP.Portfolio,
     ::Type{D},

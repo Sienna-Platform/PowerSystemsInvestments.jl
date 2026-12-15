@@ -63,7 +63,8 @@ Water released from a hydro reservoir without generating, in MW of turbine outpu
 struct WaterSpillageVariable <: OperationsVariableType end
 
 """
-Storage level at the start of each period of the year under a linked storage formulation
+Storage level at the start of each run of consecutive periods with the same representative
+period under a linked storage formulation
 """
 struct InterPeriodStateOfChargeVariable <: OperationsVariableType end
 

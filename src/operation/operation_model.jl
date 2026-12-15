@@ -16,6 +16,11 @@ representative days).
     years in the period is taken from the capital model and applied when costs are
     discounted, so it must not be included here.
 
+The weighted duration of the slices of each investment period should add up to one year.
+A period represented by a single 24-hour day uses a weight of `365`, and a period
+represented by four 24-hour days uses four weights that sum to `365`. A warning is logged at
+build time when this does not hold.
+
 # Keyword arguments
 
   - `period_sequences::Vector{Vector{Int}}`: optional, one per investment period. Each lists,
@@ -23,12 +28,8 @@ representative days).
     for each period of the year (for example each of 365 days), as given by the clustering
     that chose the slices. Every slice in a sequence must belong to that investment period
     and have the same duration, and the weight of each slice must equal the number of times
-    it appears in its period's sequence.
-
-The weighted duration of the slices of each investment period should add up to one year.
-A period represented by a single 24-hour day uses a weight of `365`, and a period
-represented by four 24-hour days uses four weights that sum to `365`. A warning is logged at
-build time when this does not hold.
+    it appears in its period's sequence. Needed by `LinkedStorageDispatch` and
+    `LinkedReservoirDispatch`.
 
 # Example
 

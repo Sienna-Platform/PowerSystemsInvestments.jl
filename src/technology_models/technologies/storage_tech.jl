@@ -505,11 +505,13 @@ function add_constraints!(
     ::V,
     devices::U,
     formulation::S,
+    tech_model_vector::Vector{X},
 ) where {
     T <: EnergyBalanceConstraint,
     U <: Vector{D},
     V <: StateOfChargeVariable,
     S <: ChronologicalStorageDispatch,
+    X <: TechnologyModel,
 } where {D <: PSIP.StorageTechnology}
     time_mapping = IOM.get_time_mapping(container)
     time_steps = get_time_steps(time_mapping)
@@ -531,13 +533,15 @@ function add_constraints!(
     investment_to_operational_ixs = get_investment_map_to_operational_slices(time_mapping)
     consecutive_slices = get_consecutive_slices(time_mapping)
 
-    for d in devices
+    for (d, model) in zip(devices, tech_model_vector)
         name = PSIP.get_name(d)
         efficiency_in = PSIP.get_efficiency(d).in
         efficiency_out = PSIP.get_efficiency(d).out
-        # For each period and first representative day, the initial storage is zero
-        init_storage = 0.0
+        inv_model = string(get_investment_formulation(model))
+        capacity = get_expression(container, CumulativeEnergyCapacity(), D, inv_model)
+        # Each investment period starts at the minimum level.
         for stage in get_investment_time_steps(time_mapping)
+            init_storage = PSIP.get_storage_level_limits(d).min * capacity[name, stage]
             stage_operational_indexes = investment_to_operational_ixs[stage]
             first_operational_index = first(stage_operational_indexes)
             for op_ix in stage_operational_indexes
@@ -579,6 +583,7 @@ function add_constraints!(
     ::V,
     devices::U,
     formulation::S,
+    ::Vector{<:TechnologyModel},
 ) where {
     T <: EnergyBalanceConstraint,
     U <: Vector{D},
