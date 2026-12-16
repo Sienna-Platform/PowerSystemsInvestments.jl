@@ -191,13 +191,11 @@ function test_2_zone_portfolio()
     coal_igcc_capex_2035 = 6869.263 # $/kW
     coal_new_capex_2035 = 3664.307 # $/kW
 
-    ts_th_cheap_inv_capex = SingleTimeSeries(
-        "inv_capex",
-        TimeArray(tstamp_inv, [1.0, coal_igcc_capex_2035 / coal_igcc_capex]),
-    )
-    ts_th_exp_inv_capex = SingleTimeSeries(
-        "inv_capex",
-        TimeArray(tstamp_inv, [1.0, coal_new_capex_2035 / coal_new_capex]),
+    # Capital cost curves of 2030 and 2035, in $/MW
+    capital_cost_series(capex) = SingleTimeSeries(;
+        name="capital_cost",
+        data=TimeArray(tstamp_inv, IS.LinearFunctionData.(capex .* 1000.0)),
+        resolution=Year(5),
     )
 
     t_th = SupplyTechnology{ThermalStandard}(;
@@ -302,11 +300,6 @@ function test_2_zone_portfolio()
     ts_wind_2035 = SingleTimeSeries(;
         data=TimeArray(tstamp_2035_ops, ts_wind_2035_data),
         name="ops_variable_cap_factor",
-    )
-
-    ts_wind_inv_capex = SingleTimeSeries(
-        "inv_capex",
-        TimeArray(tstamp_inv, [1.0, wind_capex_2035 / wind_capex]),
     )
 
     t_re = SupplyTechnology{RenewableDispatch}(;
@@ -529,8 +522,17 @@ function test_2_zone_portfolio()
     add_technology!(p_5bus, colocated_unit)
     add_technology!(p_5bus, line)
 
-    PSIP.add_time_series!(p_5bus, t_th, ts_th_cheap_inv_capex)
-    PSIP.add_time_series!(p_5bus, t_th_exp, ts_th_exp_inv_capex)
+    for (technology, capex) in (
+        (t_th, [coal_igcc_capex, coal_igcc_capex_2035]),
+        (t_th_exp, [coal_new_capex, coal_new_capex_2035]),
+        (t_re, [wind_capex, wind_capex_2035]),
+    )
+        key = PSIP.add_time_series!(p_5bus, technology, capital_cost_series(capex))
+        PSIP.set_capital_costs!(
+            technology,
+            PSIP.CapitalCost(IS.TimeSeriesLinearCurve(key), 0.0),
+        )
+    end
 
     PSIP.add_time_series!(
         p_5bus,
@@ -544,7 +546,6 @@ function test_2_zone_portfolio()
         ts_wind_2035;
         features=Dict("year" => "2035", "rep_day" => 2),
     )
-    PSIP.add_time_series!(p_5bus, t_re, ts_wind_inv_capex)
 
     PSIP.add_time_series!(
         p_5bus,

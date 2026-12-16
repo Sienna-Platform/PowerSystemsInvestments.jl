@@ -1,3 +1,22 @@
+# Capital cost curve of each investment period: a time series curve is read at the first date
+# of the period
+_capital_cost_curves(
+    container::OptimizationContainer,
+    ::PSIP.Technology,
+    curve::IS.ValueCurve,
+) = fill(curve, length(get_investment_time_steps(IOM.get_time_mapping(container))))
+
+function _capital_cost_curves(
+    container::OptimizationContainer,
+    technology::PSIP.Technology,
+    curve::IS.TimeSeriesValueCurve,
+)
+    return [
+        IS.build_static_curve(curve, technology, Dates.DateTime(first(period))) for
+        period in get_investment_time_stamps(IOM.get_time_mapping(container))
+    ]
+end
+
 ##################################
 ####### BuildCapacity Cost #######
 ##################################
@@ -17,22 +36,22 @@ function add_capital_cost!(
     U <: BuildCapacity,
     V <: InvestmentTechnologyFormulation,
 }
-    _add_capital_cost_block_containers!(
-        container,
-        U(),
-        devices,
-        [PSIP.get_capital_cost(PSIP.get_capital_costs(d), u"NU") for d in devices],
-        tech_model,
-    )
-    for d in devices
-        capital_costs = PSIP.get_capital_costs(d)
-        value_curve = PSIP.get_capital_cost(capital_costs, u"NU")
-        interconnection_cost = PSIP.get_interconnection_cost(capital_costs, u"NU")
+    curves = [
+        _capital_cost_curves(
+            container,
+            d,
+            PSIP.get_capital_cost(PSIP.get_capital_costs(d), u"NU"),
+        ) for d in devices
+    ]
+    _add_capital_cost_block_containers!(container, U(), devices, curves, tech_model)
+    for (d, curve) in zip(devices, curves)
+        interconnection_cost =
+            PSIP.get_interconnection_cost(PSIP.get_capital_costs(d), u"NU")
         _add_cost_to_objective!(
             container,
             U(),
             d,
-            value_curve,
+            curve,
             V(),
             tech_model;
             interconnection_cost=interconnection_cost,
@@ -132,16 +151,16 @@ function add_capital_cost!(
     U <: Union{BuildEnergyCapacity, BuildChargeCapacity},
     V <: InvestmentTechnologyFormulation,
 }
-    _add_capital_cost_block_containers!(
-        container,
-        U(),
-        devices,
-        [_storage_capital_cost(PSIP.get_capital_costs(d), U()) for d in devices],
-        tech_model,
-    )
-    for d in devices
-        value_curve = _storage_capital_cost(PSIP.get_capital_costs(d), U())
-        _add_cost_to_objective!(container, U(), d, value_curve, V(), tech_model)
+    curves = [
+        _capital_cost_curves(
+            container,
+            d,
+            _storage_capital_cost(PSIP.get_capital_costs(d), U()),
+        ) for d in devices
+    ]
+    _add_capital_cost_block_containers!(container, U(), devices, curves, tech_model)
+    for (d, curve) in zip(devices, curves)
+        _add_cost_to_objective!(container, U(), d, curve, V(), tech_model)
     end
     return
 end
@@ -186,22 +205,22 @@ function add_capital_cost!(
     U <: BuildPowerCapacity,
     V <: InvestmentTechnologyFormulation,
 }
-    _add_capital_cost_block_containers!(
-        container,
-        U(),
-        devices,
-        [_discharge_capital_cost(d, PSIP.get_capital_costs(d), V()) for d in devices],
-        tech_model,
-    )
-    for d in devices
-        storage_capital_costs = PSIP.get_capital_costs(d)
-        value_curve = _discharge_capital_cost(d, storage_capital_costs, V())
-        interconnection_cost = PSIP.get_interconnection_cost(storage_capital_costs, u"NU")
+    curves = [
+        _capital_cost_curves(
+            container,
+            d,
+            _discharge_capital_cost(d, PSIP.get_capital_costs(d), V()),
+        ) for d in devices
+    ]
+    _add_capital_cost_block_containers!(container, U(), devices, curves, tech_model)
+    for (d, curve) in zip(devices, curves)
+        interconnection_cost =
+            PSIP.get_interconnection_cost(PSIP.get_capital_costs(d), u"NU")
         _add_cost_to_objective!(
             container,
             U(),
             d,
-            value_curve,
+            curve,
             V(),
             tech_model;
             interconnection_cost=interconnection_cost,
@@ -225,20 +244,19 @@ function add_capital_cost!(
     U <: BuildInvestmentVariableType,
     V <: InvestmentTechnologyFormulation,
 }
-    _add_capital_cost_block_containers!(
-        container,
-        U(),
-        devices,
-        [first(get_capital_cost_data(d, U())) for d in devices],
-        tech_model,
-    )
-    for d in devices
-        value_curve, interconnection_cost = get_capital_cost_data(d, U())
+    # TODO: time series capital costs of co-located technologies are untested
+    curves = [
+        _capital_cost_curves(container, d, first(get_capital_cost_data(d, U()))) for
+        d in devices
+    ]
+    _add_capital_cost_block_containers!(container, U(), devices, curves, tech_model)
+    for (d, curve) in zip(devices, curves)
+        _, interconnection_cost = get_capital_cost_data(d, U())
         _add_cost_to_objective!(
             container,
             U(),
             d,
-            value_curve,
+            curve,
             V(),
             tech_model;
             interconnection_cost=interconnection_cost,

@@ -15,30 +15,29 @@ function _add_cost_to_objective!(
     container::OptimizationContainer,
     ::T,
     technology::PSIP.Technology,
-    value_curve::PSY.LinearCurve,
+    curves::Vector{<:PSY.LinearCurve},
     ::U,
     tech_model::String;
     interconnection_cost::Float64=0.0,
-) where {T <: VariableType, U <: AbstractTechnologyFormulation}
-    iszero(PSY.get_constant_term(value_curve)) || throw(
+    capacity_ratio::Float64=1.0,
+) where {T <: InvestmentVariableType, U <: AbstractTechnologyFormulation}
+    all(iszero ∘ PSY.get_constant_term, curves) || throw(
         IS.DataFormatError(
             "The capital cost of $(PSIP.get_name(technology)) has a constant term, which " *
             "is not supported",
         ),
     )
     # Overnight capital and interconnection costs are both in \$/MW, scaled by the capacity
-    # that one unit of the variable adds.
-    proportional_term =
-        (PSY.get_proportional_term(value_curve) + interconnection_cost) *
+    # that one unit of the variable adds (times `capacity_ratio` for a capacity sized from it).
+    scale =
+        capacity_ratio *
+        objective_function_multiplier(T(), U()) *
         get_variable_multiplier(T(), technology, U())
-    @debug "Cost is assumed to be in natural units: \$/MWh"
-    multiplier = objective_function_multiplier(T(), U())
     _add_linearcurve_cost!(
         container,
         T(),
         technology,
-        value_curve,
-        multiplier * proportional_term,
+        [scale * (PSY.get_proportional_term(c) + interconnection_cost) for c in curves],
         tech_model,
     )
     return
@@ -215,14 +214,14 @@ end
 
 _add_cost_to_objective!(
     ::OptimizationContainer,
-    ::VariableType,
+    ::InvestmentVariableType,
     technology::PSIP.Technology,
-    value_curve::IS.ValueCurve,
+    curves::Vector{<:IS.ValueCurve},
     ::AbstractTechnologyFormulation,
     ::String;
-    interconnection_cost::Float64=0.0,
+    kwargs...,
 ) = error(
-    "Capital cost curves of type $(typeof(value_curve)) are not supported for " *
+    "Capital cost curves of type $(eltype(curves)) are not supported for " *
     "$(PSIP.get_name(technology)); use a LinearCurve, PiecewisePointCurve, " *
     "PiecewiseIncrementalCurve or PiecewiseAverageCurve.",
 )
@@ -231,18 +230,17 @@ function _add_linearcurve_cost!(
     container::OptimizationContainer,
     ::T,
     technology::PSIP.Technology,
-    ::IS.ValueCurve,
-    proportional_term::Float64,
+    proportional_terms::Vector{Float64},
     tech_model::String,
 ) where {T <: InvestmentVariableType}
-    factors = _capital_cost_factors(container, T(), technology)
+    factors = _capital_cost_factors(container, technology)
     for t in get_investment_time_steps(IOM.get_time_mapping(container))
         _add_linearcurve_variable_term_to_model!(
             container,
             T(),
             CapitalCostExpression(),
             technology,
-            proportional_term * factors[t],
+            proportional_terms[t] * factors[t],
             t,
             tech_model,
         )
@@ -251,46 +249,22 @@ function _add_linearcurve_cost!(
 end
 
 # Present value in the base year of one dollar of overnight cost per unit built in each
-# investment period: amortized over its years in service within the horizon, scaled by the
-# capex time series and discounted
+# investment period: amortized over its years in service within the horizon and discounted
 function _capital_cost_factors(
     container::OptimizationContainer,
-    ::T,
     technology::PSIP.Technology,
-) where {T <: InvestmentVariableType}
+)
     time_mapping = IOM.get_time_mapping(container)
     base_year = get_base_year(time_mapping)
     inv_tuples = get_investment_time_stamps(time_mapping)
-    # Capital cost multiplier at the first year of each investment period, 1.0 without the
-    # capex time series
-    capex_name = get_capex_time_series_name(T(), technology)
-    capex = Dict{Int, Float64}()
-    if IS.has_time_series(technology, IS.SingleTimeSeries, capex_name)
-        data = IS.get_data(IS.get_time_series(IS.SingleTimeSeries, technology, capex_name))
-        capex = Dict(zip(Dates.year.(TimeSeries.timestamp(data)), TimeSeries.values(data)))
-    end
     return map(get_investment_time_steps(time_mapping)) do t
-        year = Dates.value(Dates.Year(first(inv_tuples[t])))
-        multiplier = if isempty(capex)
-            1.0
-        else
-            get(capex, year) do
-                throw(
-                    IS.DataFormatError(
-                        "Time series $capex_name of technology " *
-                        "$(PSIP.get_name(technology)) has no value for the investment " *
-                        "period starting in $year",
-                    ),
-                )
-            end
-        end
         amortized, discount_factor = amortize_overnight_term_to_base_year_dollars(
             technology,
             1.0,
             base_year,
             _years_in_service(time_mapping, technology, t),
         )
-        return amortized * multiplier * discount_factor^(year - base_year)
+        return amortized * discount_factor^(Dates.year(first(inv_tuples[t])) - base_year)
     end
 end
 

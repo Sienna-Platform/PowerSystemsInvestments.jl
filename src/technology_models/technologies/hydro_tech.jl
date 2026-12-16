@@ -477,7 +477,7 @@ end
 function get_capital_cost_data(
     d::PSIP.HydroTechnology{PSY.HydroPumpTurbine},
     ::BuildPowerCapacity,
-    ::ContinuousAsymmetricInvestment,
+    ::InvestmentTechnologyFormulation,
 )
     costs = PSIP.get_capital_costs(d)
     return _hydro_discharge_capital_cost(costs), PSIP.get_interconnection_cost(costs, u"NU")
@@ -502,39 +502,6 @@ end
 get_power_capital_cost(::PSIP.HydroTechnology, costs::PSIP.CapitalCost) =
     PSIP.get_capital_cost(costs, u"NU")
 
-# The pump is sized as the pump capacity ratio times the turbine.
-get_power_capital_cost(
-    d::PSIP.HydroTechnology{PSY.HydroPumpTurbine},
-    costs::PSIP.StorageCapitalCost,
-) = _pump_turbine_capital_cost(
-    d,
-    PSIP.get_discharge_capital_cost(costs, u"NU"),
-    PSIP.get_charge_capital_cost(costs, u"NU"),
-)
-
-function _pump_turbine_capital_cost(
-    d::PSIP.HydroTechnology{PSY.HydroPumpTurbine},
-    turbine::PSY.LinearCurve,
-    pump::PSY.LinearCurve,
-)
-    ratio = PSIP.get_pump_capacity_ratio(d)
-    return PSY.LinearCurve(
-        PSY.get_proportional_term(turbine) + ratio * PSY.get_proportional_term(pump),
-        PSY.get_constant_term(turbine) + ratio * PSY.get_constant_term(pump),
-    )
-end
-
-_pump_turbine_capital_cost(
-    d::PSIP.HydroTechnology{PSY.HydroPumpTurbine},
-    ::IS.ValueCurve,
-    ::IS.ValueCurve,
-) = throw(
-    IS.DataFormatError(
-        "Pumped hydro $(PSIP.get_name(d)) needs linear turbine and pump capital costs " *
-        "unless its pump is sized separately (ContinuousAsymmetricInvestment)",
-    ),
-)
-
 get_hydro_energy_capital_cost(::PSIP.CapitalCost) = PSY.LinearCurve(0.0)
 get_hydro_energy_capital_cost(costs::PSIP.StorageCapitalCost) =
     PSIP.get_energy_capital_cost(costs, u"NU")
@@ -557,20 +524,18 @@ function add_capital_cost!(
     U <: Union{BuildPowerCapacity, BuildEnergyCapacity, BuildChargeCapacity},
     V <: InvestmentTechnologyFormulation,
 }
-    _add_capital_cost_block_containers!(
-        container,
-        U(),
-        devices,
-        [first(get_capital_cost_data(d, U(), V())) for d in devices],
-        tech_model,
-    )
-    for d in devices
-        value_curve, interconnection_cost = get_capital_cost_data(d, U(), V())
+    curves = [
+        _capital_cost_curves(container, d, first(get_capital_cost_data(d, U(), V())))
+        for d in devices
+    ]
+    _add_capital_cost_block_containers!(container, U(), devices, curves, tech_model)
+    for (d, curve) in zip(devices, curves)
+        _, interconnection_cost = get_capital_cost_data(d, U(), V())
         _add_cost_to_objective!(
             container,
             U(),
             d,
-            value_curve,
+            curve,
             V(),
             tech_model;
             interconnection_cost=interconnection_cost,
@@ -611,6 +576,74 @@ function objective_function!(
     return
 end
 
+# Under symmetric investment the pump is the pump capacity ratio times the turbine, so its
+# capital cost (USD per MW of pump) is charged on the turbine build
+function add_pump_capital_cost!(
+    container::OptimizationContainer,
+    devices::Vector{T},
+    ::V,
+    tech_model::String,
+) where {
+    T <: PSIP.HydroTechnology{PSY.HydroPumpTurbine},
+    V <: InvestmentTechnologyFormulation,
+}
+    curves = [
+        _capital_cost_curves(
+            container,
+            d,
+            _hydro_charge_capital_cost(PSIP.get_capital_costs(d)),
+        ) for d in devices
+    ]
+    meta = _segment_meta(tech_model, BuildChargeCapacity)
+    _add_capital_cost_block_containers!(
+        container,
+        BuildPowerCapacity(),
+        devices,
+        curves,
+        tech_model;
+        meta=meta,
+    )
+    for (d, curve) in zip(devices, curves)
+        _add_pump_capital_cost!(container, d, curve, V(), tech_model, meta)
+    end
+    return
+end
+
+_add_pump_capital_cost!(
+    container::OptimizationContainer,
+    d::PSIP.HydroTechnology{PSY.HydroPumpTurbine},
+    curves::Vector{<:PSY.LinearCurve},
+    formulation::InvestmentTechnologyFormulation,
+    tech_model::String,
+    ::String,
+) = _add_cost_to_objective!(
+    container,
+    BuildPowerCapacity(),
+    d,
+    curves,
+    formulation,
+    tech_model;
+    capacity_ratio=PSIP.get_pump_capacity_ratio(d),
+)
+
+_add_pump_capital_cost!(
+    container::OptimizationContainer,
+    d::PSIP.HydroTechnology{PSY.HydroPumpTurbine},
+    curves::Vector{<:IS.ValueCurve},
+    formulation::InvestmentTechnologyFormulation,
+    tech_model::String,
+    meta::String,
+) = _add_cost_to_objective!(
+    container,
+    BuildPowerCapacity(),
+    d,
+    curves,
+    formulation,
+    tech_model;
+    capacity_ratio=PSIP.get_pump_capacity_ratio(d),
+    meta=meta,
+)
+
 function objective_function!(
     container::OptimizationContainer,
     devices::Vector{T},
@@ -622,6 +655,7 @@ function objective_function!(
     tech_model = string(S)
     add_capital_cost!(container, BuildEnergyCapacity(), devices, formulation, tech_model)
     add_capital_cost!(container, BuildPowerCapacity(), devices, formulation, tech_model)
+    add_pump_capital_cost!(container, devices, formulation, tech_model)
     add_fixed_om_cost!(
         container,
         CumulativePowerCapacity(),
@@ -826,20 +860,18 @@ function add_capital_cost!(
     U <: BuildCapacity,
     V <: InvestmentTechnologyFormulation,
 }
-    _add_capital_cost_block_containers!(
-        container,
-        U(),
-        devices,
-        [first(get_capital_cost_data(d, U(), V())) for d in devices],
-        tech_model,
-    )
-    for d in devices
-        value_curve, interconnection_cost = get_capital_cost_data(d, U(), V())
+    curves = [
+        _capital_cost_curves(container, d, first(get_capital_cost_data(d, U(), V())))
+        for d in devices
+    ]
+    _add_capital_cost_block_containers!(container, U(), devices, curves, tech_model)
+    for (d, curve) in zip(devices, curves)
+        _, interconnection_cost = get_capital_cost_data(d, U(), V())
         _add_cost_to_objective!(
             container,
             U(),
             d,
-            value_curve,
+            curve,
             V(),
             tech_model;
             interconnection_cost=interconnection_cost,
