@@ -1,3 +1,21 @@
+# Whether the first date of each investment period is within the series of `key`, and the time
+# each period reads it at: its first date, or the nearest time stamp for periods outside
+function _period_read_times(
+    container::OptimizationContainer,
+    owner::PSIP.Technology,
+    key::IS.TimeSeriesKey,
+)
+    stamps = IS.get_time_series_timestamps(owner, key)
+    starts = [
+        Dates.DateTime(first(period)) for
+        period in get_investment_time_stamps(IOM.get_time_mapping(container))
+    ]
+    return (
+        covered=[first(stamps) <= start <= last(stamps) for start in starts],
+        times=clamp.(starts, first(stamps), last(stamps)),
+    )
+end
+
 # Technology whose capital costs hold the curve priced on a build variable, which owns its series
 _capital_cost_owner(technology::PSIP.Technology, ::InvestmentVariableType) = technology
 
@@ -20,19 +38,48 @@ function _capital_cost_curves!(
     tech_model::String,
 ) where {U <: InvestmentVariableType, D <: PSIP.Technology}
     owner = _capital_cost_owner(technology, U())
-    stamps = IS.get_time_series_timestamps(owner, IS.get_time_series_key(curve))
-    starts = [
-        Dates.DateTime(first(period)) for
-        period in get_investment_time_stamps(IOM.get_time_mapping(container))
-    ]
+    read = _period_read_times(container, owner, IS.get_time_series_key(curve))
     build = get_variable(container, U(), D, tech_model)
-    for (t, start) in enumerate(starts), name in get_variable_names(technology)
-        first(stamps) <= start <= last(stamps) || JuMP.fix(build[name, t], 0.0; force=true)
+    for t in findall(!, read.covered), name in get_variable_names(technology)
+        JuMP.fix(build[name, t], 0.0; force=true)
     end
-    return [
-        IS.build_static_curve(curve, owner, clamp(start, first(stamps), last(stamps))) for
-        start in starts
-    ]
+    return [IS.build_static_curve(curve, owner, time) for time in read.times]
+end
+
+#! format: off
+_dispatch_capital_cost(d::Union{PSIP.SupplyTechnology, PSIP.DemandSideTechnology}) = PSIP.get_capital_cost(PSIP.get_capital_costs(d), u"NU")
+_dispatch_capital_cost(d::PSIP.HydroTechnology) = _hydro_discharge_capital_cost(PSIP.get_capital_costs(d))
+_dispatch_capital_cost(d::PSIP.StorageTechnology) = PSIP.get_discharge_capital_cost(PSIP.get_capital_costs(d), u"NU")
+#! format: on
+
+# Investment periods in which a technology can be built, from the capital cost curve of the
+# build that limits its dispatch. Co-located technologies are taken as buildable in all of them.
+_buildable_periods(container::OptimizationContainer, technology::PSIP.Technology) =
+    _buildable_periods(container, technology, _dispatch_capital_cost(technology))
+_buildable_periods(
+    container::OptimizationContainer,
+    ::PSIP.ColocatedSupplyStorageTechnology,
+) = trues(length(get_investment_time_steps(IOM.get_time_mapping(container))))
+_buildable_periods(container::OptimizationContainer, ::PSIP.Technology, ::IS.ValueCurve) =
+    trues(length(get_investment_time_steps(IOM.get_time_mapping(container))))
+_buildable_periods(
+    container::OptimizationContainer,
+    technology::PSIP.Technology,
+    curve::IS.TimeSeriesValueCurve,
+) = _period_read_times(container, technology, IS.get_time_series_key(curve)).covered
+
+# A technology can have capacity in investment period `t` if it has existing devices or can be
+# built in a period whose builds are still in service in `t`
+function _can_have_capacity(
+    container::OptimizationContainer,
+    technology::PSIP.Technology,
+    t::Int,
+)
+    isempty(PSIP.get_supplemental_attributes(PSIP.ExistingDevices, technology)) ||
+        return true
+    buildable = _buildable_periods(container, technology)
+    time_mapping = IOM.get_time_mapping(container)
+    return any(buildable[p] for p in _in_service_periods(time_mapping, technology, t))
 end
 
 ##################################

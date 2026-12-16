@@ -562,7 +562,12 @@ function _add_cost_to_objective!(
         T(),
         technology,
         om_cost,
-        PSY.get_variable_operation_cost(om_cost),
+        _operation_cost_curves(
+            container,
+            technology,
+            T(),
+            PSY.get_variable_operation_cost(om_cost),
+        ),
         U(),
         tech_model,
     )

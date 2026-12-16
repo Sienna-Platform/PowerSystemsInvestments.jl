@@ -29,6 +29,8 @@ get_operation_cost_data(d::PSIP.ColocatedSupplyStorageTechnology, ::CumulativeSu
 
 get_operation_cost_data(d::PSIP.ColocatedSupplyStorageTechnology, ::Union{ActivePowerChargeVariable, ActivePowerDischargeVariable}) = PSIP.get_operation_costs(PSIP.get_storage_technology(d), u"NU")
 get_operation_cost_data(d::PSIP.ColocatedSupplyStorageTechnology, ::ActivePowerSupplyVariable) = get_supply_operation_costs(PSIP.get_supply_technology(d))
+_operation_cost_owner(d::PSIP.ColocatedSupplyStorageTechnology, ::Union{ActivePowerChargeVariable, ActivePowerDischargeVariable}) = PSIP.get_storage_technology(d)
+_operation_cost_owner(d::PSIP.ColocatedSupplyStorageTechnology, ::ActivePowerSupplyVariable) = PSIP.get_supply_technology(d)
 #! format: on
 
 function get_inverter_efficiency(d::PSIP.ColocatedSupplyStorageTechnology)
