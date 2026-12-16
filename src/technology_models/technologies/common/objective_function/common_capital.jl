@@ -1,3 +1,6 @@
+# Technology whose capital costs hold the curve priced on a build variable, which owns its series
+_capital_cost_owner(technology::PSIP.Technology, ::InvestmentVariableType) = technology
+
 # Capital cost curve of each investment period, read at the first date of the period for a time
 # series curve. A technology can't be built in periods outside its series: their builds are fixed
 # at 0 and they take the curve of the nearest period covered.
@@ -16,7 +19,8 @@ function _capital_cost_curves!(
     curve::IS.TimeSeriesValueCurve,
     tech_model::String,
 ) where {U <: InvestmentVariableType, D <: PSIP.Technology}
-    stamps = IS.get_time_series_timestamps(technology, IS.get_time_series_key(curve))
+    owner = _capital_cost_owner(technology, U())
+    stamps = IS.get_time_series_timestamps(owner, IS.get_time_series_key(curve))
     starts = [
         Dates.DateTime(first(period)) for
         period in get_investment_time_stamps(IOM.get_time_mapping(container))
@@ -26,8 +30,8 @@ function _capital_cost_curves!(
         first(stamps) <= start <= last(stamps) || JuMP.fix(build[name, t], 0.0; force=true)
     end
     return [
-        IS.build_static_curve(curve, technology, clamp(start, first(stamps), last(stamps)))
-        for start in starts
+        IS.build_static_curve(curve, owner, clamp(start, first(stamps), last(stamps))) for
+        start in starts
     ]
 end
 
@@ -264,7 +268,6 @@ function add_capital_cost!(
     U <: BuildInvestmentVariableType,
     V <: InvestmentTechnologyFormulation,
 }
-    # TODO: time series capital costs of co-located technologies are untested
     curves = [
         _capital_cost_curves!(
             container,

@@ -20,6 +20,8 @@ get_capital_cost_data(d::PSIP.ColocatedSupplyStorageTechnology, ::BuildPowerCapa
 get_capital_cost_data(d::PSIP.ColocatedSupplyStorageTechnology, ::BuildEnergyCapacity) = (PSIP.get_energy_capital_cost(PSIP.get_capital_costs(PSIP.get_storage_technology(d)), u"NU"), 0.0)
 get_capital_cost_data(d::PSIP.ColocatedSupplyStorageTechnology, ::BuildSupplyCapacity) = (PSIP.get_capital_cost(PSIP.get_capital_costs(PSIP.get_supply_technology(d)), u"NU"), PSIP.get_interconnection_cost(PSIP.get_capital_costs(PSIP.get_supply_technology(d)), u"NU"))
 get_capital_cost_data(d::PSIP.ColocatedSupplyStorageTechnology, ::BuildInverterCapacity) = (PSIP.get_capital_cost(PSIP.get_capital_costs_inverter(d), u"NU"), PSIP.get_interconnection_cost(PSIP.get_capital_costs_inverter(d), u"NU"))
+_capital_cost_owner(d::PSIP.ColocatedSupplyStorageTechnology, ::Union{BuildPowerCapacity, BuildEnergyCapacity}) = PSIP.get_storage_technology(d)
+_capital_cost_owner(d::PSIP.ColocatedSupplyStorageTechnology, ::BuildSupplyCapacity) = PSIP.get_supply_technology(d)
 
 
 get_operation_cost_data(d::PSIP.ColocatedSupplyStorageTechnology, ::CumulativePowerCapacity) = PSIP.get_operation_costs(PSIP.get_storage_technology(d), u"NU")

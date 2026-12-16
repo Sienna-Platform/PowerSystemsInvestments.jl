@@ -385,6 +385,85 @@ end
         end
     end
 
+    @testset "Co-located capital costs read the series of the technology holding the curve" begin
+        p, op_days = test_2_zone_portfolio()
+        template, capital = _capital_cost_template(op_days)
+        colocated_type = PSIP.ColocatedSupplyStorageTechnology{PSY.RenewableDispatch}
+        tm = PSIN.TechnologyModel(
+            colocated_type,
+            PSIN.ContinuousInvestment,
+            PSIN.CyclicalColocatedDispatch,
+            PSIN.BasicDispatchFeasibility,
+        )
+        colocated = PSIP.get_technology(colocated_type, p, "colocated_test")
+        storage = PSIP.get_storage_technology(colocated)
+        solar = PSIP.get_supply_technology(colocated)
+        curve(owner, years, slopes) = IS.TimeSeriesLinearCurve(
+            PSIP.add_time_series!(
+                p,
+                owner,
+                SingleTimeSeries(;
+                    name="capital_cost",
+                    data=TimeArray(
+                        DateTime.(collect(years)),
+                        IS.LinearFunctionData.(slopes),
+                    ),
+                    resolution=Year(5),
+                ),
+            ),
+        )
+        power_slopes = [2.0e5, 1.0e5]
+        PSIP.set_capital_costs!(
+            storage,
+            PSIP.StorageCapitalCost(;
+                charge_capital_cost=LinearCurve(0.0),
+                discharge_capital_cost=curve(storage, (2030, 2035), power_slopes),
+                energy_capital_cost=PSIP.get_energy_capital_cost(
+                    PSIP.get_capital_costs(storage),
+                    u"NU",
+                ),
+                interconnection_cost=0.0,
+            ),
+        )
+        PSIP.set_capital_costs!(
+            solar,
+            PSIP.CapitalCost(curve(solar, (2035, 2040), [5.0e5, 4.0e5]), 0.0),
+        )
+
+        container = _build_capital_container(
+            p,
+            template,
+            capital,
+            colocated_type,
+            tm,
+            ["colocated_test"],
+        )
+        inverter_slope = _curve_slope(
+            PSIP.get_capital_cost(PSIP.get_capital_costs_inverter(colocated), u"NU"),
+        )
+        per_dollar =
+            _capital_coefficients(
+                container,
+                PSIN.BuildInverterCapacity(),
+                colocated_type,
+                "colocated_test",
+            ) ./ inverter_slope
+        @test _capital_coefficients(
+            container,
+            PSIN.BuildPowerCapacity(),
+            colocated_type,
+            "colocated_test",
+        ) ≈ per_dollar .* power_slopes
+        solar_build = PSIN.get_variable(
+            container,
+            PSIN.BuildSupplyCapacity(),
+            colocated_type,
+            "ContinuousInvestment",
+        )
+        @test JuMP.is_fixed(solar_build["colocated_test", 1])
+        @test !JuMP.is_fixed(solar_build["colocated_test", 2])
+    end
+
     @testset "Storage charge capital cost is not supported" begin
         storage_type = PSIP.StorageTechnology{PSY.EnergyReservoirStorage}
         p, op_days = test_2_zone_portfolio()
