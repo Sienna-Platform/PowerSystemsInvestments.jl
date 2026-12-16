@@ -338,9 +338,7 @@ end
         @test inflated_coef ≈ ic_coef * 1.05^-5
     end
 
-    @testset "Capital cost time series must cover every investment period" begin
-        p, op_days = test_2_zone_portfolio()
-        template, capital = _capital_cost_template(op_days)
+    @testset "Technologies can only be built in periods their capital cost series covers" begin
         wind_type = PSIP.SupplyTechnology{PSY.RenewableDispatch}
         tm = PSIN.TechnologyModel(
             wind_type,
@@ -348,28 +346,43 @@ end
             PSIN.BasicDispatch,
             PSIN.BasicDispatchFeasibility,
         )
-        wind = PSIP.get_technology(wind_type, p, "wind")
-        key = PSIP.add_time_series!(
-            p,
-            wind,
-            SingleTimeSeries(;
-                name="short_capital_cost",
-                data=TimeArray(
-                    [DateTime("2030-01-01"), DateTime("2031-01-01")],
-                    IS.LinearFunctionData.([1e6, 0.9e6]),
+        for (years, buildable) in (
+            ((2030, 2031), [true, false]),
+            ((2035, 2036), [false, true]),
+            ((2030, 2035), [true, true]),
+        )
+            p, op_days = test_2_zone_portfolio()
+            template, capital = _capital_cost_template(op_days)
+            wind = PSIP.get_technology(wind_type, p, "wind")
+            key = PSIP.add_time_series!(
+                p,
+                wind,
+                SingleTimeSeries(;
+                    name="windowed_capital_cost",
+                    data=TimeArray(
+                        DateTime.(collect(years)),
+                        IS.LinearFunctionData.([1e6, 0.9e6]),
+                    ),
+                    resolution=Year(last(years) - first(years)),
                 ),
-                resolution=Year(1),
-            ),
-        )
-        PSIP.set_capital_costs!(wind, PSIP.CapitalCost(IS.TimeSeriesLinearCurve(key), 0.0))
-        @test_throws ArgumentError _build_capital_container(
-            p,
-            template,
-            capital,
-            wind_type,
-            tm,
-            ["wind"],
-        )
+            )
+            PSIP.set_capital_costs!(
+                wind,
+                PSIP.CapitalCost(IS.TimeSeriesLinearCurve(key), 0.0),
+            )
+            container =
+                _build_capital_container(p, template, capital, wind_type, tm, ["wind"])
+            build = PSIN.get_variable(
+                container,
+                BuildCapacity(),
+                wind_type,
+                "ContinuousInvestment",
+            )
+            @test [!JuMP.is_fixed(build["wind", t]) for t in 1:2] == buildable
+            for t in findall(!, buildable)
+                @test JuMP.fix_value(build["wind", t]) == 0.0
+            end
+        end
     end
 
     @testset "Storage charge capital cost is not supported" begin

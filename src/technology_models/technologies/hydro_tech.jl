@@ -525,8 +525,13 @@ function add_capital_cost!(
     V <: InvestmentTechnologyFormulation,
 }
     curves = [
-        _capital_cost_curves(container, d, first(get_capital_cost_data(d, U(), V())))
-        for d in devices
+        _capital_cost_curves!(
+            container,
+            U(),
+            d,
+            first(get_capital_cost_data(d, U(), V())),
+            tech_model,
+        ) for d in devices
     ]
     _add_capital_cost_block_containers!(container, U(), devices, curves, tech_model)
     for (d, curve) in zip(devices, curves)
@@ -588,10 +593,12 @@ function add_pump_capital_cost!(
     V <: InvestmentTechnologyFormulation,
 }
     curves = [
-        _capital_cost_curves(
+        _capital_cost_curves!(
             container,
+            BuildPowerCapacity(),
             d,
             _hydro_charge_capital_cost(PSIP.get_capital_costs(d)),
+            tech_model,
         ) for d in devices
     ]
     meta = _segment_meta(tech_model, BuildChargeCapacity)
@@ -861,8 +868,13 @@ function add_capital_cost!(
     V <: InvestmentTechnologyFormulation,
 }
     curves = [
-        _capital_cost_curves(container, d, first(get_capital_cost_data(d, U(), V())))
-        for d in devices
+        _capital_cost_curves!(
+            container,
+            U(),
+            d,
+            first(get_capital_cost_data(d, U(), V())),
+            tech_model,
+        ) for d in devices
     ]
     _add_capital_cost_block_containers!(container, U(), devices, curves, tech_model)
     for (d, curve) in zip(devices, curves)

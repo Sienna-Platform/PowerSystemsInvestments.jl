@@ -1,19 +1,33 @@
-# Capital cost curve of each investment period: a time series curve is read at the first date
-# of the period
-_capital_cost_curves(
+# Capital cost curve of each investment period, read at the first date of the period for a time
+# series curve. A technology can't be built in periods outside its series: their builds are fixed
+# at 0 and they take the curve of the nearest period covered.
+_capital_cost_curves!(
     container::OptimizationContainer,
+    ::InvestmentVariableType,
     ::PSIP.Technology,
     curve::IS.ValueCurve,
+    ::String,
 ) = fill(curve, length(get_investment_time_steps(IOM.get_time_mapping(container))))
 
-function _capital_cost_curves(
+function _capital_cost_curves!(
     container::OptimizationContainer,
-    technology::PSIP.Technology,
+    ::U,
+    technology::D,
     curve::IS.TimeSeriesValueCurve,
-)
-    return [
-        IS.build_static_curve(curve, technology, Dates.DateTime(first(period))) for
+    tech_model::String,
+) where {U <: InvestmentVariableType, D <: PSIP.Technology}
+    stamps = IS.get_time_series_timestamps(technology, IS.get_time_series_key(curve))
+    starts = [
+        Dates.DateTime(first(period)) for
         period in get_investment_time_stamps(IOM.get_time_mapping(container))
+    ]
+    build = get_variable(container, U(), D, tech_model)
+    for (t, start) in enumerate(starts), name in get_variable_names(technology)
+        first(stamps) <= start <= last(stamps) || JuMP.fix(build[name, t], 0.0; force=true)
+    end
+    return [
+        IS.build_static_curve(curve, technology, clamp(start, first(stamps), last(stamps)))
+        for start in starts
     ]
 end
 
@@ -37,10 +51,12 @@ function add_capital_cost!(
     V <: InvestmentTechnologyFormulation,
 }
     curves = [
-        _capital_cost_curves(
+        _capital_cost_curves!(
             container,
+            U(),
             d,
             PSIP.get_capital_cost(PSIP.get_capital_costs(d), u"NU"),
+            tech_model,
         ) for d in devices
     ]
     _add_capital_cost_block_containers!(container, U(), devices, curves, tech_model)
@@ -152,10 +168,12 @@ function add_capital_cost!(
     V <: InvestmentTechnologyFormulation,
 }
     curves = [
-        _capital_cost_curves(
+        _capital_cost_curves!(
             container,
+            U(),
             d,
             _storage_capital_cost(PSIP.get_capital_costs(d), U()),
+            tech_model,
         ) for d in devices
     ]
     _add_capital_cost_block_containers!(container, U(), devices, curves, tech_model)
@@ -206,10 +224,12 @@ function add_capital_cost!(
     V <: InvestmentTechnologyFormulation,
 }
     curves = [
-        _capital_cost_curves(
+        _capital_cost_curves!(
             container,
+            U(),
             d,
             _discharge_capital_cost(d, PSIP.get_capital_costs(d), V()),
+            tech_model,
         ) for d in devices
     ]
     _add_capital_cost_block_containers!(container, U(), devices, curves, tech_model)
@@ -246,8 +266,13 @@ function add_capital_cost!(
 }
     # TODO: time series capital costs of co-located technologies are untested
     curves = [
-        _capital_cost_curves(container, d, first(get_capital_cost_data(d, U()))) for
-        d in devices
+        _capital_cost_curves!(
+            container,
+            U(),
+            d,
+            first(get_capital_cost_data(d, U())),
+            tech_model,
+        ) for d in devices
     ]
     _add_capital_cost_block_containers!(container, U(), devices, curves, tech_model)
     for (d, curve) in zip(devices, curves)
