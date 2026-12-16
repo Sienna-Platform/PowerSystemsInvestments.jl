@@ -56,14 +56,6 @@ end
     )
     @test_throws ErrorException PSIN.get_heat_rate(quadratic_fuel_curve)
 
-    fuel_price_key = IS.TimeSeriesKey{IS.SingleTimeSeries{Float64}}(1)
-    time_varying_fuel_curve = FuelCurve(;
-        fuel_units=PSIP.MMBtu,
-        value_curve=LinearCurve(9.5),
-        fuel_cost_time_series=fuel_price_key,
-    )
-    @test_throws ErrorException PSIN.get_fuel_price(time_varying_fuel_curve)
-
     p_5bus, _ = test_2_zone_portfolio()
     thermal = PSIP.get_technology(FUEL_TEST_THERMAL_TYPE, p_5bus, "expensive_thermal")
     @test !PSIN.has_fuel_curve(thermal)
@@ -274,4 +266,198 @@ end
     )
         @test_throws IS.InvalidValue _make_fuel_cost_model(curve)
     end
+end
+
+# Expensive thermal with the operating cost `variable_cost(series)`, where `series(name, data)`
+# adds a series with one value per year in `years` and returns its key
+function _projected_cost_model(variable_cost; formulation=BasicDispatch, years=(2030, 2035))
+    m = thermal_test_model(formulation)
+    portfolio = PSIN.get_portfolio(m)
+    thermal = PSIP.get_technology(FUEL_TEST_THERMAL_TYPE, portfolio, "expensive_thermal")
+    series(name, data) = PSIP.add_time_series!(
+        portfolio,
+        thermal,
+        SingleTimeSeries(;
+            name=name,
+            data=TimeArray(DateTime.(collect(years)), data),
+            resolution=Year(last(years) - first(years)),
+        ),
+    )
+    PSIP.set_operation_costs!(
+        thermal,
+        ThermalGenerationCost(;
+            variable_operation_cost=variable_cost(series),
+            fixed=0.0,
+            start_up=0.0,
+            shut_down=0.0,
+        ),
+    )
+    return m
+end
+
+function _objective_coefficients(m, variable_type, meta, name; time_steps=(1, 30))
+    container = PSIN.get_optimization_container(m)
+    variable = PSIN.get_variable(container, variable_type, FUEL_TEST_THERMAL_TYPE, meta)
+    objective = JuMP.objective_function(PSIN.get_jump_model(container))
+    return [JuMP.coefficient(objective, variable[name, t]) for t in time_steps]
+end
+
+@testset "Operating costs projected by investment period" begin
+    fuel(heat_rate, price) = FuelCurve(heat_rate, PSIP.MMBtu, price)
+    dispatch_cost(m) = _objective_coefficients(
+        m,
+        ActivePowerVariable(),
+        "BasicDispatch",
+        "expensive_thermal",
+    )
+    build(m) =
+        @test build!(m; output_dir=mktempdir(; cleanup=true)) == IOM.ModelBuildStatus.BUILT
+
+    # Time steps 1 and 30 are in the 2030 and 2035 periods; each projected cost is compared with
+    # the static cost of 2030
+    for (static, projected, ratio) in (
+        (
+            _ -> fuel(LinearCurve(10.0), 3.0),
+            series -> fuel(LinearCurve(10.0), series("fuel_price", [3.0, 4.0])),
+            4.0 / 3.0,
+        ),
+        (
+            _ -> fuel(LinearCurve(10.0), 3.0),
+            series -> fuel(
+                IS.TimeSeriesLinearCurve(
+                    series("heat_rate", IS.LinearFunctionData.([10.0, 8.0])),
+                ),
+                3.0,
+            ),
+            0.8,
+        ),
+        (
+            _ -> CostCurve(LinearCurve(30.0)),
+            series -> CostCurve(
+                IS.TimeSeriesLinearCurve(
+                    series("variable_cost", IS.LinearFunctionData.([30.0, 20.0])),
+                ),
+            ),
+            2.0 / 3.0,
+        ),
+    )
+        m_static = _projected_cost_model(static)
+        m_projected = _projected_cost_model(projected)
+        build(m_static)
+        build(m_projected)
+        @test dispatch_cost(m_projected) ≈ dispatch_cost(m_static) .* [1.0, ratio]
+    end
+
+    m = _projected_cost_model(
+        series -> fuel(
+            IS.TimeSeriesLinearCurve(
+                series("heat_rate", IS.LinearFunctionData.([10.0, 8.0])),
+            ),
+            3.0,
+        ),
+    )
+    build(m)
+    container = PSIN.get_optimization_container(m)
+    consumption = PSIN.get_expression(
+        container,
+        FuelConsumptionExpression(),
+        FUEL_TEST_THERMAL_TYPE,
+        "BasicDispatch",
+    )
+    dispatch = PSIN.get_variable(
+        container,
+        ActivePowerVariable(),
+        FUEL_TEST_THERMAL_TYPE,
+        "BasicDispatch",
+    )
+    @test [
+        JuMP.coefficient(
+            consumption["expensive_thermal", t],
+            dispatch["expensive_thermal", t],
+        ) for t in (1, 30)
+    ] == [10.0, 8.0]
+
+    # Start-up fuel and no-load fuel under commitment
+    meta = string(ContinuousThermalCommitment)
+    m_static = _projected_cost_model(
+        _ -> FuelCurve(
+            LinearCurve(10.0, 50.0),
+            PSIP.MMBtu,
+            3.0,
+            LinearCurve(20.0),
+            LinearCurve(0.0),
+        );
+        formulation=ContinuousThermalCommitment,
+    )
+    m_projected = _projected_cost_model(
+        series -> FuelCurve(
+            LinearCurve(10.0, 50.0),
+            PSIP.MMBtu,
+            series("fuel_price", [3.0, 4.0]),
+            LinearCurve(20.0),
+            LinearCurve(0.0),
+        );
+        formulation=ContinuousThermalCommitment,
+    )
+    build(m_static)
+    build(m_projected)
+    for variable_type in (PSIN.CommittedCapacityVariable(), PSIN.StartUpCapacityVariable())
+        static_costs =
+            _objective_coefficients(m_static, variable_type, meta, "expensive_thermal")
+        @test all(>(0), static_costs)
+        @test _objective_coefficients(
+            m_projected,
+            variable_type,
+            meta,
+            "expensive_thermal",
+        ) ≈ static_costs .* [1.0, 4.0 / 3.0]
+    end
+end
+
+@testset "Operating cost series may only miss periods without capacity" begin
+    price(series) = FuelCurve(;
+        fuel_units=PSIP.MMBtu,
+        value_curve=LinearCurve(10.0),
+        fuel_cost_time_series=series("fuel_price", [3.0, 4.0]),
+    )
+    # Its capital cost series covers both periods, so it can run in 2035
+    m = _projected_cost_model(price; years=(2030, 2031))
+    @test occursin(
+        "expensive_thermal has no value for the investment period starting in 2035",
+        build_expecting_failure(m),
+    )
+
+    # A new technology that can't be built before 2035 has no capacity in 2030
+    m = _projected_cost_model(price; years=(2035, 2040))
+    thermal = PSIP.get_technology(
+        FUEL_TEST_THERMAL_TYPE,
+        PSIN.get_portfolio(m),
+        "expensive_thermal",
+    )
+    curve = PSIP.get_capital_cost(PSIP.get_capital_costs(thermal), u"NU")
+    key = PSIP.add_time_series!(
+        PSIN.get_portfolio(m),
+        thermal,
+        SingleTimeSeries(;
+            name="late_capital_cost",
+            data=TimeArray(
+                [DateTime(2035), DateTime(2040)],
+                [
+                    IS.get_function_data(
+                        IS.build_static_curve(curve, thermal, DateTime(2035)),
+                    ) for _ in 1:2
+                ],
+            ),
+            resolution=Year(5),
+        ),
+    )
+    PSIP.set_capital_costs!(thermal, PSIP.CapitalCost(IS.TimeSeriesLinearCurve(key), 0.0))
+    @test build!(m; output_dir=mktempdir(; cleanup=true)) == IOM.ModelBuildStatus.BUILT
+    build_var = PSIN.get_variable(
+        PSIN.get_optimization_container(m),
+        BuildCapacity(),
+        FUEL_TEST_THERMAL_TYPE,
+        "ContinuousInvestment",
+    )
+    @test JuMP.is_fixed(build_var["expensive_thermal", 1])
 end

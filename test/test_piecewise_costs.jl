@@ -281,6 +281,63 @@ end
     @test occursin("has decreasing slopes", build_expecting_failure(m))
 end
 
+function _time_series_operation_cost_model(curves)
+    m = _piecewise_model(CostCurve(LinearCurve(0.0)))
+    portfolio = PSIN.get_portfolio(m)
+    thermal = PSIP.get_technology(PIECEWISE_THERMAL_TYPE, portfolio, PIECEWISE_NAME)
+    key = PSIP.add_time_series!(
+        portfolio,
+        thermal,
+        SingleTimeSeries(;
+            name="variable_cost",
+            data=TimeArray([DateTime(2030), DateTime(2035)], curves),
+            resolution=Year(5),
+        ),
+    )
+    PSIP.set_operation_costs!(
+        thermal,
+        ThermalGenerationCost(;
+            variable_operation_cost=CostCurve(
+                IS.TimeSeriesPiecewiseIncrementalCurve(key, nothing),
+            ),
+            fixed=0.0,
+            start_up=0.0,
+            shut_down=0.0,
+        ),
+    )
+    return m
+end
+
+@testset "Piecewise operating costs from a time series" begin
+    breakpoints = [0.0, 100.0, 200.0]
+    slopes = [[20.0, 25.0], [16.0, 30.0]]
+    function segment_costs(m)
+        o = _piecewise_objects(m, BasicDispatch)
+        return [
+            JuMP.coefficient(o.objective, o.segments[_segment(k), t]) for t in (1, 30) for
+            k in 1:2
+        ]
+    end
+    static = _build_piecewise_model(
+        CostCurve(PiecewiseIncrementalCurve(0.0, breakpoints, first(slopes))),
+    )
+    m = _time_series_operation_cost_model([
+        IS.PiecewiseStepData(breakpoints, s) for s in slopes
+    ],)
+    @test build!(m; output_dir=mktempdir(; cleanup=true)) == IOM.ModelBuildStatus.BUILT
+    @test segment_costs(m) ≈
+          segment_costs(static) .* [1.0, 1.0, (last(slopes) ./ first(slopes))...]
+
+    different = _time_series_operation_cost_model([
+        IS.PiecewiseStepData(breakpoints, first(slopes)),
+        IS.PiecewiseStepData([0.0, 50.0, 200.0], last(slopes)),
+    ])
+    @test occursin(
+        "must have the same breakpoints in every investment period",
+        build_expecting_failure(different),
+    )
+end
+
 function _capital_cost_model(capital_costs)
     m = _piecewise_model(CostCurve(LinearCurve(20.0)))
     PSIP.set_capital_costs!(
