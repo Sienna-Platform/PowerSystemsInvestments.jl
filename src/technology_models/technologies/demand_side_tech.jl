@@ -241,7 +241,7 @@ function add_constraints!(
         name = PSIP.get_name(d)
         inv_model = string(get_investment_formulation(model))
         capacity = get_expression(container, CumulativeCapacity(), D, inv_model)
-        ramp_limits = PSIP.get_ramp_limits(d, u"MW/hr")
+        ramp_limits = PSIP.get_ramp_limits(d, u"hr^-1")
         for op_ix in get_all_indexes(time_mapping)
             hours = get_time_step_length(time_mapping, op_ix)
             ramp_up = min(1.0, ramp_limits.up * hours)

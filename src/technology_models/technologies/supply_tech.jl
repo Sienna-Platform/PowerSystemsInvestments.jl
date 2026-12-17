@@ -914,7 +914,7 @@ function add_constraints!(
     consecutive_slices = get_consecutive_slices(time_mapping)
 
     for d in devices
-        ramp_limits = PSIP.get_ramp_limits(d, u"MW/hr")
+        ramp_limits = PSIP.get_ramp_limits(d, u"hr^-1")
         min_generation = PSIP.get_min_generation_fraction(d)
         for name in get_variable_names(d), op_ix in get_all_indexes(time_mapping)
             time_step_length = get_time_step_length(time_mapping, op_ix)
