@@ -47,7 +47,6 @@ end
     fuel_curve =
         FuelCurve(; fuel_units=PSIP.MMBtu, value_curve=LinearCurve(9.5), fuel_cost=4.0)
     @test PSIN.get_heat_rate(fuel_curve) == 9.5
-    @test PSIN.get_fuel_price(fuel_curve) == 4.0
 
     quadratic_fuel_curve = FuelCurve(;
         fuel_units=PSIP.MMBtu,
@@ -269,20 +268,12 @@ end
 end
 
 # Expensive thermal with the operating cost `variable_cost(series)`, where `series(name, data)`
-# adds a series with one value per year in `years` and returns its key
+# adds a yearly series for `years` and returns its key
 function _projected_cost_model(variable_cost; formulation=BasicDispatch, years=(2030, 2035))
     m = thermal_test_model(formulation)
     portfolio = PSIN.get_portfolio(m)
     thermal = PSIP.get_technology(FUEL_TEST_THERMAL_TYPE, portfolio, "expensive_thermal")
-    series(name, data) = PSIP.add_time_series!(
-        portfolio,
-        thermal,
-        SingleTimeSeries(;
-            name=name,
-            data=TimeArray(DateTime.(collect(years)), data),
-            resolution=Year(last(years) - first(years)),
-        ),
-    )
+    series(name, data) = add_yearly_series!(portfolio, thermal, name, data; years=years)
     PSIP.set_operation_costs!(
         thermal,
         ThermalGenerationCost(;
@@ -435,21 +426,15 @@ end
         "expensive_thermal",
     )
     curve = PSIP.get_capital_cost(PSIP.get_capital_costs(thermal), u"NU")
-    key = PSIP.add_time_series!(
+    key = add_yearly_series!(
         PSIN.get_portfolio(m),
         thermal,
-        SingleTimeSeries(;
-            name="late_capital_cost",
-            data=TimeArray(
-                [DateTime(2035), DateTime(2040)],
-                [
-                    IS.get_function_data(
-                        IS.build_static_curve(curve, thermal, DateTime(2035)),
-                    ) for _ in 1:2
-                ],
-            ),
-            resolution=Year(5),
-        ),
+        "late_capital_cost",
+        fill(
+            IS.get_function_data(IS.build_static_curve(curve, thermal, DateTime(2035))),
+            2,
+        );
+        years=(2035, 2040),
     )
     PSIP.set_capital_costs!(thermal, PSIP.CapitalCost(IS.TimeSeriesLinearCurve(key), 0.0))
     @test build!(m; output_dir=mktempdir(; cleanup=true)) == IOM.ModelBuildStatus.BUILT

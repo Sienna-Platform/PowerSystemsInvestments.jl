@@ -31,23 +31,43 @@ _segment_widths(segments, ::OperationsTechnologyFormulation) = [segments.offset 
 _segment_widths(segments, ::ThermalCommitmentFormulation) = segments.widths
 #! format: on
 
-function _check_piecewise_curve(d::PSIP.Technology, curve::PSY.ProductionVariableCostCurve)
-    data = IS.get_function_data(_incremental_curve(PSY.get_value_curve(curve)))
-    x = IS.get_x_coords(data)
+_breakpoints(curve::PiecewiseValueCurve) =
+    IS.get_x_coords(IS.get_function_data(_incremental_curve(curve)))
+
+# The curves of each investment period must be convex, from zero or more up to a positive
+# maximum, with the same breakpoints
+function _check_piecewise_curves(d::PSIP.Technology, curves::Vector{<:PiecewiseValueCurve})
+    x = _breakpoints(first(curves))
     first(x) >= 0.0 && last(x) > 0.0 || throw(
         IS.DataFormatError(
             "The piecewise cost curve of $(PSIP.get_name(d)) needs breakpoints from zero " *
             "or more up to a positive maximum",
         ),
     )
-    issorted(IS.get_y_coords(data)) || throw(
+    all(
+        c -> issorted(IS.get_y_coords(IS.get_function_data(_incremental_curve(c)))),
+        curves,
+    ) || throw(
         IS.DataFormatError(
-            "The piecewise cost curve of $(PSIP.get_name(d)) has decreasing slopes; only " *
-            "convex curves are supported",
+            "The piecewise cost curve of $(PSIP.get_name(d)) has decreasing slopes; " *
+            "only convex curves are supported",
+        ),
+    )
+    all(c -> length(_breakpoints(c)) == length(x) && _breakpoints(c) ≈ x, curves) || throw(
+        IS.DataFormatError(
+            "The piecewise cost curve of $(PSIP.get_name(d)) must have the same " *
+            "breakpoints in every investment period",
         ),
     )
     return
 end
+
+_check_piecewise_curves(::PSIP.Technology, ::Vector{<:PSY.ProductionVariableCostCurve}) =
+    nothing
+_check_piecewise_curves(
+    d::PSIP.Technology,
+    curves::Vector{<:PSY.ProductionVariableCostCurve{<:PiecewiseValueCurve}},
+) = _check_piecewise_curves(d, PSY.get_value_curve.(curves))
 
 # Breakpoints as shares of the last one, slopes, and the curve's value at its first
 # breakpoint per MW of the last
@@ -77,28 +97,8 @@ function _segment_cost_curve(
         variable_type,
         _variable_cost_curve(d, variable_type),
     )
-    _check_period_curves(d, curves)
+    _check_piecewise_curves(d, curves)
     return first(curves)
-end
-
-_check_period_curves(::PSIP.Technology, ::Vector{<:PSY.ProductionVariableCostCurve}) =
-    nothing
-
-function _check_period_curves(
-    d::PSIP.Technology,
-    curves::Vector{<:PSY.ProductionVariableCostCurve{<:PiecewiseValueCurve}},
-)
-    foreach(curve -> _check_piecewise_curve(d, curve), curves)
-    shares = [(s.offset, s.widths) for s in _piecewise_segments.(curves)]
-    offset, widths = first(shares)
-    all(x -> x[1] ≈ offset && length(x[2]) == length(widths) && x[2] ≈ widths, shares) ||
-        throw(
-            IS.DataFormatError(
-                "The piecewise cost curve of $(PSIP.get_name(d)) must have the same " *
-                "breakpoints in every investment period",
-            ),
-        )
-    return
 end
 
 function _capacity_by_time_step(container::OptimizationContainer, expression, name::String)
@@ -397,7 +397,10 @@ function _add_variable_cost_to_objective!(
         T(),
         FuelCost(),
         technology,
-        [multiplier * get_fuel_price(c) .* _piecewise_segments(c).slopes for c in curves],
+        [
+            multiplier * PSY.get_fuel_cost(c) .* _piecewise_segments(c).slopes for
+            c in curves
+        ],
         tech_model,
     )
     _add_vom_cost!(container, T(), technology, om_cost, first(curves), U(), tech_model)
@@ -520,23 +523,6 @@ _add_fuel_consumption!(
     ::String,
 ) = throw_unsupported_curve(first(curves))
 
-function _check_capital_cost_curve(technology::PSIP.Technology, curve::PiecewiseValueCurve)
-    data = IS.get_function_data(_incremental_curve(curve))
-    first(IS.get_x_coords(data)) >= 0.0 || throw(
-        IS.DataFormatError(
-            "The piecewise capital cost of $(PSIP.get_name(technology)) has a negative " *
-            "breakpoint",
-        ),
-    )
-    issorted(IS.get_y_coords(data)) || throw(
-        IS.DataFormatError(
-            "The piecewise capital cost of $(PSIP.get_name(technology)) has decreasing " *
-            "slopes; only convex curves are supported",
-        ),
-    )
-    return
-end
-
 _is_piecewise_value_curve(::Vector{<:IS.ValueCurve}) = false
 _is_piecewise_value_curve(::Vector{<:PiecewiseValueCurve}) = true
 
@@ -594,9 +580,8 @@ function _add_capital_cost_block_containers!(
     return
 end
 
-# A piecewise capital cost is a supply curve: its breakpoints are cumulative MW built over the
-# horizon, from zero, and each block is priced at its slope in USD/MW in the period it is built.
-# A capacity sized as `capacity_ratio` times the build is split into blocks of its own `meta`.
+# Breakpoints are cumulative MW built over the horizon and each block is priced at its slope in
+# the period it is built; a capacity of `capacity_ratio` times the build has its own `meta`
 function _add_cost_to_objective!(
     container::OptimizationContainer,
     ::T,
@@ -612,18 +597,9 @@ function _add_cost_to_objective!(
     D <: PSIP.Technology,
     U <: AbstractTechnologyFormulation,
 }
-    for curve in curves
-        _check_capital_cost_curve(technology, curve)
-    end
+    _check_piecewise_curves(technology, curves)
     blocks_by_period = _capital_cost_blocks.(curves)
     widths = first(blocks_by_period).widths
-    all(b -> length(b.widths) == length(widths) && b.widths ≈ widths, blocks_by_period) ||
-        throw(
-            IS.DataFormatError(
-                "The piecewise capital cost of $(PSIP.get_name(technology)) must have the " *
-                "same breakpoints in every investment period",
-            ),
-        )
     blocks = get_variable(container, CapitalCostBlockVariable(), D, meta)
     con_build = get_constraint(container, CapitalCostBlockBuildConstraint(), D, meta)
     con_limit = get_constraint(container, CapitalCostBlockLimitConstraint(), D, meta)

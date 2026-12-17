@@ -25,8 +25,6 @@ get_heat_rate(fuel_curve::PSY.FuelCurve{PSY.LinearCurve}) =
 
 get_heat_rate(fuel_curve::PSY.FuelCurve) = throw_unsupported_curve(fuel_curve)
 
-get_fuel_price(fuel_curve::PSY.FuelCurve) = PSY.get_fuel_cost(fuel_curve)
-
 # Technology whose operating costs hold the cost curve of a variable, which owns its series
 _operation_cost_owner(technology::PSIP.Technology, ::OperationsVariableType) = technology
 

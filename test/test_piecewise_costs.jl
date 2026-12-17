@@ -285,15 +285,7 @@ function _time_series_operation_cost_model(curves)
     m = _piecewise_model(CostCurve(LinearCurve(0.0)))
     portfolio = PSIN.get_portfolio(m)
     thermal = PSIP.get_technology(PIECEWISE_THERMAL_TYPE, portfolio, PIECEWISE_NAME)
-    key = PSIP.add_time_series!(
-        portfolio,
-        thermal,
-        SingleTimeSeries(;
-            name="variable_cost",
-            data=TimeArray([DateTime(2030), DateTime(2035)], curves),
-            resolution=Year(5),
-        ),
-    )
+    key = add_yearly_series!(portfolio, thermal, "variable_cost", curves)
     PSIP.set_operation_costs!(
         thermal,
         ThermalGenerationCost(;
@@ -442,15 +434,7 @@ function _time_series_capital_cost_model(curves, interconnection)
     m = _piecewise_model(CostCurve(LinearCurve(20.0)))
     portfolio = PSIN.get_portfolio(m)
     technology = PSIP.get_technology(PIECEWISE_THERMAL_TYPE, portfolio, PIECEWISE_NAME)
-    key = PSIP.add_time_series!(
-        portfolio,
-        technology,
-        SingleTimeSeries(;
-            name="piecewise_capital_cost",
-            data=TimeArray([DateTime(2030), DateTime(2035)], curves),
-            resolution=Year(5),
-        ),
-    )
+    key = add_yearly_series!(portfolio, technology, "piecewise_capital_cost", curves)
     PSIP.set_capital_costs!(
         technology,
         PSIP.CapitalCost(

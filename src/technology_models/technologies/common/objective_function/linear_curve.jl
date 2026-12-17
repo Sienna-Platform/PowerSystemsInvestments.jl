@@ -1,16 +1,7 @@
 # Call chain: objective_function! -> add_*_cost! -> _add_cost_to_objective! ->
 # _add_linearcurve_cost! (discounting) -> _add_linearcurve_variable_term_to_model!
 
-"""
-Adds to the cost function cost terms for sum of variables with common factor to be used for cost expression for optimization_container model.
-
-# Arguments
-
-  - container::OptimizationContainer : the optimization_container model built in PowerSimulations
-  - var_key::VariableKey: The variable name
-  - technology_name::String: The technology_name of the variable container
-  - cost_component::PSY.CostCurve{PSY.LinearCurve} : container for cost to be associated with variable
-"""
+# Linear capital cost: each period's slope plus the interconnection cost, per MW built
 function _add_cost_to_objective!(
     container::OptimizationContainer,
     ::T,
@@ -33,13 +24,18 @@ function _add_cost_to_objective!(
         capacity_ratio *
         objective_function_multiplier(T(), U()) *
         get_variable_multiplier(T(), technology, U())
-    _add_linearcurve_cost!(
-        container,
-        T(),
-        technology,
-        [scale * (PSY.get_proportional_term(c) + interconnection_cost) for c in curves],
-        tech_model,
-    )
+    factors = _capital_cost_factors(container, technology)
+    for (t, curve) in enumerate(curves)
+        _add_linearcurve_variable_term_to_model!(
+            container,
+            T(),
+            CapitalCostExpression(),
+            technology,
+            scale * (PSY.get_proportional_term(curve) + interconnection_cost) * factors[t],
+            t,
+            tech_model,
+        )
+    end
     return
 end
 
@@ -145,7 +141,7 @@ function _add_variable_cost_to_objective!(
         FuelCost(),
         technology,
         om_cost,
-        [multiplier * get_heat_rate(c) * get_fuel_price(c) for c in curves],
+        [multiplier * get_heat_rate(c) * PSY.get_fuel_cost(c) for c in curves],
         tech_model,
     )
     _add_vom_cost!(container, T(), technology, om_cost, first(curves), U(), tech_model)
@@ -247,28 +243,6 @@ _add_cost_to_objective!(
     "$(PSIP.get_name(technology)); use a LinearCurve, PiecewisePointCurve, " *
     "PiecewiseIncrementalCurve or PiecewiseAverageCurve.",
 )
-
-function _add_linearcurve_cost!(
-    container::OptimizationContainer,
-    ::T,
-    technology::PSIP.Technology,
-    proportional_terms::Vector{Float64},
-    tech_model::String,
-) where {T <: InvestmentVariableType}
-    factors = _capital_cost_factors(container, technology)
-    for t in get_investment_time_steps(IOM.get_time_mapping(container))
-        _add_linearcurve_variable_term_to_model!(
-            container,
-            T(),
-            CapitalCostExpression(),
-            technology,
-            proportional_terms[t] * factors[t],
-            t,
-            tech_model,
-        )
-    end
-    return
-end
 
 # Present value in the base year of one dollar of overnight cost per unit built in each
 # investment period: amortized over its years in service within the horizon and discounted
@@ -451,7 +425,7 @@ function _add_commitment_curve_cost_to_objective!(
     ::U,
     tech_model::String,
 ) where {T <: OperationsVariableType, U <: AbstractTechnologyFormulation}
-    fuel_terms = [get_commitment_fuel(T(), c) * get_fuel_price(c) for c in curves]
+    fuel_terms = [get_commitment_fuel(T(), c) * PSY.get_fuel_cost(c) for c in curves]
     if !all(iszero, fuel_terms)
         _add_linearcurve_cost!(
             container,

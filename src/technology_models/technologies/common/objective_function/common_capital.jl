@@ -19,9 +19,8 @@ end
 # Technology whose capital costs hold the curve priced on a build variable, which owns its series
 _capital_cost_owner(technology::PSIP.Technology, ::InvestmentVariableType) = technology
 
-# Capital cost curve of each investment period, read at the first date of the period for a time
-# series curve. A technology can't be built in periods outside its series: their builds are fixed
-# at 0 and they take the curve of the nearest period covered.
+# Capital cost curve of each investment period, read at its first date for a time series curve.
+# Builds in periods outside the series are fixed at 0 and priced like the nearest covered period.
 _capital_cost_curves!(
     container::OptimizationContainer,
     ::InvestmentVariableType,
@@ -52,24 +51,16 @@ _dispatch_capital_cost(d::PSIP.HydroTechnology) = _hydro_discharge_capital_cost(
 _dispatch_capital_cost(d::PSIP.StorageTechnology) = PSIP.get_discharge_capital_cost(PSIP.get_capital_costs(d), u"NU")
 #! format: on
 
-# Investment periods in which a technology can be built, from the capital cost curve of the
-# build that limits its dispatch. Co-located technologies are taken as buildable in all of them.
-_buildable_periods(container::OptimizationContainer, technology::PSIP.Technology) =
-    _buildable_periods(container, technology, _dispatch_capital_cost(technology))
-_buildable_periods(
-    container::OptimizationContainer,
-    ::PSIP.ColocatedSupplyStorageTechnology,
-) = trues(length(get_investment_time_steps(IOM.get_time_mapping(container))))
-_buildable_periods(container::OptimizationContainer, ::PSIP.Technology, ::IS.ValueCurve) =
+_covered_periods(container::OptimizationContainer, ::PSIP.Technology, ::IS.ValueCurve) =
     trues(length(get_investment_time_steps(IOM.get_time_mapping(container))))
-_buildable_periods(
+_covered_periods(
     container::OptimizationContainer,
-    technology::PSIP.Technology,
+    owner::PSIP.Technology,
     curve::IS.TimeSeriesValueCurve,
-) = _period_read_times(container, technology, IS.get_time_series_key(curve)).covered
+) = _period_read_times(container, owner, IS.get_time_series_key(curve)).covered
 
-# A technology can have capacity in investment period `t` if it has existing devices or can be
-# built in a period whose builds are still in service in `t`
+# Existing devices, or a capital cost curve of the build that limits dispatch covering a period
+# whose builds are in service in `t`; co-located technologies always can have capacity
 function _can_have_capacity(
     container::OptimizationContainer,
     technology::PSIP.Technology,
@@ -77,14 +68,38 @@ function _can_have_capacity(
 )
     isempty(PSIP.get_supplemental_attributes(PSIP.ExistingDevices, technology)) ||
         return true
-    buildable = _buildable_periods(container, technology)
+    buildable = _covered_periods(container, technology, _dispatch_capital_cost(technology))
     time_mapping = IOM.get_time_mapping(container)
     return any(buildable[p] for p in _in_service_periods(time_mapping, technology, t))
 end
 
-##################################
-####### BuildCapacity Cost #######
-##################################
+_can_have_capacity(
+    ::OptimizationContainer,
+    ::PSIP.ColocatedSupplyStorageTechnology,
+    ::Int,
+) = true
+
+#! format: off
+get_capital_cost_data(d::Union{PSIP.SupplyTechnology, PSIP.TransmissionTechnology, PSIP.DemandSideTechnology}, ::BuildCapacity, ::InvestmentTechnologyFormulation) = (PSIP.get_capital_cost(PSIP.get_capital_costs(d), u"NU"), PSIP.get_interconnection_cost(PSIP.get_capital_costs(d), u"NU"))
+get_capital_cost_data(d::PSIP.StorageTechnology, ::BuildEnergyCapacity, ::InvestmentTechnologyFormulation) = (PSIP.get_energy_capital_cost(PSIP.get_capital_costs(d), u"NU"), 0.0)
+get_capital_cost_data(d::PSIP.StorageTechnology, ::BuildChargeCapacity, ::InvestmentTechnologyFormulation) = (PSIP.get_charge_capital_cost(PSIP.get_capital_costs(d), u"NU"), 0.0)
+get_capital_cost_data(d::PSIP.StorageTechnology, ::BuildPowerCapacity, ::InvestmentTechnologyFormulation) = (get_power_capital_cost(d, PSIP.get_capital_costs(d)), PSIP.get_interconnection_cost(PSIP.get_capital_costs(d), u"NU"))
+get_capital_cost_data(d::PSIP.StorageTechnology, ::BuildPowerCapacity, ::Union{ContinuousAsymmetricInvestment, IntegerAsymmetricInvestment}) = (PSIP.get_discharge_capital_cost(PSIP.get_capital_costs(d), u"NU"), PSIP.get_interconnection_cost(PSIP.get_capital_costs(d), u"NU"))
+#! format: on
+
+# Storage power capacity is symmetric and priced with the discharge capital cost
+function get_power_capital_cost(
+    technology::PSIP.Technology,
+    capital_costs::PSIP.StorageCapitalCost,
+)
+    if PSIP.get_charge_capital_cost(capital_costs, u"NU") != PSY.LinearCurve(0.0)
+        error(
+            "Technology $(PSIP.get_name(technology)) has a charge capital cost, which is " *
+            "not currently supported: storage power capacity is priced with the discharge capital cost.",
+        )
+    end
+    return PSIP.get_discharge_capital_cost(capital_costs, u"NU")
+end
 
 function add_capital_cost!(
     container::OptimizationContainer,
@@ -93,27 +108,17 @@ function add_capital_cost!(
     ::V,
     tech_model::String,
 ) where {
-    T <: Union{
-        PSIP.GenerationTechnology,
-        PSIP.TransmissionTechnology,
-        PSIP.DemandSideTechnology,
-    },
-    U <: BuildCapacity,
+    T <: PSIP.Technology,
+    U <: BuildInvestmentVariableType,
     V <: InvestmentTechnologyFormulation,
 }
+    data = [get_capital_cost_data(d, U(), V()) for d in devices]
     curves = [
-        _capital_cost_curves!(
-            container,
-            U(),
-            d,
-            PSIP.get_capital_cost(PSIP.get_capital_costs(d), u"NU"),
-            tech_model,
-        ) for d in devices
+        _capital_cost_curves!(container, U(), d, curve, tech_model) for
+        (d, (curve, _)) in zip(devices, data)
     ]
     _add_capital_cost_block_containers!(container, U(), devices, curves, tech_model)
-    for (d, curve) in zip(devices, curves)
-        interconnection_cost =
-            PSIP.get_interconnection_cost(PSIP.get_capital_costs(d), u"NU")
+    for (d, curve, (_, interconnection_cost)) in zip(devices, curves, data)
         _add_cost_to_objective!(
             container,
             U(),
@@ -196,148 +201,6 @@ function _add_proportional_term!(
     lin_cost = linear_term * expr[name, time_period]
     add_to_objective_investment_expression!(container, lin_cost)
     return lin_cost
-end
-
-########################################
-####### BuildEnergyCapacity Cost #######
-########################################
-
-_storage_capital_cost(costs::PSIP.StorageCapitalCost, ::BuildEnergyCapacity) =
-    PSIP.get_energy_capital_cost(costs, u"NU")
-_storage_capital_cost(costs::PSIP.StorageCapitalCost, ::BuildChargeCapacity) =
-    PSIP.get_charge_capital_cost(costs, u"NU")
-
-function add_capital_cost!(
-    container::OptimizationContainer,
-    ::U,
-    devices::Vector{T},
-    ::V,
-    tech_model::String,
-) where {
-    T <: PSIP.StorageTechnology,
-    U <: Union{BuildEnergyCapacity, BuildChargeCapacity},
-    V <: InvestmentTechnologyFormulation,
-}
-    curves = [
-        _capital_cost_curves!(
-            container,
-            U(),
-            d,
-            _storage_capital_cost(PSIP.get_capital_costs(d), U()),
-            tech_model,
-        ) for d in devices
-    ]
-    _add_capital_cost_block_containers!(container, U(), devices, curves, tech_model)
-    for (d, curve) in zip(devices, curves)
-        _add_cost_to_objective!(container, U(), d, curve, V(), tech_model)
-    end
-    return
-end
-
-#######################################
-####### BuildPowerCapacity Cost #######
-#######################################
-
-# Storage power capacity is symmetric and priced with the discharge capital cost
-function get_power_capital_cost(
-    technology::PSIP.Technology,
-    capital_costs::PSIP.StorageCapitalCost,
-)
-    if PSIP.get_charge_capital_cost(capital_costs, u"NU") != PSY.LinearCurve(0.0)
-        error(
-            "Technology $(PSIP.get_name(technology)) has a charge capital cost, which is " *
-            "not currently supported: storage power capacity is priced with the discharge capital cost.",
-        )
-    end
-    return PSIP.get_discharge_capital_cost(capital_costs, u"NU")
-end
-
-_discharge_capital_cost(
-    d::PSIP.StorageTechnology,
-    costs,
-    ::InvestmentTechnologyFormulation,
-) = get_power_capital_cost(d, costs)
-_discharge_capital_cost(
-    ::PSIP.StorageTechnology,
-    costs,
-    ::Union{ContinuousAsymmetricInvestment, IntegerAsymmetricInvestment},
-) = PSIP.get_discharge_capital_cost(costs, u"NU")
-
-function add_capital_cost!(
-    container::OptimizationContainer,
-    ::U,
-    devices::Vector{T},
-    ::V,
-    tech_model::String,
-) where {
-    T <: PSIP.StorageTechnology,
-    U <: BuildPowerCapacity,
-    V <: InvestmentTechnologyFormulation,
-}
-    curves = [
-        _capital_cost_curves!(
-            container,
-            U(),
-            d,
-            _discharge_capital_cost(d, PSIP.get_capital_costs(d), V()),
-            tech_model,
-        ) for d in devices
-    ]
-    _add_capital_cost_block_containers!(container, U(), devices, curves, tech_model)
-    for (d, curve) in zip(devices, curves)
-        interconnection_cost =
-            PSIP.get_interconnection_cost(PSIP.get_capital_costs(d), u"NU")
-        _add_cost_to_objective!(
-            container,
-            U(),
-            d,
-            curve,
-            V(),
-            tech_model;
-            interconnection_cost=interconnection_cost,
-        )
-    end
-    return
-end
-
-########################################
-############ Colocated Costs ###########
-########################################
-
-function add_capital_cost!(
-    container::OptimizationContainer,
-    ::U,
-    devices::Vector{T},
-    ::V,
-    tech_model::String,
-) where {
-    T <: PSIP.ColocatedSupplyStorageTechnology,
-    U <: BuildInvestmentVariableType,
-    V <: InvestmentTechnologyFormulation,
-}
-    curves = [
-        _capital_cost_curves!(
-            container,
-            U(),
-            d,
-            first(get_capital_cost_data(d, U())),
-            tech_model,
-        ) for d in devices
-    ]
-    _add_capital_cost_block_containers!(container, U(), devices, curves, tech_model)
-    for (d, curve) in zip(devices, curves)
-        _, interconnection_cost = get_capital_cost_data(d, U())
-        _add_cost_to_objective!(
-            container,
-            U(),
-            d,
-            curve,
-            V(),
-            tech_model;
-            interconnection_cost=interconnection_cost,
-        )
-    end
-    return
 end
 
 function add_fixed_om_cost!(

@@ -10,6 +10,18 @@ const PSIP = PowerSystemsInvestmentsPortfolios
 const IS = InfrastructureSystems
 const PSY = PowerSystems
 
+# Adds a series with one value per year (on January 1) to `technology` and returns its key
+add_yearly_series!(portfolio, technology, name, data; years=(2030, 2035)) =
+    PSIP.add_time_series!(
+        portfolio,
+        technology,
+        SingleTimeSeries(;
+            name=name,
+            data=TimeArray(DateTime.(collect(years)), data),
+            resolution=Year(years[2] - years[1]),
+        ),
+    )
+
 # Zones and nodes are PowerSystems topology in the portfolio's base system
 test_zone(name) = PSY.Area(; input_basis=u"CU", name=name, base_power=100.0)
 
@@ -151,10 +163,6 @@ function test_2_zone_portfolio()
     )
 
     tstamp_ops = vcat(tstamp_2030_ops, tstamp_2035_ops)
-    tstamp_inv = [
-        DateTime("1/1/2030  0:00:00", "d/m/y  H:M:S"),
-        DateTime("1/1/2035  0:00:00", "d/m/y  H:M:S"),
-    ]
 
     ####################
     ##### Thermals #####
@@ -190,13 +198,6 @@ function test_2_zone_portfolio()
 
     coal_igcc_capex_2035 = 6869.263 # $/kW
     coal_new_capex_2035 = 3664.307 # $/kW
-
-    # Capital cost curves of 2030 and 2035, in $/MW
-    capital_cost_series(capex) = SingleTimeSeries(;
-        name="capital_cost",
-        data=TimeArray(tstamp_inv, IS.LinearFunctionData.(capex .* 1000.0)),
-        resolution=Year(5),
-    )
 
     t_th = SupplyTechnology{ThermalStandard}(;
         prime_mover_type=PrimeMovers.ST,
@@ -527,7 +528,13 @@ function test_2_zone_portfolio()
         (t_th_exp, [coal_new_capex, coal_new_capex_2035]),
         (t_re, [wind_capex, wind_capex_2035]),
     )
-        key = PSIP.add_time_series!(p_5bus, technology, capital_cost_series(capex))
+        # Capital cost curves of 2030 and 2035, from $/kW to $/MW
+        key = add_yearly_series!(
+            p_5bus,
+            technology,
+            "capital_cost",
+            IS.LinearFunctionData.(capex .* 1000.0),
+        )
         PSIP.set_capital_costs!(
             technology,
             PSIP.CapitalCost(IS.TimeSeriesLinearCurve(key), 0.0),

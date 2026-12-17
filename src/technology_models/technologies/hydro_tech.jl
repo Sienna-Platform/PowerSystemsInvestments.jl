@@ -513,42 +513,6 @@ _hydro_charge_capital_cost(::PSIP.CapitalCost) = PSY.LinearCurve(0.0)
 _hydro_charge_capital_cost(costs::PSIP.StorageCapitalCost) =
     PSIP.get_charge_capital_cost(costs, u"NU")
 
-function add_capital_cost!(
-    container::OptimizationContainer,
-    ::U,
-    devices::Vector{T},
-    ::V,
-    tech_model::String,
-) where {
-    T <: PSIP.HydroTechnology{<:Union{PSY.HydroPumpTurbine, PSY.HydroTurbine}},
-    U <: Union{BuildPowerCapacity, BuildEnergyCapacity, BuildChargeCapacity},
-    V <: InvestmentTechnologyFormulation,
-}
-    curves = [
-        _capital_cost_curves!(
-            container,
-            U(),
-            d,
-            first(get_capital_cost_data(d, U(), V())),
-            tech_model,
-        ) for d in devices
-    ]
-    _add_capital_cost_block_containers!(container, U(), devices, curves, tech_model)
-    for (d, curve) in zip(devices, curves)
-        _, interconnection_cost = get_capital_cost_data(d, U(), V())
-        _add_cost_to_objective!(
-            container,
-            U(),
-            d,
-            curve,
-            V(),
-            tech_model;
-            interconnection_cost=interconnection_cost,
-        )
-    end
-    return
-end
-
 function _add_cost_to_objective!(
     container::OptimizationContainer,
     ::T,
@@ -857,42 +821,6 @@ function add_constraints!(
                     JuMP.@constraint(jump_model, -change <= ramp_down * capacity[t])
             end
         end
-    end
-    return
-end
-
-function add_capital_cost!(
-    container::OptimizationContainer,
-    ::U,
-    devices::Vector{T},
-    ::V,
-    tech_model::String,
-) where {
-    T <: PSIP.HydroTechnology{PSY.HydroTurbine},
-    U <: BuildCapacity,
-    V <: InvestmentTechnologyFormulation,
-}
-    curves = [
-        _capital_cost_curves!(
-            container,
-            U(),
-            d,
-            first(get_capital_cost_data(d, U(), V())),
-            tech_model,
-        ) for d in devices
-    ]
-    _add_capital_cost_block_containers!(container, U(), devices, curves, tech_model)
-    for (d, curve) in zip(devices, curves)
-        _, interconnection_cost = get_capital_cost_data(d, U(), V())
-        _add_cost_to_objective!(
-            container,
-            U(),
-            d,
-            curve,
-            V(),
-            tech_model;
-            interconnection_cost=interconnection_cost,
-        )
     end
     return
 end

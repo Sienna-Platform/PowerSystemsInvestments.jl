@@ -88,17 +88,11 @@ function _retrofit_model(;
         PSIP.add_supplemental_attribute!(portfolio, option, retrofit)
         attach_to_source && PSIP.add_supplemental_attribute!(portfolio, coal, retrofit)
         if ix == 1 && !isnothing(capex_multipliers)
-            key = PSIP.add_time_series!(
+            key = add_yearly_series!(
                 portfolio,
                 option,
-                SingleTimeSeries(;
-                    name="capital_cost",
-                    data=TimeArray(
-                        first.(RETROFIT_DAYS),
-                        IS.LinearFunctionData.(cost .* capex_multipliers),
-                    ),
-                    resolution=Year(5),
-                ),
+                "capital_cost",
+                IS.LinearFunctionData.(cost .* capex_multipliers),
             )
             PSIP.set_capital_costs!(
                 option,

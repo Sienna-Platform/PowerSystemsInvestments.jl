@@ -354,17 +354,12 @@ end
             p, op_days = test_2_zone_portfolio()
             template, capital = _capital_cost_template(op_days)
             wind = PSIP.get_technology(wind_type, p, "wind")
-            key = PSIP.add_time_series!(
+            key = add_yearly_series!(
                 p,
                 wind,
-                SingleTimeSeries(;
-                    name="windowed_capital_cost",
-                    data=TimeArray(
-                        DateTime.(collect(years)),
-                        IS.LinearFunctionData.([1e6, 0.9e6]),
-                    ),
-                    resolution=Year(last(years) - first(years)),
-                ),
+                "windowed_capital_cost",
+                IS.LinearFunctionData.([1e6, 0.9e6]);
+                years=years,
             )
             PSIP.set_capital_costs!(
                 wind,
@@ -399,17 +394,12 @@ end
         storage = PSIP.get_storage_technology(colocated)
         solar = PSIP.get_supply_technology(colocated)
         curve(owner, years, slopes) = IS.TimeSeriesLinearCurve(
-            PSIP.add_time_series!(
+            add_yearly_series!(
                 p,
                 owner,
-                SingleTimeSeries(;
-                    name="capital_cost",
-                    data=TimeArray(
-                        DateTime.(collect(years)),
-                        IS.LinearFunctionData.(slopes),
-                    ),
-                    resolution=Year(5),
-                ),
+                "capital_cost",
+                IS.LinearFunctionData.(slopes);
+                years=years,
             ),
         )
         power_slopes = [2.0e5, 1.0e5]
