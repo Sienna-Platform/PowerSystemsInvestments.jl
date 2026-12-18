@@ -193,7 +193,7 @@ function construct_technologies!(
     tech_model_vector::Vector{X},
 ) where {
     T <: PSIP.HydroTechnology{PSY.HydroPumpTurbine},
-    B <: ContinuousInvestment,
+    B <: Union{ContinuousInvestment, IntegerInvestment, BinaryInvestment},
     X <: TechnologyModel,
 }
     devices = [PSIP.get_technology(T, p, n) for n in names]
@@ -224,7 +224,7 @@ function construct_technologies!(
     tech_model_vector::Vector{X},
 ) where {
     T <: PSIP.HydroTechnology{PSY.HydroPumpTurbine},
-    B <: ContinuousAsymmetricInvestment,
+    B <: Union{ContinuousAsymmetricInvestment, IntegerAsymmetricInvestment},
     X <: TechnologyModel,
 }
     devices = [PSIP.get_technology(T, p, n) for n in names]
@@ -303,7 +303,7 @@ function construct_technologies!(
     tech_model_vector::Vector{X},
 ) where {
     T <: PSIP.HydroTechnology{PSY.HydroPumpTurbine},
-    B <: ContinuousInvestment,
+    B <: Union{ContinuousInvestment, IntegerInvestment},
     X <: TechnologyModel,
 }
     devices = [PSIP.get_technology(T, p, n) for n in names]
@@ -335,7 +335,53 @@ function construct_technologies!(
     tech_model_vector::Vector{X},
 ) where {
     T <: PSIP.HydroTechnology{PSY.HydroPumpTurbine},
-    B <: ContinuousAsymmetricInvestment,
+    B <: BinaryInvestment,
+    X <: TechnologyModel,
+}
+    devices = [PSIP.get_technology(T, p, n) for n in names]
+
+    objective_function!(container, devices, B())
+
+    add_constraints!(
+        container,
+        CumulativePowerCapacityLimit(),
+        CumulativePowerCapacity(),
+        devices,
+        B(),
+    )
+    add_constraints!(
+        container,
+        SingleUnitInvestmentConstraint(),
+        BuildPowerCapacity(),
+        devices,
+        B(),
+    )
+    add_constraints!(
+        container,
+        SingleUnitInvestmentConstraint(),
+        BuildEnergyCapacity(),
+        devices,
+        B(),
+    )
+
+    add_constraints!(container, StorageDurationLowerBoundConstraint(), devices, B())
+    add_constraints!(container, StorageDurationUpperBoundConstraint(), devices, B())
+    return
+end
+
+function construct_technologies!(
+    container::OptimizationContainer,
+    p::PSIP.Portfolio,
+    names::Vector{String},
+    ::ModelConstructStage,
+    ::CapitalCostModel,
+    tech_type::Type{T},
+    tech_formulation::Type{B},
+    transport_model::TransportModel{<:AbstractTransportAggregation},
+    tech_model_vector::Vector{X},
+) where {
+    T <: PSIP.HydroTechnology{PSY.HydroPumpTurbine},
+    B <: Union{ContinuousAsymmetricInvestment, IntegerAsymmetricInvestment},
     X <: TechnologyModel,
 }
     devices = [PSIP.get_technology(T, p, n) for n in names]
@@ -423,7 +469,7 @@ function construct_technologies!(
     tech_model_vector::Vector{X},
 ) where {
     T <: PSIP.HydroTechnology{PSY.HydroTurbine},
-    B <: ContinuousInvestment,
+    B <: Union{ContinuousInvestment, IntegerInvestment, BinaryInvestment},
     X <: TechnologyModel,
 }
     devices = [PSIP.get_technology(T, p, n) for n in names]
@@ -483,7 +529,7 @@ function construct_technologies!(
     tech_model_vector::Vector{X},
 ) where {
     T <: PSIP.HydroTechnology{PSY.HydroTurbine},
-    B <: ContinuousInvestment,
+    B <: Union{ContinuousInvestment, IntegerInvestment},
     X <: TechnologyModel,
 }
     devices = [PSIP.get_technology(T, p, n) for n in names]
@@ -501,6 +547,59 @@ function construct_technologies!(
         container,
         MinimumCumulativeCapacity(),
         CumulativeCapacity(),
+        devices,
+        B(),
+    )
+
+    add_constraints!(container, StorageDurationLowerBoundConstraint(), devices, B())
+    add_constraints!(container, StorageDurationUpperBoundConstraint(), devices, B())
+    return
+end
+
+function construct_technologies!(
+    container::OptimizationContainer,
+    p::PSIP.Portfolio,
+    names::Vector{String},
+    ::ModelConstructStage,
+    ::CapitalCostModel,
+    tech_type::Type{T},
+    tech_formulation::Type{B},
+    transport_model::TransportModel{<:AbstractTransportAggregation},
+    tech_model_vector::Vector{X},
+) where {
+    T <: PSIP.HydroTechnology{PSY.HydroTurbine},
+    B <: BinaryInvestment,
+    X <: TechnologyModel,
+}
+    devices = [PSIP.get_technology(T, p, n) for n in names]
+
+    objective_function!(container, devices, B())
+
+    add_constraints!(
+        container,
+        CumulativeCapacityLimit(),
+        CumulativeCapacity(),
+        devices,
+        B(),
+    )
+    add_constraints!(
+        container,
+        MinimumCumulativeCapacity(),
+        CumulativeCapacity(),
+        devices,
+        B(),
+    )
+    add_constraints!(
+        container,
+        SingleUnitInvestmentConstraint(),
+        BuildCapacity(),
+        devices,
+        B(),
+    )
+    add_constraints!(
+        container,
+        SingleUnitInvestmentConstraint(),
+        BuildEnergyCapacity(),
         devices,
         B(),
     )

@@ -200,7 +200,13 @@ function add_constraints!(
     tech_model = string(S)
     variable = get_variable(container, V(), D, tech_model)
     names = get_variable_names(devices)
-    constraint = add_constraints_container!(container, T(), D, names, meta=tech_model)
+    constraint = add_constraints_container!(
+        container,
+        T(),
+        D,
+        names,
+        meta="$(tech_model)_$(nameof(V))",
+    )
     for name in names
         constraint[name] = JuMP.@constraint(
             get_jump_model(container),

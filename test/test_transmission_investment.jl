@@ -192,7 +192,7 @@ end
                         container,
                         PSIN.SingleUnitInvestmentConstraint(),
                         line_type,
-                        meta,
+                        "$(meta)_BuildCapacity",
                     )
                     @test JuMP.normalized_rhs(single_unit[name]) == 1.0
                 end

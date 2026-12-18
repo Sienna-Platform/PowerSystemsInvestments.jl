@@ -1,6 +1,6 @@
 #! format: off
-_supported_investment_formulations(::Type{<:PSIP.HydroTechnology}) = (ContinuousInvestment,)
-_supported_investment_formulations(::Type{<:PSIP.HydroTechnology{PSY.HydroPumpTurbine}}) = (ContinuousInvestment, ContinuousAsymmetricInvestment)
+_supported_investment_formulations(::Type{<:PSIP.HydroTechnology}) = (ContinuousInvestment, IntegerInvestment, BinaryInvestment)
+_supported_investment_formulations(::Type{<:PSIP.HydroTechnology{PSY.HydroPumpTurbine}}) = (ContinuousInvestment, IntegerInvestment, BinaryInvestment, ContinuousAsymmetricInvestment, IntegerAsymmetricInvestment)
 _supported_operation_formulations(::Type{<:PSIP.HydroTechnology}) = ()
 _supported_operation_formulations(::Type{<:PSIP.HydroTechnology{PSY.HydroDispatch}}) = (BasicDispatch, BasicDispatchWithBudget, FixedOutput)
 _supported_operation_formulations(::Type{<:PSIP.HydroTechnology{PSY.HydroPumpTurbine}}) = (CyclicalStorageDispatch, LinkedStorageDispatch)
@@ -8,6 +8,10 @@ _supported_operation_formulations(::Type{<:PSIP.HydroTechnology{PSY.HydroTurbine
 
 # The level of a linked formulation is relative to the start of its representative period
 get_variable_lower_bound(::StateOfChargeVariable, ::PSIP.HydroTechnology, ::Union{LinkedStorageDispatch, LinkedReservoirDispatch}) = nothing
+
+get_variable_multiplier(::Union{BuildCapacity, BuildPowerCapacity}, d::PSIP.HydroTechnology, ::Union{IntegerInvestment, BinaryInvestment, IntegerAsymmetricInvestment}) = PSIP.get_unit_size(d, u"NU")
+get_variable_multiplier(::BuildEnergyCapacity, d::PSIP.HydroTechnology, ::Union{IntegerInvestment, BinaryInvestment, IntegerAsymmetricInvestment}) = PSIP.get_unit_size_reservoir(d, u"NU")
+get_variable_multiplier(::BuildChargeCapacity, d::PSIP.HydroTechnology{PSY.HydroPumpTurbine}, ::IntegerAsymmetricInvestment) = PSIP.get_unit_size_pump(d, u"NU")
 
 _turbine_capacity(::Type{<:PSIP.HydroTechnology{PSY.HydroPumpTurbine}}) = CumulativePowerCapacity()
 _turbine_capacity(::Type{<:PSIP.HydroTechnology{PSY.HydroTurbine}}) = CumulativeCapacity()
@@ -21,7 +25,7 @@ get_cumulative_limits(d::PSIP.HydroTechnology{PSY.HydroPumpTurbine}, ::Cumulativ
 
 get_limit_coefficient(::OutputActivePowerVariableLimitsConstraint, d::PSIP.HydroTechnology{PSY.HydroPumpTurbine}, ::InvestmentTechnologyFormulation) = get_availability(d)
 get_limit_coefficient(::InputActivePowerVariableLimitsConstraint, d::PSIP.HydroTechnology{PSY.HydroPumpTurbine}, ::InvestmentTechnologyFormulation) = get_availability(d) * PSIP.get_pump_capacity_ratio(d)
-get_limit_coefficient(::InputActivePowerVariableLimitsConstraint, d::PSIP.HydroTechnology{PSY.HydroPumpTurbine}, ::ContinuousAsymmetricInvestment) = get_availability(d)
+get_limit_coefficient(::InputActivePowerVariableLimitsConstraint, d::PSIP.HydroTechnology{PSY.HydroPumpTurbine}, ::Union{ContinuousAsymmetricInvestment, IntegerAsymmetricInvestment}) = get_availability(d)
 #! format: on
 
 check_hydro_capital_cost(d::PSIP.HydroTechnology) =
@@ -139,7 +143,7 @@ function add_expression!(
 ) where {
     T <: CumulativePowerCapacity,
     U <: Vector{D},
-    V <: Union{ContinuousInvestment, ContinuousAsymmetricInvestment},
+    V <: InvestmentTechnologyFormulation,
 } where {D <: PSIP.HydroTechnology{PSY.HydroPumpTurbine}}
     IS.@assert_op length(devices) > 0
     time_mapping = IOM.get_time_mapping(container)
@@ -180,7 +184,7 @@ function add_expression!(
 ) where {
     T <: CumulativeEnergyCapacity,
     U <: Vector{D},
-    V <: Union{ContinuousInvestment, ContinuousAsymmetricInvestment},
+    V <: InvestmentTechnologyFormulation,
 } where {D <: PSIP.HydroTechnology{<:Union{PSY.HydroPumpTurbine, PSY.HydroTurbine}}}
     IS.@assert_op length(devices) > 0
     time_mapping = IOM.get_time_mapping(container)
@@ -471,7 +475,7 @@ end
 function get_capital_cost_data(
     d::PSIP.HydroTechnology{PSY.HydroPumpTurbine},
     ::BuildPowerCapacity,
-    ::ContinuousAsymmetricInvestment,
+    ::Union{ContinuousAsymmetricInvestment, IntegerAsymmetricInvestment},
 )
     costs = PSIP.get_capital_costs(d)
     return _hydro_discharge_capital_cost(costs), PSIP.get_interconnection_cost(costs, u"NU")
@@ -480,7 +484,7 @@ end
 function get_capital_cost_data(
     d::PSIP.HydroTechnology{PSY.HydroPumpTurbine},
     ::BuildChargeCapacity,
-    ::ContinuousAsymmetricInvestment,
+    ::Union{ContinuousAsymmetricInvestment, IntegerAsymmetricInvestment},
 )
     return _hydro_charge_capital_cost(PSIP.get_capital_costs(d)), 0.0
 end
@@ -606,7 +610,7 @@ function objective_function!(
     formulation::S,
 ) where {
     T <: PSIP.HydroTechnology{PSY.HydroPumpTurbine},
-    S <: ContinuousAsymmetricInvestment,
+    S <: Union{ContinuousAsymmetricInvestment, IntegerAsymmetricInvestment},
 }
     tech_model = string(S)
     add_capital_cost!(container, BuildEnergyCapacity(), devices, formulation, tech_model)

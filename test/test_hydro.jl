@@ -460,15 +460,13 @@ end
 
 @testset "Hydro supported formulations" begin
     for (technology_type, investment, operation) in (
-        (HYDRO_ROR_TYPE, IntegerInvestment, BasicDispatch),
+        (HYDRO_ROR_TYPE, IntegerAsymmetricInvestment, BasicDispatch),
         (HYDRO_ROR_TYPE, ContinuousInvestment, ReservoirDispatch),
         (PUMPED_TYPE, ContinuousInvestment, BasicDispatch),
-        (PUMPED_TYPE, IntegerInvestment, CyclicalStorageDispatch),
-        (PUMPED_TYPE, IntegerAsymmetricInvestment, CyclicalStorageDispatch),
         (RESERVOIR_TYPE, ContinuousAsymmetricInvestment, ReservoirDispatch),
+        (RESERVOIR_TYPE, IntegerAsymmetricInvestment, ReservoirDispatch),
         (RESERVOIR_TYPE, ContinuousInvestment, BasicDispatch),
         (RESERVOIR_TYPE, ContinuousInvestment, CyclicalStorageDispatch),
-        (RESERVOIR_TYPE, IntegerInvestment, ReservoirDispatch),
         (PSIP.SupplyTechnology{PSY.HydroDispatch}, ContinuousInvestment, BasicDispatch),
     )
         @test_throws ArgumentError TechnologyModel(
@@ -490,6 +488,22 @@ end
         @test TechnologyModel(
             technology_type,
             ContinuousInvestment,
+            operation,
+            BasicDispatchFeasibility,
+        ) isa TechnologyModel
+    end
+    for (technology_type, investment, operation) in (
+        (HYDRO_ROR_TYPE, IntegerInvestment, BasicDispatch),
+        (HYDRO_ROR_TYPE, BinaryInvestment, BasicDispatch),
+        (PUMPED_TYPE, IntegerInvestment, CyclicalStorageDispatch),
+        (PUMPED_TYPE, BinaryInvestment, CyclicalStorageDispatch),
+        (PUMPED_TYPE, IntegerAsymmetricInvestment, CyclicalStorageDispatch),
+        (RESERVOIR_TYPE, IntegerInvestment, ReservoirDispatch),
+        (RESERVOIR_TYPE, BinaryInvestment, ReservoirDispatch),
+    )
+        @test TechnologyModel(
+            technology_type,
+            investment,
             operation,
             BasicDispatchFeasibility,
         ) isa TechnologyModel
@@ -870,6 +884,140 @@ end
     @test _objective_coefficient(o, build_charge["pumped", 1]) ≈
           factors.capital * charge_cost
     @test solve!(m) == PSIN.RunStatus.SUCCESSFULLY_FINALIZED
+end
+
+@testset "Discrete hydro investment" begin
+    turbine = (BuildCapacity, CapacityAdditions, 25.0)
+    power = (BuildPowerCapacity, PowerCapacityAdditions, 25.0)
+    reservoir = (BuildEnergyCapacity, EnergyCapacityAdditions, 150.0)
+    pump = (BuildChargeCapacity, ChargeCapacityAdditions, 10.0)
+    storage_capital_costs = PSIP.StorageCapitalCost(;
+        charge_capital_cost=PSY.LinearCurve(3.0e5),
+        discharge_capital_cost=PSY.LinearCurve(1.0e6),
+        energy_capital_cost=PSY.LinearCurve(2.0e4),
+        interconnection_cost=0.0,
+    )
+    reservoir_capital_costs = PSIP.StorageCapitalCost(;
+        charge_capital_cost=PSY.LinearCurve(0.0),
+        discharge_capital_cost=PSY.LinearCurve(1.0e6),
+        energy_capital_cost=PSY.LinearCurve(2.0e4),
+        interconnection_cost=0.0,
+    )
+    for (technology_type, name, operation, portfolio, investment, continuous, builds) in (
+        (
+            HYDRO_ROR_TYPE,
+            "hydro",
+            BasicDispatch,
+            _ror_portfolio,
+            IntegerInvestment,
+            ContinuousInvestment,
+            [turbine],
+        ),
+        (
+            HYDRO_ROR_TYPE,
+            "hydro",
+            BasicDispatch,
+            _ror_portfolio,
+            BinaryInvestment,
+            ContinuousInvestment,
+            [turbine],
+        ),
+        (
+            RESERVOIR_TYPE,
+            "reservoir",
+            ReservoirDispatch,
+            () -> _reservoir_portfolio(; capital_costs=reservoir_capital_costs),
+            IntegerInvestment,
+            ContinuousInvestment,
+            [turbine, reservoir],
+        ),
+        (
+            RESERVOIR_TYPE,
+            "reservoir",
+            ReservoirDispatch,
+            () -> _reservoir_portfolio(; capital_costs=reservoir_capital_costs),
+            BinaryInvestment,
+            ContinuousInvestment,
+            [turbine, reservoir],
+        ),
+        (
+            PUMPED_TYPE,
+            "pumped",
+            CyclicalStorageDispatch,
+            () -> _pumped_portfolio(; capital_costs=storage_capital_costs),
+            IntegerInvestment,
+            ContinuousInvestment,
+            [power, reservoir],
+        ),
+        (
+            PUMPED_TYPE,
+            "pumped",
+            CyclicalStorageDispatch,
+            () -> _pumped_portfolio(; capital_costs=storage_capital_costs),
+            BinaryInvestment,
+            ContinuousInvestment,
+            [power, reservoir],
+        ),
+        (
+            PUMPED_TYPE,
+            "pumped",
+            CyclicalStorageDispatch,
+            () -> _pumped_portfolio(; capital_costs=storage_capital_costs),
+            IntegerAsymmetricInvestment,
+            ContinuousAsymmetricInvestment,
+            [power, reservoir, pump],
+        ),
+    )
+        models = map((investment, continuous)) do formulation
+            p = portfolio()
+            technology = PSIP.get_technology(technology_type, p, name)
+            PSIP.set_unit_size!(technology, turbine[3] * u"MW")
+            PSIP.set_unit_size_reservoir!(technology, reservoir[3] * u"MWh")
+            PSIP.set_unit_size_pump!(technology, pump[3] * u"MW")
+            return _build_hydro_model(
+                _hydro_test_model(
+                    p,
+                    HYDRO_DAYS,
+                    technology_type,
+                    name,
+                    operation;
+                    investment=formulation,
+                ),
+            )
+        end
+        container, continuous_container = PSIN.get_optimization_container.(models)
+        meta, continuous_meta = string.((investment, continuous))
+        for (build_type, additions_type, unit_size) in builds
+            build = PSIN.get_variable(container, build_type(), technology_type, meta)
+            additions =
+                PSIN.get_expression(container, additions_type(), technology_type, meta)
+            @test JuMP.coefficient(additions[name, 1], build[name, 1]) == unit_size
+            if investment == BinaryInvestment
+                @test JuMP.is_binary(build[name, 1])
+                single_unit = PSIN.get_constraint(
+                    container,
+                    PSIN.SingleUnitInvestmentConstraint(),
+                    technology_type,
+                    "$(meta)_$(nameof(build_type))",
+                )
+                @test JuMP.normalized_rhs(single_unit[name]) == 1.0
+            else
+                @test JuMP.is_integer(build[name, 1])
+            end
+            continuous_build = PSIN.get_variable(
+                continuous_container,
+                build_type(),
+                technology_type,
+                continuous_meta,
+            )
+            @test _objective_coefficient((container=container,), build[name, 1]) ≈
+                  unit_size * _objective_coefficient(
+                (container=continuous_container,),
+                continuous_build[name, 1],
+            )
+        end
+        @test solve!(first(models)) == PSIN.RunStatus.SUCCESSFULLY_FINALIZED
+    end
 end
 
 @testset "Pumped hydro in requirements" begin
