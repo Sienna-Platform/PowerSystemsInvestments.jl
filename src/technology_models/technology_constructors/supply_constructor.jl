@@ -41,6 +41,13 @@ function construct_technologies!(
     devices = [PSIP.get_technology(T, p, n) for n in names]
 
     add_variable!(container, ActivePowerVariable(), devices, C())
+    add_variable!(
+        container,
+        PiecewiseCostSegmentVariable(),
+        ActivePowerVariable(),
+        devices,
+        C(),
+    )
 
     add_to_expression!(container, EnergyBalance(), devices, C(), transport_model)
 
@@ -74,6 +81,13 @@ function construct_technologies!(
     devices = [PSIP.get_technology(T, p, n) for n in names]
 
     add_variable!(container, ActivePowerVariable(), devices, C())
+    add_variable!(
+        container,
+        PiecewiseCostSegmentVariable(),
+        ActivePowerVariable(),
+        devices,
+        C(),
+    )
 
     add_to_expression!(container, EnergyBalance(), devices, C(), transport_model)
 
@@ -104,6 +118,13 @@ function construct_technologies!(
     devices = [PSIP.get_technology(T, p, n) for n in names]
 
     add_variable!(container, ActivePowerVariable(), devices, C())
+    add_variable!(
+        container,
+        PiecewiseCostSegmentVariable(),
+        ActivePowerVariable(),
+        devices,
+        C(),
+    )
 
     add_variable!(container, CommittedCapacityVariable(), devices, C())
     add_variable!(container, StartUpCapacityVariable(), devices, C())
@@ -201,6 +222,24 @@ function construct_technologies!(
 
     add_constraints!(
         container,
+        PiecewiseCostOutputConstraint(),
+        ActivePowerVariable(),
+        devices,
+        C(),
+        tech_model_vector,
+    )
+
+    add_constraints!(
+        container,
+        PiecewiseCostSegmentLimitConstraint(),
+        ActivePowerVariable(),
+        devices,
+        C(),
+        tech_model_vector,
+    )
+
+    add_constraints!(
+        container,
         ActivePowerLimitsConstraint(),
         ActivePowerVariable(),
         devices,
@@ -227,6 +266,24 @@ function construct_technologies!(
 }
     devices = [PSIP.get_technology(T, p, n) for n in names]
     objective_function!(container, devices, C())
+
+    add_constraints!(
+        container,
+        PiecewiseCostOutputConstraint(),
+        ActivePowerVariable(),
+        devices,
+        C(),
+        tech_model_vector,
+    )
+
+    add_constraints!(
+        container,
+        PiecewiseCostSegmentLimitConstraint(),
+        ActivePowerVariable(),
+        devices,
+        C(),
+        tech_model_vector,
+    )
     add_constraints!(
         container,
         ActivePowerLimitsConstraint(),
@@ -263,6 +320,24 @@ function construct_technologies!(
 
     add_constraints!(
         container,
+        PiecewiseCostOutputConstraint(),
+        ActivePowerVariable(),
+        devices,
+        C(),
+        tech_model_vector,
+    )
+
+    add_constraints!(
+        container,
+        PiecewiseCostSegmentLimitConstraint(),
+        ActivePowerVariable(),
+        devices,
+        C(),
+        tech_model_vector,
+    )
+
+    add_constraints!(
+        container,
         ActivePowerLimitsConstraint(),
         ActivePowerVariable(),
         devices,
@@ -290,6 +365,24 @@ function construct_technologies!(
     devices = [PSIP.get_technology(T, p, n) for n in names]
 
     objective_function!(container, devices, C())
+
+    add_constraints!(
+        container,
+        PiecewiseCostOutputConstraint(),
+        ActivePowerVariable(),
+        devices,
+        C(),
+        tech_model_vector,
+    )
+
+    add_constraints!(
+        container,
+        PiecewiseCostSegmentLimitConstraint(),
+        ActivePowerVariable(),
+        devices,
+        C(),
+        tech_model_vector,
+    )
 
     add_constraints!(
         container,

@@ -27,6 +27,11 @@ Charge capacity built for a storage technology with asymmetric investment
 struct BuildChargeCapacity <: BuildInvestmentVariableType end
 
 """
+Capacity built in one block of a piecewise capital cost (MW, or MWh for storage energy)
+"""
+struct CapitalCostBlockVariable <: InvestmentVariableType end
+
+"""
 Capacity of the supply technology of a co-located technology
 """
 struct BuildSupplyCapacity <: BuildInvestmentVariableType end
@@ -66,6 +71,11 @@ struct StateOfChargeVariable <: OperationsVariableType end
 Water released from a hydro reservoir without generating, in MW of turbine output
 """
 struct WaterSpillageVariable <: OperationsVariableType end
+
+"""
+Output in one segment of a piecewise variable cost (MW)
+"""
+struct PiecewiseCostSegmentVariable <: OperationsVariableType end
 
 """
 Storage level at the start of each run of consecutive periods with the same representative

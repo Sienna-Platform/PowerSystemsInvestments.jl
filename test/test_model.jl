@@ -663,7 +663,14 @@ end
         p_5bus,
         thermal_type(;
             prime_mover_type=PrimeMovers.ST,
-            capital_costs=PSIP.get_capital_costs(expensive),
+            capital_costs=PSIP.CapitalCost(
+                IS.build_static_curve(
+                    PSIP.get_capital_cost(PSIP.get_capital_costs(expensive), u"NU"),
+                    expensive,
+                    DateTime(2030),
+                ),
+                0.0,
+            ),
             available=true,
             name="time_index",
             fuel=[ThermalFuels.COAL],
@@ -1670,11 +1677,17 @@ end
             curtailment_cost=CostCurve(LinearCurve(curtailment_price)),
         ),
     )
-    # The capex time series have no value for 2028
-    PSIP.remove_time_series!(p_5bus, IS.SingleTimeSeries, wind, "inv_capex")
-    for name in ("cheap_thermal", "expensive_thermal")
-        technology = PSIP.get_technology(thermal_type, p_5bus, name)
-        PSIP.remove_time_series!(p_5bus, IS.SingleTimeSeries, technology, "inv_capex")
+    # The capital cost time series have no value for 2028
+    for technology in (
+        wind,
+        PSIP.get_technology(thermal_type, p_5bus, "cheap_thermal"),
+        PSIP.get_technology(thermal_type, p_5bus, "expensive_thermal"),
+    )
+        curve = PSIP.get_capital_cost(PSIP.get_capital_costs(technology), u"NU")
+        PSIP.set_capital_costs!(
+            technology,
+            PSIP.CapitalCost(IS.build_static_curve(curve, technology, DateTime(2030)), 0.0),
+        )
     end
     periods = [
         (Date(Month(1), Year(2028)), Date(Month(12), Year(2034))),

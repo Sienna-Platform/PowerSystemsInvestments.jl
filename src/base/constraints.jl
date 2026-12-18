@@ -22,6 +22,10 @@ struct CumulativeInverterCapacityLimit <: CumulativeInvestmentLimitConstraint en
 
 struct StorageDurationLowerBoundConstraint <: ConstraintType end
 
+struct CapitalCostBlockBuildConstraint <: ConstraintType end
+
+struct CapitalCostBlockLimitConstraint <: ConstraintType end
+
 struct StorageDurationUpperBoundConstraint <: ConstraintType end
 
 ### Operations Constraints ###
@@ -81,6 +85,9 @@ struct MinimumUpTimeConstraint <: OperationVariableLimitsConstraintType end
 struct MinimumDownTimeConstraint <: OperationVariableLimitsConstraintType end
 
 struct RampRateConstraint <: OperationVariableLimitsConstraintType end
+
+struct PiecewiseCostOutputConstraint <: ConstraintType end
+struct PiecewiseCostSegmentLimitConstraint <: OperationVariableLimitsConstraintType end
 
 struct CommittedCapacityTrackingConstraint <: OperationVariableLimitsConstraintType end
 

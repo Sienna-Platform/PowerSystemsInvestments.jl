@@ -126,10 +126,13 @@ function add_expression!(
         init_cap = PSIP.get_existing_capacity_mw(portfolio, d)
         check_multi_region_technology(d, init_cap)
         for name in get_variable_names(d)
-            running = JuMP.AffExpr(init_cap)
             for t in time_steps
-                JuMP.add_to_expression!(running, additions[name, t])
-                expression[name, t] = copy(running)
+                expression[name, t] = JuMP.@expression(
+                    get_jump_model(container),
+                    init_cap + sum(
+                        additions[name, p] for p in _in_service_periods(time_mapping, d, t)
+                    )
+                )
             end
         end
     end
@@ -225,30 +228,24 @@ function add_expression!(
     if isempty(fuel_devices)
         return
     end
-    time_mapping = IOM.get_time_mapping(container)
-    time_steps = get_time_steps(time_mapping)
-    consecutive_slices = get_consecutive_slices(time_mapping)
     tech_model = string(S)
-
-    variable = get_variable(container, ActivePowerVariable(), D, tech_model)
     expression = add_expression_container!(
         container,
         expression_type,
         D,
         get_variable_names(fuel_devices),
-        time_steps,
+        get_time_steps(IOM.get_time_mapping(container)),
         meta=tech_model,
     )
 
     for d in fuel_devices
-        fuel_curve = PSY.get_variable_operation_cost(get_supply_operation_costs(d))
-        heat_rate = get_heat_rate(fuel_curve)
-        for op_ix in get_all_indexes(time_mapping)
-            fuel_per_mw = heat_rate * get_time_step_length(time_mapping, op_ix)
-            for name in get_variable_names(d), t in consecutive_slices[op_ix]
-                JuMP.add_to_expression!(expression[name, t], fuel_per_mw, variable[name, t])
-            end
-        end
+        curves = _operation_cost_curves(
+            container,
+            d,
+            ActivePowerVariable(),
+            PSY.get_variable_operation_cost(get_supply_operation_costs(d)),
+        )
+        _add_fuel_consumption!(expression, container, D, d, curves, tech_model)
     end
 
     return
@@ -276,11 +273,18 @@ function add_to_expression!(
     start_up_cap = get_variable(container, StartUpCapacityVariable(), D, tech_model)
     committed_cap = get_variable(container, CommittedCapacityVariable(), D, tech_model)
     expression = get_expression(container, expression_type, D, tech_model)
+    periods = get_inverse_invest_mapping(time_mapping)
     for d in fuel_devices
-        fuel_curve = PSY.get_variable_operation_cost(get_supply_operation_costs(d))
-        start_up_fuel = get_commitment_fuel(StartUpCapacityVariable(), fuel_curve)
-        no_load_fuel = get_commitment_fuel(CommittedCapacityVariable(), fuel_curve)
+        curves = _operation_cost_curves(
+            container,
+            d,
+            CommittedCapacityVariable(),
+            PSY.get_variable_operation_cost(get_supply_operation_costs(d)),
+        )
         for op_ix in get_all_indexes(time_mapping)
+            fuel_curve = curves[periods[op_ix]]
+            start_up_fuel = get_commitment_fuel(StartUpCapacityVariable(), fuel_curve)
+            no_load_fuel = get_commitment_fuel(CommittedCapacityVariable(), fuel_curve)
             time_step_length = get_time_step_length(time_mapping, op_ix)
             for name in get_variable_names(d), t in consecutive_slices[op_ix]
                 JuMP.add_to_expression!(
@@ -1052,7 +1056,7 @@ function add_constraints!(
             if haskey(endogenous_retirement, t) && isfinite(limits.max)
                 _limit_replacement_builds!(
                     container,
-                    D,
+                    d,
                     tech_model,
                     name,
                     t,

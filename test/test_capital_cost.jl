@@ -68,17 +68,25 @@ end
 
 _curve_slope(vc) = PSY.get_proportional_term(PSY.get_function_data(vc))
 
-# Annuity of the overnight cost over 30 years at WACC 0.6·0.04·(1 − 0.21) + 0.4·0.10 unless
-# given, discounted at 7% to 2025; `multipliers` are the 2030 and 2035 "inv_capex" values
-function _hand_capital_coefficients(proportional_term, multipliers; wacc=0.05896)
-    recovery = iszero(wacc) ? 1 / 30 : wacc / (1 - (1 + wacc)^-30)
-    annualized = recovery * (1 - 1.07^-30) / 0.07
-    return proportional_term * annualized .* multipliers .* [1.07^-5, 1.07^-10]
-end
+# Capital cost slopes of the 2030 and 2035 investment periods
+_period_slopes(technology) = [
+    _curve_slope(
+        IS.build_static_curve(
+            PSIP.get_capital_cost(PSIP.get_capital_costs(technology), u"NU"),
+            technology,
+            DateTime(year),
+        ),
+    ) for year in (2030, 2035)
+]
 
-# 2035 capex multipliers of the test data
-const CHEAP_THERMAL_CAPEX = [1.0, 6869.263 / 6937.377]
-const EXPENSIVE_THERMAL_CAPEX = [1.0, 3664.307 / 3823.56]
+# Annuity of the overnight cost over 30 years at WACC 0.6·0.04·(1 − 0.21) + 0.4·0.10 unless
+# given, discounted at 7% to 2025, for the slopes of each period
+# Builds in 2030 and 2035 pay 10 and 5 of their 30 payments within the 2030-2039 horizon
+function _hand_capital_coefficients(slopes; wacc=0.05896)
+    recovery = iszero(wacc) ? 1 / 30 : wacc / (1 - (1 + wacc)^-30)
+    annualized = [recovery * (1 - 1.07^-n) / 0.07 for n in (10, 5)]
+    return slopes .* annualized .* [1.07^-5, 1.07^-10]
+end
 
 @testset "Capital Cost Calculation" begin
     tech_type = PSIP.SupplyTechnology{PSY.ThermalStandard}
@@ -102,10 +110,8 @@ const EXPENSIVE_THERMAL_CAPEX = [1.0, 3664.307 / 3823.56]
 
         cheap = PSIP.get_technology(tech_type, p, "cheap_thermal")
         expensive = PSIP.get_technology(tech_type, p, "expensive_thermal")
-        slope_cheap =
-            _curve_slope(PSIP.get_capital_cost(PSIP.get_capital_costs(cheap), u"NU"))
-        slope_expensive =
-            _curve_slope(PSIP.get_capital_cost(PSIP.get_capital_costs(expensive), u"NU"))
+        slopes_cheap = _period_slopes(cheap)
+        slopes_expensive = _period_slopes(expensive)
 
         coef_cheap = _capital_coefficients(
             container,
@@ -122,11 +128,8 @@ const EXPENSIVE_THERMAL_CAPEX = [1.0, 3664.307 / 3823.56]
 
         @test all(>(0), coef_cheap)
         @test all(>(0), coef_expensive)
-        @test coef_cheap ./ coef_expensive ≈
-              slope_cheap / slope_expensive .* CHEAP_THERMAL_CAPEX ./
-              EXPENSIVE_THERMAL_CAPEX
-        @test coef_expensive ≈
-              _hand_capital_coefficients(slope_expensive, EXPENSIVE_THERMAL_CAPEX)
+        @test coef_cheap ./ coef_expensive ≈ slopes_cheap ./ slopes_expensive
+        @test coef_expensive ≈ _hand_capital_coefficients(slopes_expensive)
 
         capital_cost = PSIN.get_expression(
             container,
@@ -176,8 +179,8 @@ const EXPENSIVE_THERMAL_CAPEX = [1.0, 3664.307 / 3823.56]
 
         cheap = PSIP.get_technology(tech_type, p, "cheap_thermal")
         curve = PSIP.get_capital_cost(PSIP.get_capital_costs(cheap), u"NU")
-        slope = _curve_slope(curve)
-        interconnection = 0.25 * slope
+        slopes = _period_slopes(cheap)
+        interconnection = 0.25 * first(slopes)
         PSIP.set_capital_costs!(cheap, PSIP.CapitalCost(curve, interconnection))
 
         ic_coef = _capital_coefficients(
@@ -194,7 +197,7 @@ const EXPENSIVE_THERMAL_CAPEX = [1.0, 3664.307 / 3823.56]
             "cheap_thermal",
         )
 
-        for (b, w) in zip(base_coef, ic_coef)
+        for (b, w, slope) in zip(base_coef, ic_coef, slopes)
             @test w > b
             # Interconnection ($/MW) is added directly to the capital slope ($/MW).
             @test w ≈ b * (slope + interconnection) / slope
@@ -290,7 +293,7 @@ const EXPENSIVE_THERMAL_CAPEX = [1.0, 3664.307 / 3823.56]
         )
 
         cheap = PSIP.get_technology(tech_type, p, "cheap_thermal")
-        slope = _curve_slope(PSIP.get_capital_cost(PSIP.get_capital_costs(cheap), u"NU"))
+        slopes = _period_slopes(cheap)
 
         container =
             _build_capital_container(p, template, capital, tech_type, tm, ["cheap_thermal"])
@@ -300,9 +303,9 @@ const EXPENSIVE_THERMAL_CAPEX = [1.0, 3664.307 / 3823.56]
             tech_type,
             "cheap_thermal",
         )
-        @test slope == 6937.377e3
-        @test coef ≈ _hand_capital_coefficients(slope, CHEAP_THERMAL_CAPEX)
-        @test coef ≈ [4.40955631e6, 3.11308409e6] rtol = 1e-8
+        @test slopes ≈ [6937.377e3, 6869.263e3]
+        @test coef ≈ _hand_capital_coefficients(slopes)
+        @test coef ≈ [2.49583169e6, 1.02862576e6] rtol = 1e-8
 
         interconnection = 1234.5
         PSIP.set_capital_costs!(
@@ -320,8 +323,7 @@ const EXPENSIVE_THERMAL_CAPEX = [1.0, 3664.307 / 3823.56]
             tech_type,
             "cheap_thermal",
         )
-        @test ic_coef ≈
-              _hand_capital_coefficients(slope + interconnection, CHEAP_THERMAL_CAPEX)
+        @test ic_coef ≈ _hand_capital_coefficients(slopes .+ interconnection)
 
         # Deflated to the base year at the portfolio's 5% inflation rate
         PSIP.set_technology_base_year!(PSIP.get_financial_data(cheap), 2030)
@@ -336,9 +338,7 @@ const EXPENSIVE_THERMAL_CAPEX = [1.0, 3664.307 / 3823.56]
         @test inflated_coef ≈ ic_coef * 1.05^-5
     end
 
-    @testset "Capex time series must cover every investment period" begin
-        p, op_days = test_2_zone_portfolio()
-        template, capital = _capital_cost_template(op_days)
+    @testset "Technologies can only be built in periods their capital cost series covers" begin
         wind_type = PSIP.SupplyTechnology{PSY.RenewableDispatch}
         tm = PSIN.TechnologyModel(
             wind_type,
@@ -346,24 +346,112 @@ const EXPENSIVE_THERMAL_CAPEX = [1.0, 3664.307 / 3823.56]
             PSIN.BasicDispatch,
             PSIN.BasicDispatchFeasibility,
         )
-        wind = PSIP.get_technology(wind_type, p, "wind")
-        PSIP.remove_time_series!(p, IS.SingleTimeSeries, wind, "inv_capex")
-        PSIP.add_time_series!(
-            p,
-            wind,
-            SingleTimeSeries(
-                "inv_capex",
-                TimeArray([DateTime("2030-01-01"), DateTime("2040-01-01")], [1.0, 0.5]),
+        for (years, buildable) in (
+            ((2030, 2031), [true, false]),
+            ((2035, 2036), [false, true]),
+            ((2030, 2035), [true, true]),
+        )
+            p, op_days = test_2_zone_portfolio()
+            template, capital = _capital_cost_template(op_days)
+            wind = PSIP.get_technology(wind_type, p, "wind")
+            key = add_yearly_series!(
+                p,
+                wind,
+                "windowed_capital_cost",
+                IS.LinearFunctionData.([1e6, 0.9e6]);
+                years=years,
+            )
+            PSIP.set_capital_costs!(
+                wind,
+                PSIP.CapitalCost(IS.TimeSeriesLinearCurve(key), 0.0),
+            )
+            container =
+                _build_capital_container(p, template, capital, wind_type, tm, ["wind"])
+            build = PSIN.get_variable(
+                container,
+                BuildCapacity(),
+                wind_type,
+                "ContinuousInvestment",
+            )
+            @test [!JuMP.is_fixed(build["wind", t]) for t in 1:2] == buildable
+            for t in findall(!, buildable)
+                @test JuMP.fix_value(build["wind", t]) == 0.0
+            end
+        end
+    end
+
+    @testset "Co-located capital costs read the series of the technology holding the curve" begin
+        p, op_days = test_2_zone_portfolio()
+        template, capital = _capital_cost_template(op_days)
+        colocated_type = PSIP.ColocatedSupplyStorageTechnology{PSY.RenewableDispatch}
+        tm = PSIN.TechnologyModel(
+            colocated_type,
+            PSIN.ContinuousInvestment,
+            PSIN.CyclicalColocatedDispatch,
+            PSIN.BasicDispatchFeasibility,
+        )
+        colocated = PSIP.get_technology(colocated_type, p, "colocated_test")
+        storage = PSIP.get_storage_technology(colocated)
+        solar = PSIP.get_supply_technology(colocated)
+        curve(owner, years, slopes) = IS.TimeSeriesLinearCurve(
+            add_yearly_series!(
+                p,
+                owner,
+                "capital_cost",
+                IS.LinearFunctionData.(slopes);
+                years=years,
             ),
         )
-        @test_throws r"has no value for the investment period starting in 2035" _build_capital_container(
+        power_slopes = [2.0e5, 1.0e5]
+        PSIP.set_capital_costs!(
+            storage,
+            PSIP.StorageCapitalCost(;
+                charge_capital_cost=LinearCurve(0.0),
+                discharge_capital_cost=curve(storage, (2030, 2035), power_slopes),
+                energy_capital_cost=PSIP.get_energy_capital_cost(
+                    PSIP.get_capital_costs(storage),
+                    u"NU",
+                ),
+                interconnection_cost=0.0,
+            ),
+        )
+        PSIP.set_capital_costs!(
+            solar,
+            PSIP.CapitalCost(curve(solar, (2035, 2040), [5.0e5, 4.0e5]), 0.0),
+        )
+
+        container = _build_capital_container(
             p,
             template,
             capital,
-            wind_type,
+            colocated_type,
             tm,
-            ["wind"],
+            ["colocated_test"],
         )
+        inverter_slope = _curve_slope(
+            PSIP.get_capital_cost(PSIP.get_capital_costs_inverter(colocated), u"NU"),
+        )
+        per_dollar =
+            _capital_coefficients(
+                container,
+                PSIN.BuildInverterCapacity(),
+                colocated_type,
+                "colocated_test",
+            ) ./ inverter_slope
+        @test _capital_coefficients(
+            container,
+            PSIN.BuildPowerCapacity(),
+            colocated_type,
+            "colocated_test",
+        ) ≈ per_dollar .* power_slopes
+        solar_build = PSIN.get_variable(
+            container,
+            PSIN.BuildSupplyCapacity(),
+            colocated_type,
+            "ContinuousInvestment",
+        )
+        @test JuMP.is_fixed(solar_build["colocated_test", 1])
+        @test !JuMP.is_fixed(solar_build["colocated_test", 2])
     end
 
     @testset "Storage charge capital cost is not supported" begin
@@ -431,8 +519,7 @@ const EXPENSIVE_THERMAL_CAPEX = [1.0, 3664.307 / 3823.56]
             tech_type,
             "cheap_thermal",
         )
-        slope = _curve_slope(PSIP.get_capital_cost(PSIP.get_capital_costs(cheap), u"NU"))
         @test all(isfinite, coef)
-        @test coef ≈ _hand_capital_coefficients(slope, CHEAP_THERMAL_CAPEX; wacc=0.0)
+        @test coef ≈ _hand_capital_coefficients(_period_slopes(cheap); wacc=0.0)
     end
 end

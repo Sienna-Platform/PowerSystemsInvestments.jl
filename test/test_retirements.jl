@@ -82,13 +82,15 @@ function _retirement_model(;
         PSIP.add_supplemental_attribute!(portfolio, option, retrofit)
         PSIP.add_supplemental_attribute!(portfolio, coal, retrofit)
         if ix == 1 && !isnothing(capex_multipliers)
-            PSIP.add_time_series!(
+            key = add_yearly_series!(
                 portfolio,
                 option,
-                SingleTimeSeries(
-                    "inv_capex",
-                    TimeArray(first.(RETIREMENT_DAYS), capex_multipliers),
-                ),
+                "capital_cost",
+                IS.LinearFunctionData.(cost .* capex_multipliers),
+            )
+            PSIP.set_capital_costs!(
+                option,
+                PSIP.CapitalCost(IS.TimeSeriesLinearCurve(key), 0.0),
             )
         end
     end

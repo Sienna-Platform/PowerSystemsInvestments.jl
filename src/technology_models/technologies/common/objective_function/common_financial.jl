@@ -2,6 +2,7 @@ function amortize_overnight_term_to_base_year_dollars(
     technology::PSIP.Technology,
     proportional_term::Float64,
     base_year::Int,
+    years_in_service::Int,
 )
     financials = PSIP.get_financial_data(technology)
     discount_rate = PSIP.get_discount_rate(financials)
@@ -15,11 +16,13 @@ function amortize_overnight_term_to_base_year_dollars(
     else
         wacc / (1 - (1 + wacc)^(-(capital_recovery_period)))
     end
-    # Present value of an annuity; its limit is the period itself at a zero discount rate.
+    # Only payments made while the build is in service within the horizon are charged
+    payments = min(capital_recovery_period, years_in_service)
+    # Present value of an annuity; its limit is the number of payments at a zero discount rate.
     lump_amortized_payments = if iszero(discount_rate)
-        Float64(capital_recovery_period)
+        Float64(payments)
     else
-        (1 - (1 + discount_rate)^(-(capital_recovery_period))) / discount_rate
+        (1 - (1 + discount_rate)^(-payments)) / discount_rate
     end
     discount_factor = 1 / (1 + discount_rate)
     dollars_to_base_year = (1.0 + inflation_rate)^(-(tech_base_year - base_year))
@@ -41,8 +44,6 @@ function investment_period_annuity_factor(discount_rate::Float64, inv_tuple)
     discount_factor = 1.0 / (1.0 + discount_rate)
     return sum(discount_factor^k for k in 0:(num_years - 1))
 end
-
-get_capex_time_series_name(::InvestmentVariableType, ::PSIP.Technology) = "inv_capex"
 
 # Present value in the base year of one unit paid at the start of each year of an investment
 # period, discounted from its first year whatever the dates of its representative periods.

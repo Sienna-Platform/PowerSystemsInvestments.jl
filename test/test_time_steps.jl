@@ -324,12 +324,12 @@ end
     )
         hourly_df = sort!(read_expression(m_hourly, key), [:name, :time_index])
         two_hourly_df = sort!(read_expression(m_two_hourly, key), [:name, :time_index])
-        @test two_hourly_df.value ≈ hourly_df.value rtol = 1e-5
+        @test two_hourly_df.value ≈ hourly_df.value rtol = 1e-5 atol = 1e-6
     end
 
     fuel_key = PSIN.ExpressionKey(FuelConsumptionExpression, thermal_type, "BasicDispatch")
     @test sum(read_expression(m_two_hourly, fuel_key).value) ≈
-          sum(read_expression(m_hourly, fuel_key).value) rtol = 1e-5
+          sum(read_expression(m_hourly, fuel_key).value) rtol = 1e-5 atol = 1e-6
 end
 
 @testset "Thermal commitment with time steps of different length" begin

@@ -10,6 +10,18 @@ const PSIP = PowerSystemsInvestmentsPortfolios
 const IS = InfrastructureSystems
 const PSY = PowerSystems
 
+# Adds a series with one value per year (on January 1) to `technology` and returns its key
+add_yearly_series!(portfolio, technology, name, data; years=(2030, 2035)) =
+    PSIP.add_time_series!(
+        portfolio,
+        technology,
+        SingleTimeSeries(;
+            name=name,
+            data=TimeArray(DateTime.(collect(years)), data),
+            resolution=Year(years[2] - years[1]),
+        ),
+    )
+
 # Zones and nodes are PowerSystems topology in the portfolio's base system
 test_zone(name) = PSY.Area(; input_basis=u"CU", name=name, base_power=100.0)
 
@@ -151,10 +163,6 @@ function test_2_zone_portfolio()
     )
 
     tstamp_ops = vcat(tstamp_2030_ops, tstamp_2035_ops)
-    tstamp_inv = [
-        DateTime("1/1/2030  0:00:00", "d/m/y  H:M:S"),
-        DateTime("1/1/2035  0:00:00", "d/m/y  H:M:S"),
-    ]
 
     ####################
     ##### Thermals #####
@@ -190,15 +198,6 @@ function test_2_zone_portfolio()
 
     coal_igcc_capex_2035 = 6869.263 # $/kW
     coal_new_capex_2035 = 3664.307 # $/kW
-
-    ts_th_cheap_inv_capex = SingleTimeSeries(
-        "inv_capex",
-        TimeArray(tstamp_inv, [1.0, coal_igcc_capex_2035 / coal_igcc_capex]),
-    )
-    ts_th_exp_inv_capex = SingleTimeSeries(
-        "inv_capex",
-        TimeArray(tstamp_inv, [1.0, coal_new_capex_2035 / coal_new_capex]),
-    )
 
     t_th = SupplyTechnology{ThermalStandard}(;
         prime_mover_type=PrimeMovers.ST,
@@ -302,11 +301,6 @@ function test_2_zone_portfolio()
     ts_wind_2035 = SingleTimeSeries(;
         data=TimeArray(tstamp_2035_ops, ts_wind_2035_data),
         name="ops_variable_cap_factor",
-    )
-
-    ts_wind_inv_capex = SingleTimeSeries(
-        "inv_capex",
-        TimeArray(tstamp_inv, [1.0, wind_capex_2035 / wind_capex]),
     )
 
     t_re = SupplyTechnology{RenewableDispatch}(;
@@ -529,8 +523,23 @@ function test_2_zone_portfolio()
     add_technology!(p_5bus, colocated_unit)
     add_technology!(p_5bus, line)
 
-    PSIP.add_time_series!(p_5bus, t_th, ts_th_cheap_inv_capex)
-    PSIP.add_time_series!(p_5bus, t_th_exp, ts_th_exp_inv_capex)
+    for (technology, capex) in (
+        (t_th, [coal_igcc_capex, coal_igcc_capex_2035]),
+        (t_th_exp, [coal_new_capex, coal_new_capex_2035]),
+        (t_re, [wind_capex, wind_capex_2035]),
+    )
+        # Capital cost curves of 2030 and 2035, from $/kW to $/MW
+        key = add_yearly_series!(
+            p_5bus,
+            technology,
+            "capital_cost",
+            IS.LinearFunctionData.(capex .* 1000.0),
+        )
+        PSIP.set_capital_costs!(
+            technology,
+            PSIP.CapitalCost(IS.TimeSeriesLinearCurve(key), 0.0),
+        )
+    end
 
     PSIP.add_time_series!(
         p_5bus,
@@ -544,7 +553,6 @@ function test_2_zone_portfolio()
         ts_wind_2035;
         features=Dict("year" => "2035", "rep_day" => 2),
     )
-    PSIP.add_time_series!(p_5bus, t_re, ts_wind_inv_capex)
 
     PSIP.add_time_series!(
         p_5bus,

@@ -113,7 +113,7 @@ const LIMIT_DAYS = [
 
 # One zone, a 100 MW flat demand and gas with the given limits over two periods; with
 # `existing`, gas also has a 200 MW generator in the base system
-function _limit_model(limits; existing=false)
+function _limit_model(limits; existing=false, lifetime=100)
     sys = PSY.System(100.0)
     bus = ACBus(nothing)
     PSY.set_bustype!(bus, PSY.ACBusTypes.REF)
@@ -143,6 +143,7 @@ function _limit_model(limits; existing=false)
         ),
         capacity_limits=limits,
         outage_factor=(planned=0.0, forced=0.0),
+        lifetime=lifetime,
         financial_data=TechnologyFinancialData(;
             capital_recovery_period=30,
             technology_base_year=2025,
@@ -252,4 +253,35 @@ end
         1e-6
     @test _solved_builds(_limit_model((min=250.0, max=1e8); existing=true)) ≈ [50.0, 0.0] atol =
         1e-6
+end
+
+@testset "Builds retire at the end of their lifetime" begin
+    @test _solved_builds(_limit_model((min=0.0, max=1e8); lifetime=5)) ≈ [100.0, 100.0] atol =
+        1e-6
+    @test _solved_builds(_limit_model((min=0.0, max=1e8); lifetime=6)) ≈ [100.0, 0.0] atol =
+        1e-6
+end
+
+@testset "Capital costs are charged for the years in service within the horizon" begin
+    coefficients = map((5, 100)) do lifetime
+        m = _limit_model((min=0.0, max=1e8); lifetime=lifetime)
+        build!(m; output_dir=mktempdir(; cleanup=true), console_level=Logging.AboveMaxLevel)
+        container = PSIN.get_optimization_container(m)
+        cost = PSIN.get_expression(
+            container,
+            PSIN.CapitalCostExpression(),
+            LIMIT_THERMAL,
+            "ContinuousInvestment",
+        )
+        build = PSIN.get_variable(
+            container,
+            BuildCapacity(),
+            LIMIT_THERMAL,
+            "ContinuousInvestment",
+        )
+        [JuMP.coefficient(cost["gas", t], build["gas", t]) for t in 1:2]
+    end
+    annuity(n) = (1 - 1.07^-n) / 0.07
+    @test coefficients[1][1] / coefficients[2][1] ≈ annuity(5) / annuity(10)
+    @test coefficients[1][2] ≈ coefficients[2][2]
 end

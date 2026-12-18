@@ -161,10 +161,13 @@ function add_expression!(
     for d in devices
         name = PSIP.get_name(d)
         init_cap = _existing_capacity(portfolio, d, T())
-        running = JuMP.AffExpr(init_cap)
         for t in time_steps
-            JuMP.add_to_expression!(running, additions[name, t])
-            expression[name, t] = copy(running)
+            expression[name, t] = JuMP.@expression(
+                get_jump_model(container),
+                init_cap + sum(
+                    additions[name, p] for p in _in_service_periods(time_mapping, d, t)
+                )
+            )
         end
     end
 
@@ -201,10 +204,13 @@ function add_expression!(
     for d in devices
         name = PSIP.get_name(d)
         init_cap = PSIP.get_existing_capacity_mwh(portfolio, d)
-        running = JuMP.AffExpr(init_cap)
         for t in time_steps
-            JuMP.add_to_expression!(running, additions[name, t])
-            expression[name, t] = copy(running)
+            expression[name, t] = JuMP.@expression(
+                get_jump_model(container),
+                init_cap + sum(
+                    additions[name, p] for p in _in_service_periods(time_mapping, d, t)
+                )
+            )
         end
     end
 

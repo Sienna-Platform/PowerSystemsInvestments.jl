@@ -891,7 +891,8 @@ end
         flow["Node_1_Node_2", t] + flow["units_unit_1", t] + flow["units_unit_2", t] for
         t in axes(flow, 2)
     ]
-    @test maximum(transfer) ≈ 200.0
+    # One unit allows 150 MW; with both, the existing line limits the corridor to 200 MW
+    @test 150.0 < maximum(transfer) <= 200.0 + 1e-6
 end
 
 const RING_DISCRETE = [

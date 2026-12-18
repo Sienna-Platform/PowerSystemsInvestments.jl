@@ -820,6 +820,54 @@ end
     @test with_pump.power - fixed_om ≈ per_dollar * (cost + PUMPED_RATIO * 3.0e5 + 1000.0)
 end
 
+@testset "Pumped hydro piecewise capital costs" begin
+    piecewise = PSY.PiecewiseIncrementalCurve(0.0, [0.0, 100.0, 200.0], [1.0e6, 2.0e6])
+    blocks(o, meta) = (
+        variable=PSIN.get_variable(
+            o.container,
+            CapitalCostBlockVariable(),
+            PUMPED_TYPE,
+            meta,
+        ),
+        build=PSIN.get_constraint(
+            o.container,
+            PSIN.CapitalCostBlockBuildConstraint(),
+            PUMPED_TYPE,
+            meta,
+        ),
+    )
+    turbine_meta = "ContinuousInvestment_BuildPowerCapacity"
+    pump_meta = "ContinuousInvestment_BuildChargeCapacity"
+    for (charge, discharge, metas) in (
+        (PSY.LinearCurve(3.0e5), piecewise, (turbine_meta,)),
+        (piecewise, PSY.LinearCurve(1.0e6), (pump_meta,)),
+        (piecewise, piecewise, (turbine_meta, pump_meta)),
+    )
+        m = _pumped_model(;
+            capital_costs=PSIP.StorageCapitalCost(;
+                charge_capital_cost=charge,
+                discharge_capital_cost=discharge,
+                energy_capital_cost=PSY.LinearCurve(2.0e4),
+                interconnection_cost=0.0,
+            ),
+        )
+        o = _pumped_objects(m)
+        for meta in metas
+            b = blocks(o, meta)
+            ratio = meta == pump_meta ? PUMPED_RATIO : 1.0
+            @test JuMP.normalized_coefficient(
+                b.build["pumped", 1],
+                o.build_power["pumped", 1],
+            ) ≈ ratio
+            @test JuMP.normalized_coefficient(
+                b.build["pumped", 1],
+                b.variable["pumped__block1", 1],
+            ) == -1.0
+        end
+        @test solve!(m) == PSIN.RunStatus.SUCCESSFULLY_FINALIZED
+    end
+end
+
 @testset "Pumped hydro with a separately sized pump" begin
     investment = "ContinuousAsymmetricInvestment"
     discharge_cost, charge_cost = 1.0e6, 3.0e5
