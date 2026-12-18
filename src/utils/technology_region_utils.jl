@@ -6,7 +6,7 @@ end
 
 # A supply technology in more than one region has separate variables in each of them, named
 # <technology name>__<region name>
-function get_variable_names(d::PSIP.SupplyTechnology)
+function get_variable_names(d::PSIP.GenerationTechnology)
     name = PSIP.get_name(d)
     regions = PSIP.get_region(d)
     if length(regions) > 1
@@ -15,7 +15,7 @@ function get_variable_names(d::PSIP.SupplyTechnology)
     return [name]
 end
 
-function get_variable_names_and_regions(d::PSIP.SupplyTechnology)
+function get_variable_names_and_regions(d::PSIP.GenerationTechnology)
     regions = PSIP.get_region(d)
     if isempty(regions)
         error("Technology $(PSIP.get_name(d)) is not assigned to any region.")
@@ -23,8 +23,18 @@ function get_variable_names_and_regions(d::PSIP.SupplyTechnology)
     return collect(zip(get_variable_names(d), PSY.get_name.(regions)))
 end
 
+function check_multi_region_technology(d::PSIP.HydroTechnology, _)
+    length(PSIP.get_region(d)) <= 1 || throw(
+        IS.DataFormatError(
+            "Technology $(PSIP.get_name(d)) is located in more than one region, which " *
+            "is not supported for hydro",
+        ),
+    )
+    return
+end
+
 # Existing capacity is not defined per region
-function check_multi_region_technology(d::PSIP.SupplyTechnology, init_cap)
+function check_multi_region_technology(d::PSIP.GenerationTechnology, init_cap)
     if length(PSIP.get_region(d)) <= 1
         return
     end

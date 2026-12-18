@@ -50,7 +50,7 @@ end
         PSIN.BasicDispatchFeasibility,
     )
     @test PSIN.TechnologyModel(
-        PSIP.SupplyTechnology{PSY.HydroDispatch},
+        PSIP.HydroTechnology{PSY.HydroDispatch},
         PSIN.ContinuousInvestment,
         PSIN.BasicDispatchWithBudget,
         PSIN.BasicDispatchFeasibility,
@@ -92,7 +92,7 @@ end
     # Every operational time series, including the hydro budget, must have the time stamps of
     # its representative period.
     p, op_days = test_hydro_portfolio()
-    hydro = PSIP.get_technology(PSIP.SupplyTechnology{PSY.HydroDispatch}, p, "hydro")
+    hydro = PSIP.get_technology(PSIP.HydroTechnology{PSY.HydroDispatch}, p, "hydro")
     demand = PSIP.get_technology(PSIP.ProjectedDemand{PSY.PowerLoad}, p, "demand")
     periods = [
         (Date(Month(1), Year(2030)), Date(Month(12), Year(2034))),

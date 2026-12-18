@@ -9,7 +9,7 @@ function construct_technologies!(
     transport_model::TransportModel{<:AbstractTransportAggregation},
     tech_model_vector::Vector{X},
 ) where {
-    T <: PSIP.SupplyTechnology,
+    T <: PSIP.GenerationTechnology,
     B <:
     Union{ContinuousInvestment, IntegerInvestment, BinaryInvestment, RetrofitInvestment},
     X <: TechnologyModel,
@@ -134,7 +134,7 @@ function construct_technologies!(
     transport_model::TransportModel{<:AbstractTransportAggregation},
     tech_model_vector::Vector{X},
 ) where {
-    T <: PSIP.SupplyTechnology,
+    T <: PSIP.GenerationTechnology,
     D <: FeasibilityTechnologyFormulation,
     X <: TechnologyModel,
 }
@@ -152,7 +152,7 @@ function construct_technologies!(
     transport_model::TransportModel{<:AbstractTransportAggregation},
     tech_model_vector::Vector{X},
 ) where {
-    T <: PSIP.SupplyTechnology,
+    T <: PSIP.GenerationTechnology,
     B <: InvestmentTechnologyFormulation,
     X <: TechnologyModel,
 }
@@ -349,7 +349,7 @@ function construct_technologies!(
     transport_model::TransportModel{<:AbstractTransportAggregation},
     tech_model_vector::Vector{X},
 ) where {
-    T <: PSIP.SupplyTechnology,
+    T <: PSIP.GenerationTechnology,
     D <: FeasibilityTechnologyFormulation,
     X <: TechnologyModel,
 }
@@ -357,66 +357,5 @@ function construct_technologies!(
 
     # TODO: Feasibility models
 
-    return
-end
-
-function construct_technologies!(
-    container::OptimizationContainer,
-    p::PSIP.Portfolio,
-    names::Vector{String},
-    ::ArgumentConstructStage,
-    ::OperationCostModel,
-    tech_type::Type{T},
-    tech_formulation::Type{C},
-    transport_model::TransportModel{<:AbstractTransportAggregation},
-    tech_model_vector::Vector{X},
-) where {T <: PSIP.SupplyTechnology, C <: BasicDispatchWithBudget, X <: TechnologyModel}
-    devices = [PSIP.get_technology(T, p, n) for n in names]
-
-    add_variable!(container, ActivePowerVariable(), devices, C())
-
-    add_to_expression!(container, EnergyBalance(), devices, C(), transport_model)
-
-    add_expression!(container, WeightedEnergyGeneration(), devices, C())
-
-    add_expression!(container, FuelConsumptionExpression(), devices, C())
-
-    add_expression!(container, VariableOMCost(), devices, C())
-    add_expression!(container, FuelCost(), devices, C())
-    return
-end
-
-function construct_technologies!(
-    container::OptimizationContainer,
-    p::PSIP.Portfolio,
-    names::Vector{String},
-    ::ModelConstructStage,
-    model::OperationCostModel,
-    tech_type::Type{T},
-    tech_formulation::Type{C},
-    transport_model::TransportModel{<:AbstractTransportAggregation},
-    tech_model_vector::Vector{X},
-) where {T <: PSIP.SupplyTechnology, C <: BasicDispatchWithBudget, X <: TechnologyModel}
-    devices = [PSIP.get_technology(T, p, n) for n in names]
-
-    objective_function!(container, devices, C())
-
-    add_constraints!(
-        container,
-        ActivePowerLimitsConstraint(),
-        ActivePowerVariable(),
-        devices,
-        C(),
-        tech_model_vector,
-    )
-
-    add_constraints!(
-        container,
-        HydroEnergyBudgetConstraint(),
-        ActivePowerVariable(),
-        devices,
-        C(),
-        tech_model_vector,
-    )
     return
 end

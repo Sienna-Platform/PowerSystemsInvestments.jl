@@ -14,6 +14,8 @@ struct CumulativePowerCapacityLimit <: CumulativeInvestmentLimitConstraint end
 
 struct CumulativeEnergyCapacityLimit <: CumulativeInvestmentLimitConstraint end
 
+struct CumulativeChargeCapacityLimit <: CumulativeInvestmentLimitConstraint end
+
 struct CumulativeSupplyCapacityLimit <: CumulativeInvestmentLimitConstraint end
 
 struct CumulativeInverterCapacityLimit <: CumulativeInvestmentLimitConstraint end
@@ -50,6 +52,8 @@ struct ActivePowerLimitsConstraint <: OperationVariableLimitsConstraintType end
 
 struct HydroEnergyBudgetConstraint <: OperationVariableLimitsConstraintType end
 
+struct HydroMinimumOutflowConstraint <: OperationVariableLimitsConstraintType end
+
 struct FlowActivePowerLowerBoundConstraint <: OperationVariableLimitsConstraintType end
 
 struct FlowActivePowerUpperBoundConstraint <: OperationVariableLimitsConstraintType end
@@ -69,6 +73,8 @@ struct StateOfChargeLimitsConstraint <: OperationVariableLimitsConstraintType en
 struct ColocatedInternalBalanceConstraint <: ConstraintType end
 
 struct EnergyBalanceConstraint <: ConstraintType end
+
+struct InterPeriodStateOfChargeConstraint <: ConstraintType end
 
 struct MinimumUpTimeConstraint <: OperationVariableLimitsConstraintType end
 

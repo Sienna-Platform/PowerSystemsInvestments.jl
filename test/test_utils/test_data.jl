@@ -25,6 +25,42 @@ test_node(name, number; bus_type=PSY.ACBusTypes.PQ) = PSY.ACBus(;
     base_voltage=230.0,
 )
 
+const TEST_THERMAL_CAPITAL_COST = 1000.0
+
+function test_financial_data()
+    return PSIP.TechnologyFinancialData(;
+        capital_recovery_period=30,
+        technology_base_year=2025,
+        debt_fraction=0.6,
+        debt_rate=0.04,
+        return_on_equity=0.10,
+        tax_rate=0.21,
+        discount_rate=0.07,
+        inflation_rate=0.05,
+        interest_rate=0.04,
+    )
+end
+
+function test_thermal_technology(name, zone, variable_cost, max_capacity)
+    return PSIP.SupplyTechnology{PSY.ThermalStandard}(;
+        name=name,
+        available=true,
+        region=[zone],
+        power_systems_type="ThermalStandard",
+        prime_mover_type=PSY.PrimeMovers.ST,
+        fuel=[PSY.ThermalFuels.COAL],
+        capital_costs=PSIP.CapitalCost(PSY.LinearCurve(TEST_THERMAL_CAPITAL_COST), 0.0),
+        operation_costs=PSY.ThermalGenerationCost(;
+            variable_operation_cost=PSY.CostCurve(PSY.LinearCurve(variable_cost)),
+            fixed=0.0,
+            start_up=0.0,
+            shut_down=0.0,
+        ),
+        capacity_limits=(min=0.0, max=max_capacity),
+        financial_data=test_financial_data(),
+    )
+end
+
 function thermal_test_model(
     operation_formulation;
     operation_cost=nothing,
@@ -592,23 +628,21 @@ function test_hydro_portfolio()
         name="ops_hydro_budget",
     )
 
-    t_hydro = SupplyTechnology{HydroDispatch}(;
+    t_hydro = PSIP.HydroTechnology{HydroDispatch}(;
         prime_mover_type=PrimeMovers.HY,
-        capital_costs=PSIP.CapitalCost(LinearCurve(2000.0 * 1000.0), 0.0),
+        capital_costs=PSIP.HydroCapitalCost(;
+            turbine_capital_cost=LinearCurve(2000.0 * 1000.0),
+        ),
         available=true,
         name="hydro",
-        fuel=[ThermalFuels.OTHER],
         power_systems_type="HydroDispatch",
-        operation_costs=ThermalGenerationCost(
+        operation_costs=HydroGenerationCost(
             variable_operation_cost=CostCurve(LinearCurve(0.0)),
             fixed=0.0,
-            start_up=0.0,
-            shut_down=0.0,
         ),
         capacity_limits=(min=0.0, max=500.0),
         outage_factor=(planned=0.0, forced=0.05),
         region=[z1],
-        unit_size=50.0,
         financial_data=tech_financials(),
     )
 
@@ -705,23 +739,21 @@ function test_hydro_basic_dispatch_portfolio()
         name="ops_variable_cap_factor",
     )
 
-    t_hydro = SupplyTechnology{HydroDispatch}(;
+    t_hydro = PSIP.HydroTechnology{HydroDispatch}(;
         prime_mover_type=PrimeMovers.HY,
-        capital_costs=PSIP.CapitalCost(LinearCurve(2000.0 * 1000.0), 0.0),
+        capital_costs=PSIP.HydroCapitalCost(;
+            turbine_capital_cost=LinearCurve(2000.0 * 1000.0),
+        ),
         available=true,
         name="hydro",
-        fuel=[ThermalFuels.OTHER],
         power_systems_type="HydroDispatch",
-        operation_costs=ThermalGenerationCost(
+        operation_costs=HydroGenerationCost(
             variable_operation_cost=CostCurve(LinearCurve(0.0)),
             fixed=0.0,
-            start_up=0.0,
-            shut_down=0.0,
         ),
         capacity_limits=(min=0.0, max=500.0),
         outage_factor=(planned=0.0, forced=0.05),
         region=[z1],
-        unit_size=50.0,
         financial_data=tech_financials(),
     )
 
@@ -817,23 +849,21 @@ function test_constrained_hydro_portfolio()
         name="ops_hydro_budget",
     )
 
-    t_hydro = SupplyTechnology{HydroDispatch}(;
+    t_hydro = PSIP.HydroTechnology{HydroDispatch}(;
         prime_mover_type=PrimeMovers.HY,
-        capital_costs=PSIP.CapitalCost(LinearCurve(2000.0 * 1000.0), 0.0),
+        capital_costs=PSIP.HydroCapitalCost(;
+            turbine_capital_cost=LinearCurve(2000.0 * 1000.0),
+        ),
         available=true,
         name="hydro",
-        fuel=[ThermalFuels.OTHER],
         power_systems_type="HydroDispatch",
-        operation_costs=ThermalGenerationCost(
+        operation_costs=HydroGenerationCost(
             variable_operation_cost=CostCurve(LinearCurve(0.0)),
             fixed=0.0,
-            start_up=0.0,
-            shut_down=0.0,
         ),
         capacity_limits=(min=0.0, max=500.0),
         outage_factor=(planned=0.0, forced=0.05),
         region=[z1],
-        unit_size=50.0,
         financial_data=tech_financials(),
     )
 

@@ -13,6 +13,8 @@ _is_fuel_curve(::PSY.FuelCurve) = true
 get_supply_operation_costs(d::PSIP.SupplyTechnology) =
     PSIP.get_operation_costs(d, PSIP.MMBtu)
 
+get_supply_operation_costs(d::PSIP.HydroTechnology) = PSIP.get_operation_costs(d, u"NU")
+
 has_fuel_curve(d::PSIP.SupplyTechnology) =
     _is_fuel_curve(PSY.get_variable_operation_cost(get_supply_operation_costs(d)))
 

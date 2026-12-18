@@ -9,8 +9,11 @@ function add_capital_cost!(
     ::V,
     tech_model::String,
 ) where {
-    T <:
-    Union{PSIP.SupplyTechnology, PSIP.TransmissionTechnology, PSIP.DemandSideTechnology},
+    T <: Union{
+        PSIP.GenerationTechnology,
+        PSIP.TransmissionTechnology,
+        PSIP.DemandSideTechnology,
+    },
     U <: BuildCapacity,
     V <: InvestmentTechnologyFormulation,
 }
@@ -57,7 +60,7 @@ function add_fixed_om_cost!(
     ::V,
     tech_model::String,
 ) where {
-    T <: Union{PSIP.SupplyTechnology, PSIP.DemandSideTechnology},
+    T <: Union{PSIP.GenerationTechnology, PSIP.DemandSideTechnology},
     U <: CumulativeCapacity,
     V <: InvestmentTechnologyFormulation,
 }
@@ -76,7 +79,7 @@ function add_fixed_om_cost!(
     ::V,
     tech_model::String,
 ) where {
-    T <: PSIP.StorageTechnology,
+    T <: Union{PSIP.StorageTechnology, PSIP.HydroTechnology{PSY.HydroPumpTurbine}},
     U <: CumulativePowerCapacity,
     V <: InvestmentTechnologyFormulation,
 }
@@ -106,6 +109,11 @@ end
 ####### BuildEnergyCapacity Cost #######
 ########################################
 
+_storage_capital_cost(costs::PSIP.StorageCapitalCost, ::BuildEnergyCapacity) =
+    PSIP.get_energy_capital_cost(costs, u"NU")
+_storage_capital_cost(costs::PSIP.StorageCapitalCost, ::BuildChargeCapacity) =
+    PSIP.get_charge_capital_cost(costs, u"NU")
+
 function add_capital_cost!(
     container::OptimizationContainer,
     ::U,
@@ -114,12 +122,11 @@ function add_capital_cost!(
     tech_model::String,
 ) where {
     T <: PSIP.StorageTechnology,
-    U <: BuildEnergyCapacity,
+    U <: Union{BuildEnergyCapacity, BuildChargeCapacity},
     V <: InvestmentTechnologyFormulation,
 }
     for d in devices
-        storage_capital_costs = PSIP.get_capital_costs(d)
-        value_curve = PSIP.get_energy_capital_cost(storage_capital_costs, u"NU")
+        value_curve = _storage_capital_cost(PSIP.get_capital_costs(d), U())
         _add_cost_to_objective!(container, U(), d, value_curve, V(), tech_model)
     end
     return
@@ -143,6 +150,17 @@ function get_power_capital_cost(
     return PSIP.get_discharge_capital_cost(capital_costs, u"NU")
 end
 
+_discharge_capital_cost(
+    d::PSIP.StorageTechnology,
+    costs,
+    ::InvestmentTechnologyFormulation,
+) = get_power_capital_cost(d, costs)
+_discharge_capital_cost(
+    ::PSIP.StorageTechnology,
+    costs,
+    ::Union{ContinuousAsymmetricInvestment, IntegerAsymmetricInvestment},
+) = PSIP.get_discharge_capital_cost(costs, u"NU")
+
 function add_capital_cost!(
     container::OptimizationContainer,
     ::U,
@@ -156,7 +174,7 @@ function add_capital_cost!(
 }
     for d in devices
         storage_capital_costs = PSIP.get_capital_costs(d)
-        value_curve = get_power_capital_cost(d, storage_capital_costs)
+        value_curve = _discharge_capital_cost(d, storage_capital_costs, V())
         interconnection_cost = PSIP.get_interconnection_cost(storage_capital_costs, u"NU")
         _add_cost_to_objective!(
             container,

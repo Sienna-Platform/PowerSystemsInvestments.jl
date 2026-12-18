@@ -20,12 +20,14 @@ struct WeightedCarbonEmissions <: OperationsExpressionType end
 struct CapacityAdditions <: InvestmentExpressionType end
 struct PowerCapacityAdditions <: InvestmentExpressionType end
 struct EnergyCapacityAdditions <: InvestmentExpressionType end
+struct ChargeCapacityAdditions <: InvestmentExpressionType end
 
 # For supply, MW in service at the start of the period after builds, retrofits and retirements.
 struct CumulativeCapacity <: CumulativeInvestmentExpressionType end
 
 struct CumulativePowerCapacity <: CumulativeInvestmentExpressionType end
 struct CumulativeEnergyCapacity <: CumulativeInvestmentExpressionType end
+struct CumulativeChargeCapacity <: CumulativeInvestmentExpressionType end
 struct CumulativeSupplyCapacity <: CumulativeInvestmentExpressionType end
 struct CumulativeInverterCapacity <: CumulativeInvestmentExpressionType end
 
@@ -59,10 +61,12 @@ should_write_resulting_value(::Type{CapacityAdditions}) = true
 should_write_resulting_value(::Type{EndogenousRetirementCapacity}) = true
 should_write_resulting_value(::Type{PowerCapacityAdditions}) = true
 should_write_resulting_value(::Type{EnergyCapacityAdditions}) = true
+should_write_resulting_value(::Type{ChargeCapacityAdditions}) = true
 
 should_write_resulting_value(::Type{CumulativeCapacity}) = true
 should_write_resulting_value(::Type{CumulativePowerCapacity}) = true
 should_write_resulting_value(::Type{CumulativeEnergyCapacity}) = true
+should_write_resulting_value(::Type{CumulativeChargeCapacity}) = true
 should_write_resulting_value(::Type{CumulativeSupplyCapacity}) = true
 should_write_resulting_value(::Type{CumulativeInverterCapacity}) = true
 

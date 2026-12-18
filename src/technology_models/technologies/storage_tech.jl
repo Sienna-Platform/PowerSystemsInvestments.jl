@@ -1,24 +1,38 @@
 #! format: off
 
-_supported_investment_formulations(::Type{<:PSIP.StorageTechnology}) = (ContinuousInvestment, IntegerInvestment)
+_supported_investment_formulations(::Type{<:PSIP.StorageTechnology}) = (ContinuousInvestment, IntegerInvestment, ContinuousAsymmetricInvestment, IntegerAsymmetricInvestment)
 
 get_variable_lower_bound(::VariableType, d::PSIP.StorageTechnology, ::AbstractTechnologyFormulation) = 0.0
 get_variable_upper_bound(::VariableType, d::PSIP.StorageTechnology, ::AbstractTechnologyFormulation) = nothing
+# The level of a linked formulation is relative to the start of its representative period
+get_variable_lower_bound(::StateOfChargeVariable, d::PSIP.StorageTechnology, ::LinkedStorageDispatch) = nothing
 
 get_variable_multiplier(::ActiveInPowerVariable, ::Type{<:PSIP.StorageTechnology}) = 1.0
 get_variable_multiplier(::ActiveOutPowerVariable, ::Type{<:PSIP.StorageTechnology}) = 1.0
 # Capacity added by one unit of the build variables
-get_variable_multiplier(::BuildPowerCapacity, d::PSIP.StorageTechnology, ::IntegerInvestment) = PSIP.get_unit_size_discharge(d, u"NU")
-get_variable_multiplier(::BuildEnergyCapacity, d::PSIP.StorageTechnology, ::IntegerInvestment) = PSIP.get_unit_size_energy(d, u"NU")
+get_variable_multiplier(::BuildPowerCapacity, d::PSIP.StorageTechnology, ::Union{IntegerInvestment, IntegerAsymmetricInvestment}) = PSIP.get_unit_size_discharge(d, u"NU")
+get_variable_multiplier(::BuildEnergyCapacity, d::PSIP.StorageTechnology, ::Union{IntegerInvestment, IntegerAsymmetricInvestment}) = PSIP.get_unit_size_energy(d, u"NU")
+get_variable_multiplier(::BuildChargeCapacity, d::PSIP.StorageTechnology, ::IntegerAsymmetricInvestment) = something(PSIP.get_unit_size_charge(d, u"NU"), 0.0)
 
 get_expression_multiplier(::EnergyBalance, ::ActiveOutPowerVariable, ::PSIP.StorageTechnology, ::OperationsTechnologyFormulation) = 1.0
 get_expression_multiplier(::EnergyBalance, ::ActiveInPowerVariable, ::PSIP.StorageTechnology, ::OperationsTechnologyFormulation) = -1.0
 get_expression_multiplier(::WeightedEnergyGeneration, ::ActiveOutPowerVariable, ::PSIP.StorageTechnology, ::OperationsTechnologyFormulation) = 1.0
 get_expression_multiplier(::WeightedEnergyGeneration, ::ActiveInPowerVariable, ::PSIP.StorageTechnology, ::OperationsTechnologyFormulation) = -1.0
 
-# TODO: Defaulting to using discharge values for symmetric storage, but we need to be careful if we implement asymmetric storage investments
 get_cumulative_limits(d::PSIP.StorageTechnology, ::CumulativePowerCapacity) = PSIP.get_capacity_limits_discharge(d, u"NU")
 get_cumulative_limits(d::PSIP.StorageTechnology, ::CumulativeEnergyCapacity) = PSIP.get_capacity_limits_energy(d, u"NU")
+get_cumulative_limits(d::PSIP.StorageTechnology, ::CumulativeChargeCapacity) = PSIP.get_capacity_limits_charge(d, u"NU")
+
+_build_variable(::PowerCapacityAdditions) = BuildPowerCapacity()
+_build_variable(::ChargeCapacityAdditions) = BuildChargeCapacity()
+_capacity_additions(::CumulativePowerCapacity) = PowerCapacityAdditions()
+_capacity_additions(::CumulativeChargeCapacity) = ChargeCapacityAdditions()
+_existing_capacity(p::PSIP.Portfolio, d::PSIP.StorageTechnology, ::CumulativePowerCapacity) = PSIP.get_existing_capacity_mw(p, d)
+_existing_capacity(p::PSIP.Portfolio, d::Union{PSIP.StorageTechnology, PSIP.HydroTechnology{PSY.HydroPumpTurbine}}, ::CumulativeChargeCapacity) = PSIP.get_existing_charge_capacity_mw(p, d)
+
+# Capacity that limits charging and discharging
+_power_limit_capacity(::Union{OutputActivePowerVariableLimitsConstraint, InputActivePowerVariableLimitsConstraint}, ::InvestmentTechnologyFormulation) = CumulativePowerCapacity()
+_power_limit_capacity(::InputActivePowerVariableLimitsConstraint, ::Union{ContinuousAsymmetricInvestment, IntegerAsymmetricInvestment}) = CumulativeChargeCapacity()
 
 #! format: on
 
@@ -44,16 +58,16 @@ function add_expression!(
     devices::U,
     formulation::V,
 ) where {
-    T <: PowerCapacityAdditions,
+    T <: Union{PowerCapacityAdditions, ChargeCapacityAdditions},
     U <: Vector{D},
-    V <: Union{ContinuousInvestment, IntegerInvestment},
-} where {D <: PSIP.StorageTechnology}
+    V <: InvestmentTechnologyFormulation,
+} where {D <: Union{PSIP.StorageTechnology, PSIP.HydroTechnology{PSY.HydroPumpTurbine}}}
     IS.@assert_op length(devices) > 0
     time_mapping = IOM.get_time_mapping(container)
     time_steps = get_investment_time_steps(time_mapping)
     tech_model = string(V)
 
-    var = get_variable(container, BuildPowerCapacity(), D, tech_model)
+    var = get_variable(container, _build_variable(T()), D, tech_model)
 
     expression = add_expression_container!(
         container,
@@ -65,7 +79,7 @@ function add_expression!(
     )
 
     for d in devices
-        unit_size = get_unit_size(BuildPowerCapacity(), d, V())
+        unit_size = get_unit_size(_build_variable(T()), d, V())
         for name in get_variable_names(d), t in time_steps
             expression[name, t] =
                 JuMP.@expression(get_jump_model(container), unit_size * var[name, t])
@@ -83,8 +97,13 @@ function add_expression!(
 ) where {
     T <: EnergyCapacityAdditions,
     U <: Vector{D},
-    V <: Union{ContinuousInvestment, IntegerInvestment},
-} where {D <: PSIP.StorageTechnology}
+    V <: InvestmentTechnologyFormulation,
+} where {
+    D <: Union{
+        PSIP.StorageTechnology,
+        PSIP.HydroTechnology{<:Union{PSY.HydroPumpTurbine, PSY.HydroTurbine}},
+    },
+}
     IS.@assert_op length(devices) > 0
     time_mapping = IOM.get_time_mapping(container)
     time_steps = get_investment_time_steps(time_mapping)
@@ -119,16 +138,16 @@ function add_expression!(
     devices::U,
     formulation::V,
 ) where {
-    T <: CumulativePowerCapacity,
+    T <: Union{CumulativePowerCapacity, CumulativeChargeCapacity},
     U <: Vector{D},
-    V <: Union{ContinuousInvestment, IntegerInvestment},
-} where {D <: PSIP.StorageTechnology}
+    V <: InvestmentTechnologyFormulation,
+} where {D <: Union{PSIP.StorageTechnology, PSIP.HydroTechnology{PSY.HydroPumpTurbine}}}
     IS.@assert_op length(devices) > 0
     time_mapping = IOM.get_time_mapping(container)
     time_steps = get_investment_time_steps(time_mapping)
     tech_model = string(V)
 
-    additions = get_expression(container, PowerCapacityAdditions(), D, tech_model)
+    additions = get_expression(container, _capacity_additions(T()), D, tech_model)
 
     expression = add_expression_container!(
         container,
@@ -141,7 +160,7 @@ function add_expression!(
 
     for d in devices
         name = PSIP.get_name(d)
-        init_cap = PSIP.get_existing_capacity_mw(portfolio, d)
+        init_cap = _existing_capacity(portfolio, d, T())
         running = JuMP.AffExpr(init_cap)
         for t in time_steps
             JuMP.add_to_expression!(running, additions[name, t])
@@ -161,7 +180,7 @@ function add_expression!(
 ) where {
     T <: CumulativeEnergyCapacity,
     U <: Vector{D},
-    V <: Union{ContinuousInvestment, IntegerInvestment},
+    V <: InvestmentTechnologyFormulation,
 } where {D <: PSIP.StorageTechnology}
     IS.@assert_op length(devices) > 0
     time_mapping = IOM.get_time_mapping(container)
@@ -203,7 +222,13 @@ function add_expression!(
     T <: WeightedEnergyGeneration,
     U <: Vector{D},
     S <: Union{OperationsStorageFormulation, OperationsColocatedFormulation},
-} where {D <: Union{PSIP.StorageTechnology, PSIP.ColocatedSupplyStorageTechnology}}
+} where {
+    D <: Union{
+        PSIP.StorageTechnology,
+        PSIP.ColocatedSupplyStorageTechnology,
+        PSIP.HydroTechnology{PSY.HydroPumpTurbine},
+    },
+}
     IS.@assert_op length(devices) > 0
     time_mapping = IOM.get_time_mapping(container)
     operational_indexes = get_operational_indexes(time_mapping)
@@ -254,7 +279,13 @@ function add_to_expression!(
     U <: Vector{D},
     V <: Union{ActiveOutPowerVariable, ActiveInPowerVariable},
     W <: SingleRegionBalanceModel,
-} where {D <: Union{PSIP.StorageTechnology, PSIP.ColocatedSupplyStorageTechnology}}
+} where {
+    D <: Union{
+        PSIP.StorageTechnology,
+        PSIP.ColocatedSupplyStorageTechnology,
+        PSIP.HydroTechnology{PSY.HydroPumpTurbine},
+    },
+}
     IS.@assert_op length(devices) > 0
     time_mapping = IOM.get_time_mapping(container)
     time_steps = get_time_steps(time_mapping)
@@ -288,7 +319,13 @@ function add_to_expression!(
     U <: Vector{D},
     V <: Union{ActiveOutPowerVariable, ActiveInPowerVariable},
     W <: AbstractNodalTransportAggregation,
-} where {D <: Union{PSIP.StorageTechnology, PSIP.ColocatedSupplyStorageTechnology}}
+} where {
+    D <: Union{
+        PSIP.StorageTechnology,
+        PSIP.ColocatedSupplyStorageTechnology,
+        PSIP.HydroTechnology{PSY.HydroPumpTurbine},
+    },
+}
     IS.@assert_op length(devices) > 0
     time_mapping = IOM.get_time_mapping(container)
     time_steps = get_time_steps(time_mapping)
@@ -323,7 +360,13 @@ function add_to_expression!(
     U <: Vector{D},
     V <: Union{ActiveOutPowerVariable, ActiveInPowerVariable},
     W <: MultiRegionBalanceModel,
-} where {D <: Union{PSIP.StorageTechnology, PSIP.ColocatedSupplyStorageTechnology}}
+} where {
+    D <: Union{
+        PSIP.StorageTechnology,
+        PSIP.ColocatedSupplyStorageTechnology,
+        PSIP.HydroTechnology{PSY.HydroPumpTurbine},
+    },
+}
     IS.@assert_op length(devices) > 0
     time_mapping = IOM.get_time_mapping(container)
     time_steps = get_time_steps(time_mapping)
@@ -386,8 +429,13 @@ function add_constraints!(
     for (ix, d) in enumerate(devices)
         name = PSIP.get_name(d)
         tech_model_d = tech_model_vector[ix]
-        inv_model = string(get_investment_formulation(tech_model_d))
-        installed_cap = get_expression(container, CumulativePowerCapacity(), D, inv_model)
+        investment = get_investment_formulation(tech_model_d)
+        installed_cap = get_expression(
+            container,
+            _power_limit_capacity(T(), investment()),
+            D,
+            string(investment),
+        )
         for op_ix in operational_indexes
             time_slices = consecutive_slices[op_ix]
             time_step_inv = inverse_invest_mapping[op_ix]
@@ -426,7 +474,15 @@ function add_constraints!(
         D,
         device_names,
         time_steps,
-        meta=tech_model,
+        meta="$(tech_model)_ub",
+    )
+    con_lb = add_constraints_container!(
+        container,
+        T(),
+        D,
+        device_names,
+        time_steps,
+        meta="$(tech_model)_lb",
     )
 
     energy_var = get_variable(container, V(), D, tech_model)
@@ -439,13 +495,20 @@ function add_constraints!(
         tech_model_d = tech_model_vector[ix]
         inv_model = string(get_investment_formulation(tech_model_d))
         installed_cap = get_expression(container, CumulativeEnergyCapacity(), D, inv_model)
+        level_limits = PSIP.get_storage_level_limits(d)
         for op_ix in operational_indexes
             time_slices = consecutive_slices[op_ix]
             time_step_inv = inverse_invest_mapping[op_ix]
             for t in time_slices
                 con_ub[name, t] = JuMP.@constraint(
                     get_jump_model(container),
-                    energy_var[name, t] <= installed_cap[name, time_step_inv]
+                    energy_var[name, t] <=
+                    level_limits.max * installed_cap[name, time_step_inv]
+                )
+                con_lb[name, t] = JuMP.@constraint(
+                    get_jump_model(container),
+                    energy_var[name, t] >=
+                    level_limits.min * installed_cap[name, time_step_inv]
                 )
             end
         end
@@ -459,85 +522,12 @@ function add_constraints!(
     ::V,
     devices::U,
     formulation::S,
+    ::Vector{<:TechnologyModel},
 ) where {
     T <: EnergyBalanceConstraint,
     U <: Vector{D},
     V <: StateOfChargeVariable,
-    S <: ChronologicalStorageDispatch,
-} where {D <: PSIP.StorageTechnology}
-    time_mapping = IOM.get_time_mapping(container)
-    time_steps = get_time_steps(time_mapping)
-    tech_model = string(S)
-    device_names = PSIP.get_name.(devices)
-    con_soc = add_constraints_container!(
-        container,
-        T(),
-        D,
-        device_names,
-        time_steps,
-        meta=tech_model,
-    )
-
-    charge = get_variable(container, ActiveInPowerVariable(), D, tech_model)
-    discharge = get_variable(container, ActiveOutPowerVariable(), D, tech_model)
-    storage_state = get_variable(container, V(), D, tech_model)
-
-    investment_to_operational_ixs = get_investment_map_to_operational_slices(time_mapping)
-    consecutive_slices = get_consecutive_slices(time_mapping)
-
-    for d in devices
-        name = PSIP.get_name(d)
-        efficiency_in = PSIP.get_efficiency(d).in
-        efficiency_out = PSIP.get_efficiency(d).out
-        # For each period and first representative day, the initial storage is zero
-        init_storage = 0.0
-        for stage in get_investment_time_steps(time_mapping)
-            stage_operational_indexes = investment_to_operational_ixs[stage]
-            first_operational_index = first(stage_operational_indexes)
-            for op_ix in stage_operational_indexes
-                time_slices = consecutive_slices[op_ix]
-                time_step_length = get_time_step_length(time_mapping, op_ix)
-                for (ix, t) in enumerate(time_slices)
-                    if first_operational_index == op_ix && ix == 1
-                        con_soc[name, t] = JuMP.@constraint(
-                            get_jump_model(container),
-                            storage_state[name, t] ==
-                            init_storage +
-                            (
-                                efficiency_in * charge[name, t] -
-                                discharge[name, t] / efficiency_out
-                            ) * time_step_length
-                        )
-                        # In Chronological Days, for each period/stage the state of charge is passed directly to the next representative day
-                    else
-                        con_soc[name, t] = JuMP.@constraint(
-                            get_jump_model(container),
-                            storage_state[name, t] ==
-                            storage_state[name, t - 1] +
-                            (
-                                efficiency_in * charge[name, t] -
-                                discharge[name, t] / efficiency_out
-                            ) * time_step_length
-                        )
-                    end
-                end
-            end
-        end
-    end
-    return
-end
-
-function add_constraints!(
-    container::OptimizationContainer,
-    ::T,
-    ::V,
-    devices::U,
-    formulation::S,
-) where {
-    T <: EnergyBalanceConstraint,
-    U <: Vector{D},
-    V <: StateOfChargeVariable,
-    S <: CyclicalStorageDispatch,
+    S <: Union{CyclicalStorageDispatch, LinkedStorageDispatch},
 } where {D <: PSIP.StorageTechnology}
     time_mapping = IOM.get_time_mapping(container)
     time_steps = get_time_steps(time_mapping)
@@ -567,11 +557,10 @@ function add_constraints!(
             time_slices = consecutive_slices[op_ix]
             time_step_length = get_time_step_length(time_mapping, op_ix)
             for t in time_slices
-                previous_t = get_previous_time_step(time_mapping, op_ix, t)
                 con_soc[name, t] = JuMP.@constraint(
                     get_jump_model(container),
                     storage_state[name, t] ==
-                    storage_state[name, previous_t] +
+                    _previous_state(storage_state, name, time_mapping, op_ix, t, S()) +
                     (
                         efficiency_in * charge[name, t] -
                         discharge[name, t] / efficiency_out
@@ -662,11 +651,15 @@ function add_constraints!(
     devices::U,
     formulation::S,
 ) where {
-    T <: Union{CumulativePowerCapacityLimit, CumulativeEnergyCapacityLimit},
+    T <: Union{
+        CumulativePowerCapacityLimit,
+        CumulativeEnergyCapacityLimit,
+        CumulativeChargeCapacityLimit,
+    },
     U <: Vector{D},
-    V <: Union{CumulativePowerCapacity, CumulativeEnergyCapacity},
+    V <: Union{CumulativePowerCapacity, CumulativeEnergyCapacity, CumulativeChargeCapacity},
     S <: InvestmentTechnologyFormulation,
-} where {D <: PSIP.StorageTechnology}
+} where {D <: Union{PSIP.StorageTechnology, PSIP.HydroTechnology{PSY.HydroPumpTurbine}}}
     time_mapping = IOM.get_time_mapping(container)
     time_steps = get_investment_time_steps(time_mapping)
     tech_model = string(S)
@@ -723,6 +716,28 @@ function objective_function!(
     tech_model = string(S)
     add_capital_cost!(container, BuildEnergyCapacity(), devices, formulation, tech_model)
     add_capital_cost!(container, BuildPowerCapacity(), devices, formulation, tech_model)
+    add_fixed_om_cost!(
+        container,
+        CumulativePowerCapacity(),
+        devices,
+        formulation,
+        tech_model,
+    )
+    return
+end
+
+function objective_function!(
+    container::OptimizationContainer,
+    devices::Vector{T},
+    formulation::S,
+) where {
+    T <: PSIP.StorageTechnology,
+    S <: Union{ContinuousAsymmetricInvestment, IntegerAsymmetricInvestment},
+}
+    tech_model = string(S)
+    add_capital_cost!(container, BuildEnergyCapacity(), devices, formulation, tech_model)
+    add_capital_cost!(container, BuildPowerCapacity(), devices, formulation, tech_model)
+    add_capital_cost!(container, BuildChargeCapacity(), devices, formulation, tech_model)
     add_fixed_om_cost!(
         container,
         CumulativePowerCapacity(),
