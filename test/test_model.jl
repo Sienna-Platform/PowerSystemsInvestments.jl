@@ -477,7 +477,7 @@
         ["test_storage"],
         PSIP.StorageTechnology{EnergyReservoirStorage},
         ContinuousInvestment,
-        ChronologicalStorageDispatch,
+        CyclicalStorageDispatch,
         BasicDispatchFeasibility,
     )
 
@@ -522,7 +522,7 @@
     @test IOM.ExpressionKey(
         WeightedEnergyGeneration,
         PSIP.StorageTechnology{EnergyReservoirStorage},
-        "ChronologicalStorageDispatch",
+        "CyclicalStorageDispatch",
     ) in expr_keys
     @test IOM.ExpressionKey(
         WeightedEnergyGeneration,

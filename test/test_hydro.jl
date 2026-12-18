@@ -462,7 +462,6 @@ end
     for (technology_type, investment, operation) in (
         (HYDRO_ROR_TYPE, IntegerInvestment, BasicDispatch),
         (HYDRO_ROR_TYPE, ContinuousInvestment, ReservoirDispatch),
-        (PUMPED_TYPE, ContinuousInvestment, ChronologicalStorageDispatch),
         (PUMPED_TYPE, ContinuousInvestment, BasicDispatch),
         (PUMPED_TYPE, IntegerInvestment, CyclicalStorageDispatch),
         (PUMPED_TYPE, IntegerAsymmetricInvestment, CyclicalStorageDispatch),

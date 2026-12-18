@@ -28,7 +28,6 @@ started and shut-down capacity, minimum up and down times and ramp limits. Start
 struct ContinuousThermalCommitment <: ThermalCommitmentFormulation end
 
 abstract type OperationsStorageFormulation <: OperationsTechnologyFormulation end
-struct ChronologicalStorageDispatch <: OperationsStorageFormulation end
 struct CyclicalStorageDispatch <: OperationsStorageFormulation end
 # Storage level carried across the year by the period sequence (Kotzur et al. 2018)
 struct LinkedStorageDispatch <: OperationsStorageFormulation end

@@ -241,43 +241,13 @@ end
         @test JuMP.coefficient(func, o.build_energy["battery", 1]) ≈ -fraction
     end
 
-    models = [
-        formulation =>
-            _linked_storage_model(; formulation=formulation, level_limits=limits) for
-        formulation in (CyclicalStorageDispatch, ChronologicalStorageDispatch)
-    ]
-    for (formulation, m) in models
-        meta = string(nameof(formulation))
-        container = PSIN.get_optimization_container(m)
-        level =
-            PSIN.get_variable(container, StateOfChargeVariable(), LINKED_STORAGE_TYPE, meta)
-        build_energy = PSIN.get_variable(
-            container,
-            BuildEnergyCapacity(),
-            LINKED_STORAGE_TYPE,
-            "ContinuousInvestment",
-        )
-        for (suffix, fraction) in (("lb", limits.min), ("ub", limits.max))
-            constraint = PSIN.get_constraint(
-                container,
-                PSIN.StateOfChargeLimitsConstraint(),
-                LINKED_STORAGE_TYPE,
-                "$(meta)_$(suffix)",
-            )
-            func = JuMP.constraint_object(constraint["battery", 5]).func
-            @test JuMP.coefficient(func, level["battery", 5]) == 1.0
-            @test JuMP.coefficient(func, build_energy["battery", 1]) ≈ -fraction
-        end
-        @test solve!(m) == PSIN.RunStatus.SUCCESSFULLY_FINALIZED
-    end
-
-    # Chronological storage starts at the minimum level
-    container = PSIN.get_optimization_container(last(last(models)))
-    balance = PSIN.get_constraint(
+    m = _linked_storage_model(; formulation=CyclicalStorageDispatch, level_limits=limits)
+    container = PSIN.get_optimization_container(m)
+    level = PSIN.get_variable(
         container,
-        PSIN.EnergyBalanceConstraint(),
+        StateOfChargeVariable(),
         LINKED_STORAGE_TYPE,
-        "ChronologicalStorageDispatch",
+        "CyclicalStorageDispatch",
     )
     build_energy = PSIN.get_variable(
         container,
@@ -285,8 +255,18 @@ end
         LINKED_STORAGE_TYPE,
         "ContinuousInvestment",
     )
-    @test JuMP.normalized_coefficient(balance["battery", 1], build_energy["battery", 1]) ≈
-          -limits.min
+    for (suffix, fraction) in (("lb", limits.min), ("ub", limits.max))
+        constraint = PSIN.get_constraint(
+            container,
+            PSIN.StateOfChargeLimitsConstraint(),
+            LINKED_STORAGE_TYPE,
+            "CyclicalStorageDispatch_$(suffix)",
+        )
+        func = JuMP.constraint_object(constraint["battery", 5]).func
+        @test JuMP.coefficient(func, level["battery", 5]) == 1.0
+        @test JuMP.coefficient(func, build_energy["battery", 1]) ≈ -fraction
+    end
+    @test solve!(m) == PSIN.RunStatus.SUCCESSFULLY_FINALIZED
 end
 
 @testset "Linked storage with runs of the same day" begin

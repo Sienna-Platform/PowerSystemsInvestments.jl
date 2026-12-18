@@ -46,7 +46,6 @@ export FlexibleDemandDispatch
 export EndUseDispatch
 export ContinuousThermalCommitment
 export BasicDispatchFeasibility
-export ChronologicalStorageDispatch
 export CyclicalStorageDispatch
 export LinkedStorageDispatch
 export ChronologicalColocatedDispatch
