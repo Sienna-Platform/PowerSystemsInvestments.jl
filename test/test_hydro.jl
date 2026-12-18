@@ -255,7 +255,9 @@ _hydro_constraint(o, constraint_type, meta) =
     PSIN.get_constraint(o.container, constraint_type(), o.technology_type, meta)
 
 function _ror_portfolio(;
-    capital_costs=PSIP.CapitalCost(PSY.LinearCurve(2000.0 * 1000.0), 0.0),
+    capital_costs=PSIP.HydroCapitalCost(;
+        turbine_capital_cost=PSY.LinearCurve(2000.0 * 1000.0),
+    ),
     existing=false,
     requirements=PSIP.Requirement[],
     feasibility=false,
@@ -317,7 +319,9 @@ function _ror_objects(m, meta="BasicDispatch")
 end
 
 function _pumped_portfolio(;
-    capital_costs=PSIP.CapitalCost(PSY.LinearCurve(1000.0 * 1000.0), 0.0),
+    capital_costs=PSIP.HydroCapitalCost(;
+        turbine_capital_cost=PSY.LinearCurve(1000.0 * 1000.0),
+    ),
     existing=false,
     requirements=PSIP.Requirement[],
     capacity_limits=(min=0.0, max=500.0),
@@ -384,7 +388,9 @@ function _pumped_objects(m, meta=PUMPED_META; investment="ContinuousInvestment")
 end
 
 function _reservoir_portfolio(;
-    capital_costs=PSIP.CapitalCost(PSY.LinearCurve(1000.0 * 1000.0), 0.0),
+    capital_costs=PSIP.HydroCapitalCost(;
+        turbine_capital_cost=PSY.LinearCurve(1000.0 * 1000.0),
+    ),
     existing=false,
     requirements=PSIP.Requirement[],
     capacity_limits=(min=0.0, max=500.0),
@@ -584,10 +590,18 @@ end
 @testset "Run-of-river hydro costs" begin
     capital_cost = 2.0e6
     o = _ror_objects(
-        _ror_model(; capital_costs=PSIP.CapitalCost(PSY.LinearCurve(capital_cost), 0.0)),
+        _ror_model(;
+            capital_costs=PSIP.HydroCapitalCost(;
+                turbine_capital_cost=PSY.LinearCurve(capital_cost),
+            ),
+        ),
     )
     fixed = _ror_objects(
-        _ror_model(; capital_costs=PSIP.CapitalCost(PSY.LinearCurve(0.0), 0.0)),
+        _ror_model(;
+            capital_costs=PSIP.HydroCapitalCost(;
+                turbine_capital_cost=PSY.LinearCurve(0.0),
+            ),
+        ),
     )
     factors = _cost_factors(o.container)
     @test _objective_coefficient(o, o.build["hydro", 1]) -
@@ -638,40 +652,47 @@ end
     @test solve!(m) == PSIN.RunStatus.SUCCESSFULLY_FINALIZED
 end
 
-@testset "Hydro capital cost type" begin
-    storage_costs = PSIP.StorageCapitalCost(
-        PSY.LinearCurve(0.0),
-        PSY.LinearCurve(1e6),
-        PSY.LinearCurve(1e4),
-        0.0,
-    )
-    m = _hydro_test_model(
-        _ror_portfolio(; capital_costs=storage_costs),
-        HYDRO_DAYS,
-        HYDRO_ROR_TYPE,
-        "hydro",
-        BasicDispatch,
-    )
-    @test occursin(
-        "hydro needs a CapitalCost, not a StorageCapitalCost",
-        build_expecting_failure(m),
-    )
-
-    m = _hydro_test_model(
-        _reservoir_portfolio(;
-            capital_costs=PSIP.StorageCapitalCost(;
-                charge_capital_cost=PSY.LinearCurve(3.0e5),
-                discharge_capital_cost=PSY.LinearCurve(1.0e6),
-                energy_capital_cost=PSY.LinearCurve(2.0e4),
-                interconnection_cost=0.0,
-            ),
+@testset "Hydro capital costs of parts it does not build" begin
+    for (portfolio, technology_type, name, operation, costs, part) in (
+        (
+            _ror_portfolio,
+            HYDRO_ROR_TYPE,
+            "hydro",
+            BasicDispatch,
+            (reservoir_capital_cost=PSY.LinearCurve(1e4),),
+            "reservoir",
         ),
-        HYDRO_DAYS,
-        RESERVOIR_TYPE,
-        "reservoir",
-        ReservoirDispatch,
+        (
+            _ror_portfolio,
+            HYDRO_ROR_TYPE,
+            "hydro",
+            BasicDispatch,
+            (pump_capital_cost=PSY.LinearCurve(3.0e5),),
+            "pump",
+        ),
+        (
+            _reservoir_portfolio,
+            RESERVOIR_TYPE,
+            "reservoir",
+            ReservoirDispatch,
+            (pump_capital_cost=PSY.LinearCurve(3.0e5),),
+            "pump",
+        ),
     )
-    @test occursin("reservoir has a charge capital cost", build_expecting_failure(m))
+        capital_costs =
+            PSIP.HydroCapitalCost(; turbine_capital_cost=PSY.LinearCurve(1e6), costs...)
+        m = _hydro_test_model(
+            portfolio(; capital_costs=capital_costs),
+            HYDRO_DAYS,
+            technology_type,
+            name,
+            operation,
+        )
+        @test occursin(
+            "$name has a $part capital cost, but it builds no $part",
+            build_expecting_failure(m),
+        )
+    end
 end
 
 @testset "Hydro in more than one region" begin
@@ -812,18 +833,26 @@ end
 
 @testset "Pumped hydro costs" begin
     cost = 1.0e6
-    fixed_om = _pumped_cost_coefficients(PSIP.CapitalCost(PSY.LinearCurve(0.0), 0.0)).power
-    plain = _pumped_cost_coefficients(PSIP.CapitalCost(PSY.LinearCurve(cost), 5000.0))
+    fixed_om =
+        _pumped_cost_coefficients(
+            PSIP.HydroCapitalCost(; turbine_capital_cost=PSY.LinearCurve(0.0)),
+        ).power
+    plain = _pumped_cost_coefficients(
+        PSIP.HydroCapitalCost(;
+            turbine_capital_cost=PSY.LinearCurve(cost),
+            interconnection_cost=5000.0,
+        ),
+    )
     per_dollar = plain.factors.capital
     @test plain.power - fixed_om ≈ per_dollar * (cost + 5000.0)
     @test plain.energy == 0.0
     @test plain.turbine ≈ plain.factors.variable * HYDRO_VARIABLE_COST
     @test plain.pump == 0.0
 
-    storage_costs(; charge, interconnection=0.0) = PSIP.StorageCapitalCost(;
-        charge_capital_cost=PSY.LinearCurve(charge),
-        discharge_capital_cost=PSY.LinearCurve(cost),
-        energy_capital_cost=PSY.LinearCurve(2.0e4),
+    storage_costs(; charge, interconnection=0.0) = PSIP.HydroCapitalCost(;
+        pump_capital_cost=PSY.LinearCurve(charge),
+        turbine_capital_cost=PSY.LinearCurve(cost),
+        reservoir_capital_cost=PSY.LinearCurve(2.0e4),
         interconnection_cost=interconnection,
     )
     without_pump = _pumped_cost_coefficients(storage_costs(; charge=0.0))
@@ -839,10 +868,10 @@ end
     discharge_cost, charge_cost = 1.0e6, 3.0e5
     m = _pumped_model(;
         investment=ContinuousAsymmetricInvestment,
-        capital_costs=PSIP.StorageCapitalCost(;
-            charge_capital_cost=PSY.LinearCurve(charge_cost),
-            discharge_capital_cost=PSY.LinearCurve(discharge_cost),
-            energy_capital_cost=PSY.LinearCurve(2.0e4),
+        capital_costs=PSIP.HydroCapitalCost(;
+            pump_capital_cost=PSY.LinearCurve(charge_cost),
+            turbine_capital_cost=PSY.LinearCurve(discharge_cost),
+            reservoir_capital_cost=PSY.LinearCurve(2.0e4),
             interconnection_cost=0.0,
         ),
     )
@@ -873,7 +902,9 @@ end
     fixed = _pumped_objects(
         _pumped_model(;
             investment=ContinuousAsymmetricInvestment,
-            capital_costs=PSIP.CapitalCost(PSY.LinearCurve(0.0), 0.0),
+            capital_costs=PSIP.HydroCapitalCost(;
+                turbine_capital_cost=PSY.LinearCurve(0.0),
+            ),
         );
         investment=investment,
     )
@@ -891,16 +922,16 @@ end
     power = (BuildPowerCapacity, PowerCapacityAdditions, 25.0)
     reservoir = (BuildEnergyCapacity, EnergyCapacityAdditions, 150.0)
     pump = (BuildChargeCapacity, ChargeCapacityAdditions, 10.0)
-    storage_capital_costs = PSIP.StorageCapitalCost(;
-        charge_capital_cost=PSY.LinearCurve(3.0e5),
-        discharge_capital_cost=PSY.LinearCurve(1.0e6),
-        energy_capital_cost=PSY.LinearCurve(2.0e4),
+    storage_capital_costs = PSIP.HydroCapitalCost(;
+        pump_capital_cost=PSY.LinearCurve(3.0e5),
+        turbine_capital_cost=PSY.LinearCurve(1.0e6),
+        reservoir_capital_cost=PSY.LinearCurve(2.0e4),
         interconnection_cost=0.0,
     )
-    reservoir_capital_costs = PSIP.StorageCapitalCost(;
-        charge_capital_cost=PSY.LinearCurve(0.0),
-        discharge_capital_cost=PSY.LinearCurve(1.0e6),
-        energy_capital_cost=PSY.LinearCurve(2.0e4),
+    reservoir_capital_costs = PSIP.HydroCapitalCost(;
+        pump_capital_cost=PSY.LinearCurve(0.0),
+        turbine_capital_cost=PSY.LinearCurve(1.0e6),
+        reservoir_capital_cost=PSY.LinearCurve(2.0e4),
         interconnection_cost=0.0,
     )
     for (technology_type, name, operation, portfolio, investment, continuous, builds) in (
@@ -1217,14 +1248,18 @@ end
 @testset "Reservoir hydro costs" begin
     cost = 1.0e6
     fixed = _reservoir_objects(
-        _reservoir_model(; capital_costs=PSIP.CapitalCost(PSY.LinearCurve(0.0), 0.0)),
+        _reservoir_model(;
+            capital_costs=PSIP.HydroCapitalCost(;
+                turbine_capital_cost=PSY.LinearCurve(0.0),
+            ),
+        ),
     )
     o = _reservoir_objects(
         _reservoir_model(;
-            capital_costs=PSIP.StorageCapitalCost(;
-                charge_capital_cost=PSY.LinearCurve(0.0),
-                discharge_capital_cost=PSY.LinearCurve(cost),
-                energy_capital_cost=PSY.LinearCurve(2.0e4),
+            capital_costs=PSIP.HydroCapitalCost(;
+                pump_capital_cost=PSY.LinearCurve(0.0),
+                turbine_capital_cost=PSY.LinearCurve(cost),
+                reservoir_capital_cost=PSY.LinearCurve(2.0e4),
                 interconnection_cost=1000.0,
             ),
             pump_capacity_ratio=0.5,

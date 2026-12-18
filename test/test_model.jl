@@ -832,7 +832,10 @@ end
 @testset "Hydro budget constraint satisfied with 0.05 factor" begin
     p_tight, op_days = test_constrained_hydro_portfolio()
     hydro = PSIP.get_technology(PSIP.HydroTechnology{PSY.HydroDispatch}, p_tight, "hydro")
-    PSIP.set_capital_costs!(hydro, PSIP.CapitalCost(LinearCurve(0.0), 0.0))
+    PSIP.set_capital_costs!(
+        hydro,
+        PSIP.HydroCapitalCost(; turbine_capital_cost=LinearCurve(0.0)),
+    )
     weights = [365, 365]
     periods = [
         (Date(Month(1), Year(2030)), Date(Month(12), Year(2034))),

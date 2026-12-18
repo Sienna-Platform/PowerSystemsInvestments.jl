@@ -630,7 +630,9 @@ function test_hydro_portfolio()
 
     t_hydro = PSIP.HydroTechnology{HydroDispatch}(;
         prime_mover_type=PrimeMovers.HY,
-        capital_costs=PSIP.CapitalCost(LinearCurve(2000.0 * 1000.0), 0.0),
+        capital_costs=PSIP.HydroCapitalCost(;
+            turbine_capital_cost=LinearCurve(2000.0 * 1000.0),
+        ),
         available=true,
         name="hydro",
         power_systems_type="HydroDispatch",
@@ -739,7 +741,9 @@ function test_hydro_basic_dispatch_portfolio()
 
     t_hydro = PSIP.HydroTechnology{HydroDispatch}(;
         prime_mover_type=PrimeMovers.HY,
-        capital_costs=PSIP.CapitalCost(LinearCurve(2000.0 * 1000.0), 0.0),
+        capital_costs=PSIP.HydroCapitalCost(;
+            turbine_capital_cost=LinearCurve(2000.0 * 1000.0),
+        ),
         available=true,
         name="hydro",
         power_systems_type="HydroDispatch",
@@ -847,7 +851,9 @@ function test_constrained_hydro_portfolio()
 
     t_hydro = PSIP.HydroTechnology{HydroDispatch}(;
         prime_mover_type=PrimeMovers.HY,
-        capital_costs=PSIP.CapitalCost(LinearCurve(2000.0 * 1000.0), 0.0),
+        capital_costs=PSIP.HydroCapitalCost(;
+            turbine_capital_cost=LinearCurve(2000.0 * 1000.0),
+        ),
         available=true,
         name="hydro",
         power_systems_type="HydroDispatch",

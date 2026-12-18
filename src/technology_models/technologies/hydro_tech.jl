@@ -28,17 +28,33 @@ get_limit_coefficient(::InputActivePowerVariableLimitsConstraint, d::PSIP.HydroT
 get_limit_coefficient(::InputActivePowerVariableLimitsConstraint, d::PSIP.HydroTechnology{PSY.HydroPumpTurbine}, ::Union{ContinuousAsymmetricInvestment, IntegerAsymmetricInvestment}) = get_availability(d)
 #! format: on
 
-check_hydro_capital_cost(d::PSIP.HydroTechnology) =
-    check_hydro_capital_cost(d, PSIP.get_capital_costs(d))
-check_hydro_capital_cost(::PSIP.HydroTechnology, ::PSIP.CapitalCost) = nothing
-
-function check_hydro_capital_cost(d::PSIP.HydroTechnology, ::PSIP.StorageCapitalCost)
-    throw(
+function _check_unused_capital_cost(d::PSIP.HydroTechnology, curve, part::String)
+    curve == PSY.LinearCurve(0.0) || throw(
         IS.DataFormatError(
-            "Technology $(PSIP.get_name(d)) needs a CapitalCost, not a StorageCapitalCost",
+            "Technology $(PSIP.get_name(d)) has a $part capital cost, but it builds no $part",
         ),
     )
+    return
 end
+
+# Only pumped hydro builds a pump, and run-of-river hydro builds no reservoir
+function check_hydro_capital_cost(d::PSIP.HydroTechnology{PSY.HydroDispatch})
+    costs = PSIP.get_capital_costs(d)
+    _check_unused_capital_cost(
+        d,
+        PSIP.get_reservoir_capital_cost(costs, u"NU"),
+        "reservoir",
+    )
+    _check_unused_capital_cost(d, PSIP.get_pump_capital_cost(costs, u"NU"), "pump")
+    return
+end
+
+check_hydro_capital_cost(d::PSIP.HydroTechnology{PSY.HydroTurbine}) =
+    _check_unused_capital_cost(
+        d,
+        PSIP.get_pump_capital_cost(PSIP.get_capital_costs(d), u"NU"),
+        "pump",
+    )
 
 function add_constraints!(
     container::OptimizationContainer,
@@ -478,7 +494,8 @@ function get_capital_cost_data(
     ::Union{ContinuousAsymmetricInvestment, IntegerAsymmetricInvestment},
 )
     costs = PSIP.get_capital_costs(d)
-    return _hydro_discharge_capital_cost(costs), PSIP.get_interconnection_cost(costs, u"NU")
+    return PSIP.get_turbine_capital_cost(costs, u"NU"),
+    PSIP.get_interconnection_cost(costs, u"NU")
 end
 
 function get_capital_cost_data(
@@ -486,7 +503,7 @@ function get_capital_cost_data(
     ::BuildChargeCapacity,
     ::Union{ContinuousAsymmetricInvestment, IntegerAsymmetricInvestment},
 )
-    return _hydro_charge_capital_cost(PSIP.get_capital_costs(d)), 0.0
+    return PSIP.get_pump_capital_cost(PSIP.get_capital_costs(d), u"NU"), 0.0
 end
 
 function get_capital_cost_data(
@@ -494,36 +511,25 @@ function get_capital_cost_data(
     ::BuildEnergyCapacity,
     ::InvestmentTechnologyFormulation,
 )
-    return get_hydro_energy_capital_cost(PSIP.get_capital_costs(d)), 0.0
+    return PSIP.get_reservoir_capital_cost(PSIP.get_capital_costs(d), u"NU"), 0.0
 end
 
-get_power_capital_cost(::PSIP.HydroTechnology, costs::PSIP.CapitalCost) =
-    PSIP.get_capital_cost(costs, u"NU")
+get_power_capital_cost(::PSIP.HydroTechnology, costs::PSIP.HydroCapitalCost) =
+    PSIP.get_turbine_capital_cost(costs, u"NU")
 
 # The pump is sized as the pump capacity ratio times the turbine.
 function get_power_capital_cost(
     d::PSIP.HydroTechnology{PSY.HydroPumpTurbine},
-    costs::PSIP.StorageCapitalCost,
+    costs::PSIP.HydroCapitalCost,
 )
     turbine = PSY.get_proportional_term(
-        PSY.get_function_data(PSIP.get_discharge_capital_cost(costs, u"NU")),
+        PSY.get_function_data(PSIP.get_turbine_capital_cost(costs, u"NU")),
     )
     pump = PSY.get_proportional_term(
-        PSY.get_function_data(PSIP.get_charge_capital_cost(costs, u"NU")),
+        PSY.get_function_data(PSIP.get_pump_capital_cost(costs, u"NU")),
     )
     return PSY.LinearCurve(turbine + PSIP.get_pump_capacity_ratio(d) * pump)
 end
-
-get_hydro_energy_capital_cost(::PSIP.CapitalCost) = PSY.LinearCurve(0.0)
-get_hydro_energy_capital_cost(costs::PSIP.StorageCapitalCost) =
-    PSIP.get_energy_capital_cost(costs, u"NU")
-
-_hydro_discharge_capital_cost(costs::PSIP.CapitalCost) = PSIP.get_capital_cost(costs, u"NU")
-_hydro_discharge_capital_cost(costs::PSIP.StorageCapitalCost) =
-    PSIP.get_discharge_capital_cost(costs, u"NU")
-_hydro_charge_capital_cost(::PSIP.CapitalCost) = PSY.LinearCurve(0.0)
-_hydro_charge_capital_cost(costs::PSIP.StorageCapitalCost) =
-    PSIP.get_charge_capital_cost(costs, u"NU")
 
 function add_capital_cost!(
     container::OptimizationContainer,
@@ -794,7 +800,7 @@ function add_capital_cost!(
     ::V,
     tech_model::String,
 ) where {
-    T <: PSIP.HydroTechnology{PSY.HydroTurbine},
+    T <: PSIP.HydroTechnology{<:Union{PSY.HydroDispatch, PSY.HydroTurbine}},
     U <: BuildCapacity,
     V <: InvestmentTechnologyFormulation,
 }

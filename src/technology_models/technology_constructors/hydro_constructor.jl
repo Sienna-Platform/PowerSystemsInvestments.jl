@@ -504,6 +504,7 @@ function construct_technologies!(
     X <: TechnologyModel,
 }
     devices = [PSIP.get_technology(T, p, n) for n in names]
+    foreach(check_hydro_capital_cost, devices)
 
     add_variable!(container, ActivePowerVariable(), devices, C())
     add_variable!(container, WaterSpillageVariable(), devices, C())
@@ -795,6 +796,7 @@ function construct_technologies!(
     X <: TechnologyModel,
 }
     devices = [PSIP.get_technology(T, p, n) for n in names]
+    foreach(check_hydro_capital_cost, devices)
 
     add_variable!(container, ActivePowerVariable(), devices, C())
     add_variable!(container, WaterSpillageVariable(), devices, C())
