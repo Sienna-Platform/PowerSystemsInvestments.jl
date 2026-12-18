@@ -1,26 +1,26 @@
 #! format: off
 _supported_investment_formulations(::Type{<:PSIP.SupplyTechnology}) = (ContinuousInvestment, IntegerInvestment, BinaryInvestment, RetrofitInvestment)
 _supported_operation_formulations(::Type{<:PSIP.SupplyTechnology}) = (BasicDispatch,)
-_supported_operation_formulations(::Type{<:PSIP.SupplyTechnology{PSY.HydroDispatch}}) = (BasicDispatch, BasicDispatchWithBudget)
+_supported_operation_formulations(::Type{<:PSIP.SupplyTechnology{<:PSY.HydroGen}}) = ()
 _supported_operation_formulations(::Type{<:PSIP.SupplyTechnology{PSY.RenewableDispatch}}) = (BasicDispatch, FixedOutput)
 _supported_operation_formulations(::Type{<:PSIP.SupplyTechnology{PSY.RenewableNonDispatch}}) = (FixedOutput,)
 _supported_operation_formulations(::Type{<:PSIP.SupplyTechnology{PSY.ThermalStandard}}) = (BasicDispatch, ContinuousThermalCommitment)
 
-get_variable_lower_bound(::VariableType, d::PSIP.SupplyTechnology, ::AbstractTechnologyFormulation) = 0.0
-get_variable_upper_bound(::VariableType, d::PSIP.SupplyTechnology, ::AbstractTechnologyFormulation) = nothing
+get_variable_lower_bound(::VariableType, d::PSIP.GenerationTechnology, ::AbstractTechnologyFormulation) = 0.0
+get_variable_upper_bound(::VariableType, d::PSIP.GenerationTechnology, ::AbstractTechnologyFormulation) = nothing
 # The capacity limits apply to cumulative capacity (CumulativeCapacityLimit), not to the
 # capacity built in a period
-get_cumulative_limits(d::PSIP.SupplyTechnology, ::CumulativeCapacity) = PSIP.get_capacity_limits(d, u"NU")
+get_cumulative_limits(d::PSIP.GenerationTechnology, ::CumulativeCapacity) = PSIP.get_capacity_limits(d, u"NU")
 
-get_variable_multiplier(_, ::Type{<:PSIP.SupplyTechnology}, ::AbstractTechnologyFormulation) = 1.0
-get_expression_multiplier(_, ::Type{<:PSIP.SupplyTechnology}, ::AbstractTechnologyFormulation) = 1.0
+get_variable_multiplier(_, ::Type{<:PSIP.GenerationTechnology}, ::AbstractTechnologyFormulation) = 1.0
+get_expression_multiplier(_, ::Type{<:PSIP.GenerationTechnology}, ::AbstractTechnologyFormulation) = 1.0
 
 # Capacity (MW) added by one unit of the build variable
 get_variable_multiplier(::BuildCapacity, d::PSIP.SupplyTechnology, ::Union{IntegerInvestment, BinaryInvestment}) = PSIP.get_unit_size(d, u"NU")
 
 #! format: on
 
-function get_default_time_series_names(::Type{U}) where {U <: PSIP.SupplyTechnology}
+function get_default_time_series_names(::Type{U}) where {U <: PSIP.GenerationTechnology}
     # TODO: We need to discuss about an API for timeseries names for users
     return "ops_variable_cap_factor"
 end
@@ -31,7 +31,7 @@ function get_default_attributes(
     ::Type{W},
     ::Type{X},
 ) where {
-    U <: PSIP.SupplyTechnology,
+    U <: PSIP.GenerationTechnology,
     V <: InvestmentTechnologyFormulation,
     W <: OperationsTechnologyFormulation,
     X <: FeasibilityTechnologyFormulation,
@@ -51,7 +51,7 @@ function add_expression!(
     U <: Vector{D},
     V <:
     Union{ContinuousInvestment, IntegerInvestment, BinaryInvestment, RetrofitInvestment},
-} where {D <: PSIP.SupplyTechnology}
+} where {D <: PSIP.GenerationTechnology}
     IS.@assert_op length(devices) > 0
     time_mapping = IOM.get_time_mapping(container)
     time_steps = get_investment_time_steps(time_mapping)
@@ -81,11 +81,11 @@ end
 
 function _existing_generator_capacity_mw(
     portfolio::PSIP.Portfolio,
-    source::PSIP.SupplyTechnology{T},
+    source::PSIP.GenerationTechnology,
     name::String,
-) where {T}
+)
     system = PSIP.get_base_system(portfolio)
-    unit = PSY.get_component(T, system, name)
+    unit = PSY.get_component(PSIP.get_parameter_type(source), system, name)
     isnothing(unit) && throw(
         IS.DataFormatError(
             "Generator $name of $(PSIP.get_name(source)) is missing from the base system",
@@ -105,7 +105,7 @@ function add_expression!(
     U <: Vector{D},
     V <:
     Union{ContinuousInvestment, IntegerInvestment, BinaryInvestment, RetrofitInvestment},
-} where {D <: PSIP.SupplyTechnology}
+} where {D <: PSIP.GenerationTechnology}
     IS.@assert_op length(devices) > 0
     time_mapping = IOM.get_time_mapping(container)
     time_steps = get_investment_time_steps(time_mapping)
@@ -174,9 +174,11 @@ function add_expression!(
         BasicDispatch,
         FixedOutput,
         BasicDispatchWithBudget,
+        ReservoirDispatch,
+        LinkedReservoirDispatch,
         ThermalCommitmentFormulation,
     },
-} where {D <: PSIP.SupplyTechnology}
+} where {D <: PSIP.GenerationTechnology}
     IS.@assert_op length(devices) > 0
     time_mapping = IOM.get_time_mapping(container)
     operational_indexes = get_operational_indexes(time_mapping)
@@ -309,12 +311,14 @@ function add_to_expression!(
         BasicDispatch,
         FixedOutput,
         BasicDispatchWithBudget,
+        ReservoirDispatch,
+        LinkedReservoirDispatch,
         ThermalCommitmentFormulation,
     },
     T <: EnergyBalance,
     U <: Vector{D},
     V <: SingleRegionBalanceModel,
-} where {D <: PSIP.SupplyTechnology}
+} where {D <: PSIP.GenerationTechnology}
     IS.@assert_op length(devices) > 0
     time_mapping = IOM.get_time_mapping(container)
     time_steps = get_time_steps(time_mapping)
@@ -345,12 +349,14 @@ function add_to_expression!(
         BasicDispatch,
         FixedOutput,
         BasicDispatchWithBudget,
+        ReservoirDispatch,
+        LinkedReservoirDispatch,
         ThermalCommitmentFormulation,
     },
     T <: EnergyBalance,
     U <: Vector{D},
     V <: Union{MultiRegionBalanceModel, AbstractNodalTransportAggregation},
-} where {D <: PSIP.SupplyTechnology}
+} where {D <: PSIP.GenerationTechnology}
     IS.@assert_op length(devices) > 0
     time_mapping = IOM.get_time_mapping(container)
     time_steps = get_time_steps(time_mapping)
@@ -388,7 +394,7 @@ function add_constraints!(
 } where {
     D <: Union{
         PSIP.SupplyTechnology{PSY.RenewableDispatch},
-        PSIP.SupplyTechnology{PSY.HydroDispatch},
+        PSIP.HydroTechnology{PSY.HydroDispatch},
     },
 }
     time_mapping = IOM.get_time_mapping(container)
@@ -449,6 +455,7 @@ function add_constraints!(
     D <: Union{
         PSIP.SupplyTechnology{PSY.RenewableDispatch},
         PSIP.SupplyTechnology{PSY.RenewableNonDispatch},
+        PSIP.HydroTechnology{PSY.HydroDispatch},
     },
 }
     time_mapping = IOM.get_time_mapping(container)
@@ -543,7 +550,7 @@ function add_constraints!(
     S <: InvestmentTechnologyFormulation,
     U <: Vector{D},
     V <: CumulativeCapacity,
-} where {D <: PSIP.SupplyTechnology}
+} where {D <: PSIP.GenerationTechnology}
     limited_devices = filter(d -> PSIP.get_capacity_limits(d, u"NU").min > 0.0, devices)
     if isempty(limited_devices)
         return
@@ -574,7 +581,7 @@ function add_constraints!(
     return
 end
 
-function get_availability(d::PSIP.SupplyTechnology)
+function get_availability(d::PSIP.GenerationTechnology)
     outage_factors = PSIP.get_outage_factor(d)
     if !all(0.0 <= f <= 1.0 for f in outage_factors)
         throw(
@@ -999,7 +1006,7 @@ function add_constraints!(
     S <: InvestmentTechnologyFormulation,
     U <: Vector{D},
     V <: CumulativeCapacity,
-} where {D <: PSIP.SupplyTechnology}
+} where {D <: PSIP.GenerationTechnology}
     time_mapping = IOM.get_time_mapping(container)
     time_steps = get_investment_time_steps(time_mapping)
     tech_model = string(S)
@@ -1066,7 +1073,7 @@ function objective_function!(
     devices::Vector{T},
     formulation::S,
 ) where {
-    T <: PSIP.SupplyTechnology,
+    T <: PSIP.GenerationTechnology,
     S <: Union{BasicDispatch, FixedOutput, BasicDispatchWithBudget},
 }
     tech_model = string(S)
@@ -1095,7 +1102,7 @@ function objective_function!(
     container::OptimizationContainer,
     devices::Vector{T},
     formulation::B,
-) where {T <: PSIP.SupplyTechnology, B <: InvestmentTechnologyFormulation}
+) where {T <: PSIP.GenerationTechnology, B <: InvestmentTechnologyFormulation}
     tech_model = string(B)
     add_capital_cost!(container, BuildCapacity(), devices, formulation, tech_model)
     add_fixed_om_cost!(container, CumulativeCapacity(), devices, formulation, tech_model)
@@ -1198,107 +1205,6 @@ function add_curtailment_cost!(
                         tech_model,
                     )
                 end
-            end
-        end
-    end
-    return
-end
-
-function add_constraints!(
-    container::OptimizationContainer,
-    ::T,
-    ::V,
-    devices::U,
-    formulation::S,
-    tech_model_vector::Vector{X},
-) where {
-    T <: ActivePowerLimitsConstraint,
-    U <: Vector{D},
-    V <: ActivePowerVariable,
-    S <: BasicDispatchWithBudget,
-    X <: TechnologyModel,
-} where {D <: PSIP.SupplyTechnology{PSY.HydroDispatch}}
-    time_mapping = IOM.get_time_mapping(container)
-    time_steps = get_time_steps(time_mapping)
-    tech_model = string(S)
-    device_names = get_variable_names(devices)
-    con_ub = add_constraints_container!(
-        container,
-        T(),
-        D,
-        device_names,
-        time_steps,
-        meta=tech_model,
-    )
-
-    active_power = get_variable(container, V(), D, tech_model)
-
-    for (ix, d) in enumerate(devices), name in get_variable_names(d)
-        tech_model_d = tech_model_vector[ix]
-        inv_model = string(get_investment_formulation(tech_model_d))
-        capacity = _supply_capacity_by_time_step(container, D, inv_model, name)
-        availability = get_availability(d)
-        for t in time_steps
-            con_ub[name, t] = JuMP.@constraint(
-                get_jump_model(container),
-                active_power[name, t] <= availability * capacity[t]
-            )
-        end
-    end
-    return
-end
-
-function add_constraints!(
-    container::OptimizationContainer,
-    ::T,
-    ::V,
-    devices::U,
-    formulation::S,
-    tech_model_vector::Vector{X},
-) where {
-    T <: HydroEnergyBudgetConstraint,
-    U <: Vector{D},
-    V <: ActivePowerVariable,
-    S <: BasicDispatchWithBudget,
-    X <: TechnologyModel,
-} where {D <: PSIP.SupplyTechnology{PSY.HydroDispatch}}
-    time_mapping = IOM.get_time_mapping(container)
-    tech_model = string(S)
-    device_names = get_variable_names(devices)
-    operational_indexes = get_all_indexes(time_mapping)
-
-    con_budget = add_constraints_container!(
-        container,
-        T(),
-        D,
-        device_names,
-        collect(operational_indexes),
-        meta=tech_model,
-    )
-
-    active_power = get_variable(container, V(), D, tech_model)
-    consecutive_slices = get_consecutive_slices(time_mapping)
-
-    for (ix, d) in enumerate(devices)
-        tech_model_d = tech_model_vector[ix]
-        inv_model = string(get_investment_formulation(tech_model_d))
-        names = get_variable_names(d)
-        capacity = Dict(
-            name => _supply_capacity_by_time_step(container, D, inv_model, name) for
-            name in names
-        )
-        for op_ix in operational_indexes
-            time_slices = consecutive_slices[op_ix]
-            budget_ts = retrieve_ops_time_series(d, op_ix, time_mapping, "ops_hydro_budget")
-            budget_vals = TimeSeries.values(IS.get_data(budget_ts))
-            for name in names
-                con_budget[name, op_ix] = JuMP.@constraint(
-                    get_jump_model(container),
-                    sum(active_power[name, t] for t in time_slices) <= sum(
-                        budget_vals[ix] * capacity[name][t] for
-                        (ix, t) in enumerate(time_slices)
-                    )
-                )
             end
         end
     end

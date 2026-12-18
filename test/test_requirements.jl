@@ -792,7 +792,7 @@ function _hydro_reserve_model(;
     weights=[365, 365],
     extra_requirements=PSIP.CapacityReserveMargin[],
 )
-    hydro_type = PSIP.SupplyTechnology{PSY.HydroDispatch}
+    hydro_type = PSIP.HydroTechnology{PSY.HydroDispatch}
     demand_type = PSIP.ProjectedDemand{PSY.PowerLoad}
     p, op_days = test_hydro_portfolio()
     hydro = PSIP.get_technology(hydro_type, p, "hydro")
@@ -846,7 +846,7 @@ function _hydro_reserve_model(;
 end
 
 @testset "Capacity reserve margin credits budgeted hydro with its dispatch" begin
-    hydro_type = PSIP.SupplyTechnology{PSY.HydroDispatch}
+    hydro_type = PSIP.HydroTechnology{PSY.HydroDispatch}
     m = _hydro_reserve_model()
     container = PSIN.get_optimization_container(m)
     reserve =
@@ -873,7 +873,7 @@ end
 end
 
 @testset "Capacity reserve margin after a budgeted hydro unit retires" begin
-    hydro_type = PSIP.SupplyTechnology{PSY.HydroDispatch}
+    hydro_type = PSIP.HydroTechnology{PSY.HydroDispatch}
     m = _hydro_reserve_model(;
         retirement_year=2037,
         target_year=2038,
@@ -902,7 +902,7 @@ end
         extra_requirements=[second],
     )
     container = PSIN.get_optimization_container(m)
-    hydro_type = PSIP.SupplyTechnology{PSY.HydroDispatch}
+    hydro_type = PSIP.HydroTechnology{PSY.HydroDispatch}
     credit = PSIN.get_variable(container, PSIN.HydroReserveCreditVariable(), hydro_type)
     limits = PSIN.get_constraint(container, PSIN.HydroReserveCreditConstraint(), hydro_type)
     margins = PSIN.get_constraint(

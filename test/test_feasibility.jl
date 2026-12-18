@@ -301,17 +301,13 @@ end
         flow_limit["test_branch", t],
         branch_build["test_branch", 1],
     ) == -1.0
-    for constraint_type in (
-        PSIN.OutputActivePowerVariableLimitsConstraint(),
-        PSIN.InputActivePowerVariableLimitsConstraint(),
-        PSIN.StateOfChargeLimitsConstraint(),
+    for (constraint_type, meta) in (
+        (PSIN.OutputActivePowerVariableLimitsConstraint(), "CyclicalStorageDispatch"),
+        (PSIN.InputActivePowerVariableLimitsConstraint(), "CyclicalStorageDispatch"),
+        (PSIN.StateOfChargeLimitsConstraint(), "CyclicalStorageDispatch_ub"),
+        (PSIN.StateOfChargeLimitsConstraint(), "CyclicalStorageDispatch_lb"),
     )
-        limits = PSIN.get_constraint(
-            container,
-            constraint_type,
-            storage_type,
-            "CyclicalStorageDispatch",
-        )
+        limits = PSIN.get_constraint(container, constraint_type, storage_type, meta)
         @test isassigned(limits, "test_storage", t)
     end
     @test solve!(m) == PSIN.RunStatus.SUCCESSFULLY_FINALIZED

@@ -7,10 +7,10 @@ get_default_attributes(::Type{<:PSIP.HourlyMatching}, ::Type{RequirementHourlyMa
 function _add_matched_output!(
     expression::JuMP.AffExpr,
     container::OptimizationContainer,
-    technology::PSIP.SupplyTechnology,
+    technology::PSIP.GenerationTechnology,
     tech_model::TechnologyModel{D},
     t::Int,
-) where {D <: PSIP.SupplyTechnology}
+) where {D <: PSIP.GenerationTechnology}
     meta = string(get_operations_formulation(tech_model))
     output = get_variable(container, ActivePowerVariable(), D, meta)
     for name in get_variable_names(technology)
@@ -24,6 +24,14 @@ _add_matched_output!(
     container::OptimizationContainer,
     technology::Union{PSIP.StorageTechnology, PSIP.ColocatedSupplyStorageTechnology},
     tech_model::TechnologyModel,
+    t::Int,
+) = _add_net_injection!(expression, container, tech_model, PSIP.get_name(technology), t)
+
+_add_matched_output!(
+    expression::JuMP.AffExpr,
+    container::OptimizationContainer,
+    technology::PSIP.HydroTechnology{PSY.HydroPumpTurbine},
+    tech_model::TechnologyModel{<:PSIP.HydroTechnology{PSY.HydroPumpTurbine}},
     t::Int,
 ) = _add_net_injection!(expression, container, tech_model, PSIP.get_name(technology), t)
 

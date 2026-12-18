@@ -22,6 +22,11 @@ Total installed capacity for a technology
 struct BuildEnergyCapacity <: BuildInvestmentVariableType end
 
 """
+Charge capacity built for a storage technology with asymmetric investment
+"""
+struct BuildChargeCapacity <: BuildInvestmentVariableType end
+
+"""
 Capacity of the supply technology of a co-located technology
 """
 struct BuildSupplyCapacity <: BuildInvestmentVariableType end
@@ -38,7 +43,7 @@ Dispatch of a technology at a timepoint
 struct ActivePowerVariable <: OperationsVariableType end
 
 """
-Budgeted hydro dispatch (MW) credited toward a capacity reserve margin in the target year.
+Hydro dispatch (MW) credited toward a capacity reserve margin in the target year.
 """
 struct HydroReserveCreditVariable <: OperationsVariableType end
 
@@ -56,6 +61,27 @@ struct ActiveOutPowerVariable <: OperationsVariableType end
 energy stored in Storage technology at a timepoint
 """
 struct StateOfChargeVariable <: OperationsVariableType end
+
+"""
+Water released from a hydro reservoir without generating, in MW of turbine output
+"""
+struct WaterSpillageVariable <: OperationsVariableType end
+
+"""
+Storage level at the start of each run of consecutive periods with the same representative
+period under a linked storage formulation
+"""
+struct InterPeriodStateOfChargeVariable <: OperationsVariableType end
+
+"""
+Highest storage level within a representative period, relative to its start
+"""
+struct IntraPeriodMaxStateOfChargeVariable <: OperationsVariableType end
+
+"""
+Lowest storage level within a representative period, relative to its start
+"""
+struct IntraPeriodMinStateOfChargeVariable <: OperationsVariableType end
 
 """
 Dispatch of a technology at a timepoint
@@ -162,6 +188,8 @@ struct LineFlow <: AuxVariableType end
 should_write_resulting_value(::Type{RetrofitAllocationVariable}) = false
 should_write_resulting_value(::Type{ReplacementBuildAllowedVariable}) = false
 should_write_resulting_value(::Type{HydroReserveCreditVariable}) = false
+should_write_resulting_value(::Type{IntraPeriodMaxStateOfChargeVariable}) = false
+should_write_resulting_value(::Type{IntraPeriodMinStateOfChargeVariable}) = false
 
 """
 Shortfall of a requirement (MWh per year for energy requirements), priced in the objective

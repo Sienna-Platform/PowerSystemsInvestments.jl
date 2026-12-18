@@ -2,7 +2,7 @@
 get_variable_binary(::InvestmentVariableType, ::PSIP.Technology, ::InvestmentTechnologyFormulation) = false
 get_variable_binary(::InvestmentVariableType, ::PSIP.Technology, ::BinaryInvestment) = true
 get_variable_integer(::InvestmentVariableType, ::PSIP.Technology, ::InvestmentTechnologyFormulation) = false
-get_variable_integer(::InvestmentVariableType, ::PSIP.Technology, ::IntegerInvestment) = true
+get_variable_integer(::InvestmentVariableType, ::PSIP.Technology, ::Union{IntegerInvestment, IntegerAsymmetricInvestment}) = true
 
 # Capacity added by one unit of an investment variable.
 get_variable_multiplier(::InvestmentVariableType, ::PSIP.Technology, ::InvestmentTechnologyFormulation) = 1.0

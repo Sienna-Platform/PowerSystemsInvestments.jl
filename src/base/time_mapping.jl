@@ -2,6 +2,9 @@ struct InvestmentIntervals
     time_stamps::Vector{NTuple{2, Dates.Date}}
     map_to_operational_slices::Dict{Int, Vector{Int}}
     map_to_feasibility_slices::Dict{Int, Vector{Int}}
+    # Operational slice standing for each period of the year, in chronological order; empty
+    # without a sequence
+    period_sequences::Vector{Vector{Int}}
 end
 
 struct OperationalPeriods
@@ -47,6 +50,7 @@ function InvestmentTimeMapping(
     feasibility_periods::Vector{Vector{Dates.DateTime}};
     base_year::Int,
     operational_weights::Vector{Float64}=ones(length(operational_periods)),
+    period_sequences::Vector{Vector{Int}}=Vector{Int}[],
 )
     if length(operational_weights) != length(operational_periods)
         error(
@@ -95,11 +99,24 @@ function InvestmentTimeMapping(
         append!(time_stamps, slice)
     end
 
+    if isempty(period_sequences)
+        period_sequences = [Int[] for _ in investment_intervals]
+    end
+    _check_period_sequences(
+        period_sequences,
+        investment_intervals,
+        map_to_operational_slices,
+        consecutive_slices,
+        time_step_lengths,
+        operational_weights,
+    )
+
     tm = InvestmentTimeMapping(
         InvestmentIntervals(
             investment_intervals,
             map_to_operational_slices,
             map_to_feasibility_slices,
+            period_sequences,
         ),
         OperationalPeriods(
             time_stamps,
@@ -124,7 +141,56 @@ function InvestmentTimeMapping(template::InvestmentModelTemplate)
         template.feasibility_model.sample_periods;
         base_year=Dates.value(template.capital_model.base_year),
         operational_weights=operation_model.series_weights,
+        period_sequences=operation_model.period_sequences,
     )
+end
+
+function _check_period_sequences(
+    period_sequences,
+    investment_intervals,
+    map_to_operational_slices,
+    consecutive_slices,
+    time_step_lengths,
+    operational_weights,
+)
+    length(period_sequences) == length(investment_intervals) || throw(
+        IS.ConflictingInputsError(
+            "There are $(length(period_sequences)) period sequences for " *
+            "$(length(investment_intervals)) investment periods",
+        ),
+    )
+    for (period, sequence) in enumerate(period_sequences)
+        isempty(sequence) && continue
+        interval = investment_intervals[period]
+        slices = map_to_operational_slices[period]
+        outside = setdiff(sequence, slices)
+        isempty(outside) || throw(
+            IS.ConflictingInputsError(
+                "The period sequence of investment period $interval uses representative " *
+                "periods $outside, which are not operational periods of that investment period",
+            ),
+        )
+        durations = Set(
+            length(consecutive_slices[op_ix]) * time_step_lengths[op_ix] for
+            op_ix in sequence
+        )
+        length(durations) == 1 || throw(
+            IS.ConflictingInputsError(
+                "The representative periods in the period sequence of investment period " *
+                "$interval have different durations",
+            ),
+        )
+        for op_ix in slices
+            count(==(op_ix), sequence) == operational_weights[op_ix] || throw(
+                IS.ConflictingInputsError(
+                    "Representative period $op_ix of investment period $interval has " *
+                    "weight $(operational_weights[op_ix]) but appears " *
+                    "$(count(==(op_ix), sequence)) times in its period sequence",
+                ),
+            )
+        end
+    end
+    return
 end
 
 # AbstractTimeMapping interface
@@ -147,6 +213,24 @@ get_feasibility_indexes(tm::InvestmentTimeMapping) = tm.operation.feasibility_in
 get_all_indexes(tm::InvestmentTimeMapping) =
     [tm.operation.operational_indexes; tm.operation.feasibility_indexes]
 get_investment_time_stamps(tm::InvestmentTimeMapping) = tm.investment.time_stamps
+get_period_sequence(tm::InvestmentTimeMapping, period::Int) =
+    tm.investment.period_sequences[period]
+# Consecutive entries of `period`'s sequence with the same representative period, as
+# (representative period, number of entries)
+function get_period_sequence_runs(tm::InvestmentTimeMapping, period::Int)
+    runs = Tuple{Int, Int}[]
+    for op_ix in get_period_sequence(tm, period)
+        if !isempty(runs) && first(last(runs)) == op_ix
+            runs[end] = (op_ix, last(runs[end]) + 1)
+        else
+            push!(runs, (op_ix, 1))
+        end
+    end
+    return runs
+end
+# Position of the first run of `period`'s sequence among the runs of all periods
+get_period_sequence_offset(tm::InvestmentTimeMapping, period::Int) =
+    sum(length(get_period_sequence_runs(tm, p)) for p in 1:(period - 1); init=0)
 get_base_year(tm::InvestmentTimeMapping) = tm.base_year
 get_investment_map_to_operational_slices(tm::InvestmentTimeMapping) =
     tm.investment.map_to_operational_slices

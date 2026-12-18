@@ -31,19 +31,23 @@ export ContinuousInvestment
 export RetrofitInvestment
 export IntegerInvestment
 export BinaryInvestment
+export ContinuousAsymmetricInvestment
+export IntegerAsymmetricInvestment
 
 ### Operation Formulations ###
 export BasicDispatch
 export FixedOutput
 export BasicDispatchWithBudget
+export ReservoirDispatch
+export LinkedReservoirDispatch
 export BasicDispatchWithLosses
 export UnservedDemandDispatch
 export FlexibleDemandDispatch
 export EndUseDispatch
 export ContinuousThermalCommitment
 export BasicDispatchFeasibility
-export ChronologicalStorageDispatch
 export CyclicalStorageDispatch
+export LinkedStorageDispatch
 export ChronologicalColocatedDispatch
 export CyclicalColocatedDispatch
 
@@ -81,6 +85,8 @@ export DemandAdvanceConstraint
 export DemandDeferralLimitConstraint
 export RequirementSlackVariable
 export HydroEnergyBudgetConstraint
+export HydroMinimumOutflowConstraint
+export InterPeriodStateOfChargeConstraint
 
 ### Variables ###
 export BuildCapacity
@@ -90,6 +96,7 @@ export DemandRecoveredVariable
 export DemandBacklogVariable
 export BuildEnergyCapacity
 export BuildPowerCapacity
+export BuildChargeCapacity
 export BuildSupplyCapacity
 export BuildInverterCapacity
 export ActivePowerVariable
@@ -99,6 +106,10 @@ export ActivePowerChargeVariable
 export ActivePowerDischargeVariable
 export ActivePowerSupplyVariable
 export StateOfChargeVariable
+export WaterSpillageVariable
+export InterPeriodStateOfChargeVariable
+export IntraPeriodMaxStateOfChargeVariable
+export IntraPeriodMinStateOfChargeVariable
 export FlowActivePowerVariable
 export FlowActivePowerFromToVariable
 export FlowActivePowerToFromVariable
@@ -113,11 +124,13 @@ export BranchFlow
 export CapacityAdditions
 export PowerCapacityAdditions
 export EnergyCapacityAdditions
+export ChargeCapacityAdditions
 export CumulativeCapacity
 export RetrofitCapacity
 export EndogenousRetirementCapacity
 export CumulativePowerCapacity
 export CumulativeEnergyCapacity
+export CumulativeChargeCapacity
 export CumulativeSupplyCapacity
 export CumulativeInverterCapacity
 export CapitalCostExpression
@@ -399,11 +412,13 @@ include("technology_models/technologies/common/add_variable.jl")
 include("technology_models/technologies/common/add_to_expression.jl")
 include("technology_models/technologies/common/fuel_curve.jl")
 include("technology_models/technologies/supply_tech.jl")
+include("technology_models/technologies/hydro_tech.jl")
 include("technology_models/technologies/demand_tech.jl")
 include("technology_models/technologies/demand_side_tech.jl")
 include("technology_models/technologies/retrofits.jl")
 include("technology_models/technologies/retirements.jl")
 include("technology_models/technologies/storage_tech.jl")
+include("technology_models/technologies/linked_storage.jl")
 include("technology_models/technologies/colocated_tech.jl")
 include("technology_models/technologies/branch_tech.jl")
 # Network #
@@ -416,6 +431,7 @@ include("network_models/ptdf_model.jl")
 include("network_models/transport_constructor.jl")
 # Constructors #
 include("technology_models/technology_constructors/supply_constructor.jl")
+include("technology_models/technology_constructors/hydro_constructor.jl")
 include("technology_models/technology_constructors/demand_constructor.jl")
 include("technology_models/technology_constructors/demand_side_constructor.jl")
 include("technology_models/technology_constructors/storage_constructor.jl")

@@ -102,4 +102,55 @@
             base_year=2025,
         )
     end
+
+    @testset "Period sequences" begin
+        invest =
+            [(Date(2030, 1, 1), Date(2030, 12, 31)), (Date(2040, 1, 1), Date(2040, 12, 31))]
+        ops = [
+            [DateTime(2030, 1, 1, 0), DateTime(2030, 1, 1, 1)],
+            [DateTime(2030, 7, 1, 0), DateTime(2030, 7, 1, 1)],
+            [DateTime(2040, 1, 1, 0), DateTime(2040, 1, 1, 1)],
+            [DateTime(2040, 7, 1, 0), DateTime(2040, 7, 1, 1), DateTime(2040, 7, 1, 2)],
+        ]
+        sequences = [[1, 2, 1], [3, 3]]
+        weights = [2.0, 1.0, 2.0, 0.0]
+        tm = PSIN.InvestmentTimeMapping(
+            invest,
+            ops,
+            no_feasibility;
+            base_year=2025,
+            operational_weights=weights,
+            period_sequences=sequences,
+        )
+        @test PSIN.get_period_sequence(tm, 1) == [1, 2, 1]
+        @test PSIN.get_period_sequence(tm, 2) == [3, 3]
+
+        tm = PSIN.InvestmentTimeMapping(invest, ops, no_feasibility; base_year=2025)
+        @test isempty(PSIN.get_period_sequence(tm, 1))
+        @test isempty(PSIN.get_period_sequence(tm, 2))
+
+        template = InvestmentModelTemplate(
+            DiscountedCashFlow(Year(2025), invest),
+            OperationalRepresentativeDays(ops, weights; period_sequences=sequences),
+            RepresentativePeriods(no_feasibility),
+            TransportModel(SingleRegionBalanceModel),
+        )
+        @test PSIN.get_period_sequence(PSIN.InvestmentTimeMapping(template), 1) == [1, 2, 1]
+
+        for (sequences, weights, message) in (
+            ([[1, 2, 1]], [2.0, 1.0, 1.0, 1.0], r"1 period sequences for 2 investment"),
+            ([[1, 3], [3]], [1.0, 1.0, 1.0, 0.0], r"uses representative periods \[3\]"),
+            ([[1, 2, 1], [3, 4]], [2.0, 1.0, 1.0, 1.0], r"have different durations"),
+            ([[1, 2, 1], [3, 3]], [1.0, 1.0, 2.0, 0.0], r"weight 1.0 but appears 2 times"),
+        )
+            @test_throws message PSIN.InvestmentTimeMapping(
+                invest,
+                ops,
+                no_feasibility;
+                base_year=2025,
+                operational_weights=weights,
+                period_sequences=sequences,
+            )
+        end
+    end
 end

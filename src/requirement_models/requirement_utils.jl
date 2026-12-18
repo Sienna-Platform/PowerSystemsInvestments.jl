@@ -260,10 +260,10 @@ end
 function _add_eligible_generation!(
     expression::JuMP.AffExpr,
     container::OptimizationContainer,
-    technology::PSIP.SupplyTechnology,
+    technology::PSIP.GenerationTechnology,
     tech_model::TechnologyModel{D},
     op_ix::Int,
-) where {D <: PSIP.SupplyTechnology}
+) where {D <: PSIP.GenerationTechnology}
     meta = string(get_operations_formulation(tech_model))
     generation = get_expression(container, WeightedEnergyGeneration(), D, meta)
     for name in get_variable_names(technology)
@@ -297,11 +297,19 @@ _add_eligible_generation!(
     ::Int,
 ) = nothing
 
+_add_eligible_generation!(
+    ::JuMP.AffExpr,
+    ::OptimizationContainer,
+    ::PSIP.HydroTechnology{PSY.HydroPumpTurbine},
+    ::TechnologyModel{<:PSIP.HydroTechnology{PSY.HydroPumpTurbine}},
+    ::Int,
+) = nothing
+
 # Losses of contributing storage, added to the demand
 _add_storage_losses!(
     ::JuMP.AffExpr,
     ::OptimizationContainer,
-    ::PSIP.SupplyTechnology,
+    ::PSIP.GenerationTechnology,
     ::TechnologyModel,
     ::Int,
 ) = nothing
@@ -314,6 +322,19 @@ function _add_storage_losses!(
     tech_model::TechnologyModel{D},
     op_ix::Int,
 ) where {D <: PSIP.StorageTechnology}
+    meta = string(get_operations_formulation(tech_model))
+    generation = get_expression(container, WeightedEnergyGeneration(), D, meta)
+    JuMP.add_to_expression!(expression, -1.0, generation[PSIP.get_name(technology), op_ix])
+    return
+end
+
+function _add_storage_losses!(
+    expression::JuMP.AffExpr,
+    container::OptimizationContainer,
+    technology::PSIP.HydroTechnology{PSY.HydroPumpTurbine},
+    tech_model::TechnologyModel{D},
+    op_ix::Int,
+) where {D <: PSIP.HydroTechnology{PSY.HydroPumpTurbine}}
     meta = string(get_operations_formulation(tech_model))
     generation = get_expression(container, WeightedEnergyGeneration(), D, meta)
     JuMP.add_to_expression!(expression, -1.0, generation[PSIP.get_name(technology), op_ix])
@@ -349,7 +370,13 @@ function _add_net_injection!(
     tech_model::TechnologyModel{D},
     name::String,
     t::Int,
-) where {D <: Union{PSIP.StorageTechnology, PSIP.ColocatedSupplyStorageTechnology}}
+) where {
+    D <: Union{
+        PSIP.StorageTechnology,
+        PSIP.ColocatedSupplyStorageTechnology,
+        PSIP.HydroTechnology{PSY.HydroPumpTurbine},
+    },
+}
     meta = string(get_operations_formulation(tech_model))
     injection = get_variable(container, ActiveOutPowerVariable(), D, meta)
     withdrawal = get_variable(container, ActiveInPowerVariable(), D, meta)
