@@ -384,6 +384,7 @@ include("base/optimization_container.jl")
 # Investment Model #
 include("investment_model/investment_model.jl")
 include("investment_model/investment_problem_results.jl")
+include("investment_model/investment_schedule.jl")
 # Serialization #
 include("base/serialization.jl")
 # Solve Instance #

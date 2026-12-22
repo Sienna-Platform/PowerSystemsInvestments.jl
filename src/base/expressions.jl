@@ -36,7 +36,7 @@ struct TotalCapitalCost <: ExpressionType end
 # Source capacity converted by retrofits up to each investment period (MW of source)
 struct RetrofitCapacity <: ExpressionType end
 # Source MW converted from each generator across all retrofit options in each investment period
-struct GeneratorRetrofitCapacity <: ExpressionType end
+struct GeneratorRetrofitCapacity <: InvestmentExpressionType end
 # Remaining source MW scheduled to retire in each planned retirement year
 struct ScheduledRetirementCapacity <: ExpressionType end
 # Original generator MW the model chooses to retire in each investment period
@@ -57,6 +57,7 @@ struct ShutDownCost <: OperationsExpressionType end
 
 should_write_resulting_value(::Type{CapacityAdditions}) = true
 should_write_resulting_value(::Type{EndogenousRetirementCapacity}) = true
+should_write_resulting_value(::Type{GeneratorRetrofitCapacity}) = true
 should_write_resulting_value(::Type{PowerCapacityAdditions}) = true
 should_write_resulting_value(::Type{EnergyCapacityAdditions}) = true
 

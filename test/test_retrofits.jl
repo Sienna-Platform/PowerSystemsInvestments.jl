@@ -250,7 +250,7 @@ end
     @test JuMP.value(dispatch["coal", 25]) ≈ 0.0 atol = 1e-6
     results = InvestmentProblemResults(m)
     keys = list_variable_keys(results)
-    @test !any(key -> PSIN.get_entry_type(key) == RetrofitAllocationVariable, keys)
+    @test any(key -> PSIN.get_entry_type(key) == RetrofitAllocationVariable, keys)
     @test length(IOM.read_variables(results, keys)) == length(keys)
 end
 

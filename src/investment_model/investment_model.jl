@@ -221,6 +221,7 @@ function solve!(
     file_level=Logging.Info,
     disable_timer_outputs=false,
     export_optimization_problem=false,
+    write_investment_schedule=false,
     kwargs...,
 )
     build_if_not_already_built!(
@@ -271,6 +272,10 @@ function solve!(
                     results = InvestmentProblemResults(model)
                     serialize_outputs(results, get_output_dir(model))
                     export_problem_results && export_outputs(results)
+                    write_investment_schedule && PSIP.set_investment_schedule!(
+                        get_portfolio(model),
+                        PSIP.InvestmentScheduleResults(results),
+                    )
                 end
                 @info "\n$(RUN_OPERATION_MODEL_TIMER)\n"
             catch e

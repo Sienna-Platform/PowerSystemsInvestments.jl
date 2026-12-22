@@ -186,6 +186,7 @@
     @test get_portfolio(reloaded) === p_5bus
 
     investment_results = InvestmentProblemResults(m)
+    @test_throws r"co-located" PSIP.InvestmentScheduleResults(investment_results)
     @test investment_results isa IS.Outputs
     @test get_investment_time_stamps(investment_results) == periods
     @test get_timestamps(investment_results) == get_timestamps(res)
@@ -1526,6 +1527,47 @@ end
         @test read_variable(saved_results, build_key) == raw_builds
         @test read_expression(saved_results, additions_key).value ≈
               unit_size .* raw_builds.value
+    end
+
+    power_builds =
+        JuMP.value.(
+            PSIN.get_variable(
+                container,
+                PSIN.BuildPowerCapacity(),
+                storage_type,
+                "IntegerInvestment",
+            )[
+                "test_storage",
+                :,
+            ],
+        )
+    energy_builds =
+        JuMP.value.(
+            PSIN.get_variable(
+                container,
+                PSIN.BuildEnergyCapacity(),
+                storage_type,
+                "IntegerInvestment",
+            )[
+                "test_storage",
+                :,
+            ],
+        )
+    @test_throws ArgumentError PSIP.InvestmentScheduleResults(saved_results)
+    set_portfolio!(saved_results, p_5bus)
+    for schedule in (
+        PSIP.InvestmentScheduleResults(results),
+        PSIP.InvestmentScheduleResults(saved_results),
+    )
+        build = PSIP.get_decision(schedule, PSIP.StorageBuild, "test_storage")
+        for (p, year) in enumerate((2030, 2035))
+            @test get(build.power, year, 0.0) ≈
+                  PSIP.get_unit_size_discharge(storage, u"NU") * power_builds[p]
+            @test get(build.energy, year, 0.0) ≈
+                  PSIP.get_unit_size_energy(storage, u"NU") * energy_builds[p]
+            @test get(build.units, year, 0) == round(Int, power_builds[p])
+        end
+        @test build.region == PSY.get_name(only(PSIP.get_region(storage)))
     end
 end
 

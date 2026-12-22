@@ -167,6 +167,17 @@ end
     )
     @test sort(unique(build_df.name)) ==
           sort(["wind" * PSIN.TECHNOLOGY_REGION_DELIMITER * z for z in zone_names])
+
+    build = PSIP.get_decision(
+        PSIP.InvestmentScheduleResults(InvestmentProblemResults(m)),
+        PSIP.CapacityBuild,
+        "wind",
+    )
+    for zone in zone_names
+        @test PSIP.get_cumulative_capacity(build, zone, 2100) ≈ sum(
+            build_df.value[build_df.name .== "wind" * PSIN.TECHNOLOGY_REGION_DELIMITER * zone],
+        )
+    end
 end
 
 @testset "Supply technology in multiple nodes" begin

@@ -20,6 +20,8 @@ const TIME_STEP_COUNT_TOLERANCE = 1e-9
 const PTDF_ZERO_TOL = 1e-9
 const MAX_UNIT_LINES = 50
 const SUSCEPTANCE_PER_MW_TOLERANCE = 0.1
+# Below this many MW or units, a result is left out of the investment schedule
+const SCHEDULE_TOLERANCE = 1e-6
 
 const BUILD_PROBLEMS_TIMER = TimerOutputs.TimerOutput()
 const RUN_OPERATION_MODEL_TIMER = TimerOutputs.TimerOutput()

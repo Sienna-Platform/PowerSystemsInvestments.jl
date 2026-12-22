@@ -159,7 +159,6 @@ attribute are not in the PTDF; their flows are in `FlowActivePowerVariable`.
 """
 struct LineFlow <: AuxVariableType end
 
-should_write_resulting_value(::Type{RetrofitAllocationVariable}) = false
 should_write_resulting_value(::Type{ReplacementBuildAllowedVariable}) = false
 should_write_resulting_value(::Type{HydroReserveCreditVariable}) = false
 

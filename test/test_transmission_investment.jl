@@ -178,6 +178,11 @@ end
                 @test solve!(m) == PSIN.RunStatus.SUCCESSFULLY_FINALIZED
                 built = JuMP.value.(build[name, :])
                 @test all(isapprox.(built, round.(built); atol=1e-6))
+                schedule = PSIP.InvestmentScheduleResults(InvestmentProblemResults(m))
+                line = PSIP.get_decision(schedule, PSIP.LineBuild, name)
+                @test sum(values(line.units); init=0) == round(Int, sum(built))
+                @test PSIP.get_cumulative_capacity(line, 2100) ≈
+                      TRANSMISSION_UNIT_SIZE * sum(built)
                 flow = PSIN.get_variable(
                     container,
                     PSIN.FlowActivePowerVariable(),

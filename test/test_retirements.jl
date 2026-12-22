@@ -338,9 +338,31 @@ end
         source_capex=0.0,
         source_limits=(min=0.0, max=110.0),
     )
-    _solve_retirement(m)
+    @test _retirement_build_status(m) == RETIREMENT_BUILT
+    @test solve!(m; write_investment_schedule=true) == PSIN.RunStatus.SUCCESSFULLY_FINALIZED
     # Retiring 50 MW leaves 100 MW. Only the scheduled retirement opens room to build.
     @test _retirement_coal_capacity(m) ≈ [100.0, 60.0] atol = 1e-6
+
+    schedule = PSIP.get_investment_schedule(PSIN.get_portfolio(m))
+    decision = PSIP.get_decision(schedule, PSIP.Retirement, "coal")
+    @test decision.devices == Dict(2030 => ["coal2"], 2035 => ["coal1"])
+    @test decision.capacity[2030] ≈ 50.0
+    @test decision.capacity[2035] ≈ 100.0
+    @test keys(decision.planned) == Set([2035])
+    @test decision.planned[2035] ≈ 100.0
+    build = PSIP.get_decision(schedule, PSIP.CapacityBuild, "coal")
+    @test keys(build.capacity) == Set(["zone"])
+    @test keys(build.capacity["zone"]) == Set([2035])
+    @test build.capacity["zone"][2035] ≈ 60.0
+    @test isempty(build.units)
+    @test PSIP.get_cumulative_capacity(
+        PSIP.get_decision(schedule, PSIP.CapacityBuild, "gas"),
+        2039,
+    ) ≈ 1000.0
+    @test isempty(PSIP.get_retrofits(schedule))
+    projection = PSIP.get_decision(schedule, PSIP.DemandProjection, "demand")
+    @test projection.region == "zone"
+    @test projection.peak == Dict(2030 => 150.0, 2035 => 150.0)
 end
 
 @testset "Partial demand keeps the whole generator in service" begin
@@ -426,6 +448,21 @@ end
     )
     @test JuMP.value(fixed_cost["coal", 1]) ≈
           sum((y < 2032 ? 110.0 : 50.0) / 1.07^(y - 2025) for y in 2030:2034)
+
+    # The retirement takes the 60 MW of coal1 left after the retrofit
+    @test isnothing(PSIP.get_investment_schedule(portfolio))
+    schedule = PSIP.InvestmentScheduleResults(InvestmentProblemResults(m))
+    retrofit = PSIP.get_decision(schedule, PSIP.Retrofit, "coal", "early")
+    @test keys(retrofit.devices) == Set([2030])
+    @test retrofit.devices[2030]["coal1"] ≈ 40.0
+    @test retrofit.converted[2030] ≈ 40.0
+    @test retrofit.retrofitted[2030] ≈ 32.0
+    @test isnothing(PSIP.get_decision(schedule, PSIP.Retrofit, "coal", "late"))
+    @test isnothing(PSIP.get_decision(schedule, PSIP.CapacityBuild, "early"))
+    decision = PSIP.get_decision(schedule, PSIP.Retirement, "coal")
+    @test decision.devices == Dict(2032 => ["coal1"])
+    @test decision.capacity[2032] ≈ 60.0
+    @test decision.planned[2032] ≈ 60.0
 end
 
 @testset "Endogenous retirement closes the remaining source capacity" begin

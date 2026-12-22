@@ -1,3 +1,13 @@
+# Peak (MW) of a demand in `year`. Only conforming demands grow (an undefined conformity is
+# conforming), from the base year or, for new demands, from their construction year, before
+# which they are zero.
+function _projected_peak(d::PSIP.ProjectedDemand, base_peak, base_year, year)
+    PSIP.is_new(d) && year < PSIP.get_construction_year(d) && return 0.0
+    PSIP.get_conformity(d) == PSY.LoadConformity.NON_CONFORMING && return base_peak
+    reference_year = PSIP.is_new(d) ? PSIP.get_construction_year(d) : base_year
+    return base_peak * (1.0 + PSIP.get_growth_rate(d))^(year - reference_year)
+end
+
 # Demand of each ProjectedDemand in MW (DemandExpression): its normalized "ops_demand" shape
 # times its peak in the year of each time step
 function initialize_demands!(container::OptimizationContainer, p::PSIP.Portfolio)
@@ -43,19 +53,12 @@ function initialize_demands!(container::OptimizationContainer, p::PSIP.Portfolio
         if !IS.has_time_series(d, IS.SingleTimeSeries, series_name)
             throw(IS.DataFormatError("Demand $name needs a \"$series_name\" time series"))
         end
-        # Only conforming demands grow (an undefined conformity is conforming)
-        growth = PSIP.get_growth_rate(d)
-        if conformity == PSY.LoadConformity.NON_CONFORMING && growth != 0.0
+        if conformity == PSY.LoadConformity.NON_CONFORMING && PSIP.get_growth_rate(d) != 0.0
             @warn "Demand $name is non-conforming, so its growth_rate is ignored."
-            growth = 0.0
         end
 
-        # Growth is from the base year, or for new demands from their construction year;
-        # new demands are zero before it
         base_peak = PSIP.get_peak_demand_mw(p, d)
-        reference_year =
-            PSIP.is_new(d) ? PSIP.get_construction_year(d) :
-            get_base_year(IOM.get_time_mapping(container))
+        base_year = get_base_year(time_mapping)
         exceeds_peak = false
         for op_ix in get_all_indexes(time_mapping)
             time_slices = consecutive_slices[op_ix]
@@ -64,10 +67,9 @@ function initialize_demands!(container::OptimizationContainer, p::PSIP.Portfolio
             exceeds_peak |= maximum(shape) > 1.0
             for (t, value) in zip(time_slices, shape)
                 year = Dates.year(time_stamps[t])
-                year < reference_year && PSIP.is_new(d) && continue
                 JuMP.add_to_expression!(
                     expression[name, t],
-                    value * base_peak * (1.0 + growth)^(year - reference_year),
+                    value * _projected_peak(d, base_peak, base_year, year),
                 )
             end
         end
